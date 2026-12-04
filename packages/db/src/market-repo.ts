@@ -203,6 +203,19 @@ export class MarketRepo {
       .all(universe, t, t) as Row[]).map((r) => s(r.instrument_id) as InstrumentId);
   }
 
+  /** Every universe with its members valid at t and the start of their current membership. */
+  universesAt(t: number): Array<{ name: string; members: Array<{ instrument: InstrumentId; validFrom: number }> }> {
+    const rows = this.db.prepare(`SELECT universe, instrument_id, valid_from FROM universe_members
+      WHERE valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY universe, instrument_id`).all(t, t) as Row[];
+    const out = new Map<string, Array<{ instrument: InstrumentId; validFrom: number }>>();
+    for (const r of rows) {
+      const list = out.get(s(r.universe)) ?? [];
+      list.push({ instrument: s(r.instrument_id) as InstrumentId, validFrom: n(r.valid_from) });
+      out.set(s(r.universe), list);
+    }
+    return [...out].map(([name, members]) => ({ name, members }));
+  }
+
   // ---- analysis (0002) ----
   putAnalysisVersion(version: string, spec: unknown, adapters: unknown, now: number): void {
     this.db.prepare('INSERT OR IGNORE INTO analysis_versions (version, spec_json, adapters_json, created_at) VALUES (?,?,?,?)')
