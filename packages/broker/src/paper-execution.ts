@@ -239,12 +239,14 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
   }
 
   /** A funding settlement: cash = −signed qty × mark × rate (a long pays a positive rate). Emits a funding event with the rate. */
-  applyFunding(instrument: InstrumentId, rate: Decimal, markPrice: Decimal): Decimal {
+  /** One settlement. `fundingTime` keys the payment (the store keeps one per trade and time), so a replay whose clock
+   *  is already past the settlement must pass it: two settlements stamped with the same clock time would count once. */
+  applyFunding(instrument: InstrumentId, rate: Decimal, markPrice: Decimal, fundingTime = this.o.clock.now()): Decimal {
     const p = this.positionsByInst.get(instrument);
     if (!p || p.qty.isZero()) return ZERO;
     const amount = p.qty.mul(markPrice).mul(rate).neg();
     const e: Extract<VenueEvent, { kind: 'funding' }> & { rate: Decimal; markPrice: Decimal } = {
-      kind: 'funding', instrument, amount, ts: this.o.clock.now(), rate, markPrice,
+      kind: 'funding', instrument, amount, ts: fundingTime, rate, markPrice,
     };
     this.emit(e);
     return amount;

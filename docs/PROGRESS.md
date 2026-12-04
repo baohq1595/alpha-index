@@ -13,13 +13,14 @@ a decision changes, or an open item is closed.
 ## Where things stand
 
 R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) and
-WP-12 code (`trend@1.0.0` + backtest runner) from R1, and the archive loader for old delisted perps (no survivorship
-bias in backtests). The full perp_core backtest waits for the full backfill run. R0 is **not exited
+WP-12 code (`trend@1.0.0` + backtest runner) and the core of WP-18 (family statistics and the promotion gate in every
+backtest report) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
+perp_core backtest waits for the full backfill run. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at the WP-12 commit:
+Checks at the WP-18 (core stats) commit:
 
-- `pnpm check` (typecheck, lint with import boundaries, tests): 36 files, 261 tests pass.
+- `pnpm check` (typecheck, lint with import boundaries, tests): 38 files, 279 tests pass.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
 - Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
 - Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
@@ -45,6 +46,7 @@ Checks at the WP-12 commit:
 | 49 | Structure events, levels builder, no-future check | Done | `1af693b` | leaky engine fails `checkReplayEqualsLive` |
 | 11 | Signal family framework: `SignalFamily`, registry with frozen versions and `n_trials`, lifecycle, scanner, lookahead check | Done | WP-11 | a deliberately leaky family fails `checkNoLookahead`; a changed definition under an old version is refused |
 | 12 | `trend@1.0.0`, backtest runner on the paper broker with a simulated clock, `analysis-backfill` and `backtest` tools | Built; full perp_core run pending the backfill | WP-12 | trend signals equal an independent count over 5 years of ETH; lookahead check on real signals; runner: hand-checked fills and costs, a later bar never changes an earlier trade, delisting exit; 5-coin smoke run 58 s |
+| 18 (core) | `packages/ledger`: describe stats, block bootstrap CI, 2× costs, daily MTM returns, Sharpe, DSR, beta-adjusted alpha vs BTC (Newey–West), placebo, promotion gate; in every backtest report | Core built; gate/kill jobs, Ledger screen, `/scorecard` later | WP-18 | DSR = 0.900 on the paper's worked example; alpha, HAC errors, skew, kurtosis match statsmodels/scipy; 20 trades hand-checked in `describe`; the placebo simulator replays every runner trade (same exit, time, price; net R within 0.001) |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -205,6 +207,36 @@ Each of these is a choice made while building. Change the design doc, or the cod
 - 5-coin smoke run (BTC, ETH, SRM, BZRX, KEEP; 2021–Dec 2026): 89 trades in 58 s. Adding the delisted coins turned
   2021 from +1.4 R to −1.2 R: the survivorship effect the archive loader exists for. Not a result; the perp_core run is.
 
+### Family statistics (WP-18 core)
+
+- `packages/ledger` holds the statistics as pure functions (`stats.ts`), the daily series (`daily.ts`), the placebo
+  (`placebo.ts`) and `familyReport()` (`report.ts`), which `pnpm backtest` now writes into `summary.md`/`summary.json`
+  (flags `--placebo 1000`, `--bootstrap 10000`). Φ and Φ⁻¹ come from `@stdlib/stats-base-dists-normal-*`.
+- **Bootstrap blocks are calendar days by entry date**: whole days of trades are resampled, so trades opened together
+  (a market-wide breakout) stay correlated. Seeded, so a report is reproducible.
+- **Daily returns** are marked to market: each trade's net R is spread over its days (move to each daily close in R;
+  funding evenly; fees and the rest half on the entry day, half on the exit day), so a trade's days sum to its net R
+  exactly. Family return per day = risk % × the day's R, over every calendar day of the window (flat days are 0).
+  Sharpe, skew, kurtosis, DSR and alpha use these; annualised with 365 days.
+- **DSR**: N = `n_trials` from `data/paper.db` (the registry), 1 when absent. With one trial SR₀ = 0, so DSR is the
+  probabilistic Sharpe against zero. Without the other trials' Sharpes, V[SR] is the estimator's own variance
+  ((1 − γ₃SR + (γ₄−1)/4·SR²)/(T−1)); pass `varianceOfTrialSharpes` once several versions exist. Kurtosis not excess.
+- **Alpha**: OLS of daily family returns on BTCUSDT close-to-close returns; intercept × 365; Newey–West (Bartlett)
+  with lag floor(4(T/100)^(2/9)) and the T/(T−2) correction, as statsmodels does.
+- **Placebo deviation: entries are drawn 1–30 days after each signal, not ±30.** Entries before a signal hold
+  through the price move the signal reacts to, which is future information: on the 5-coin DB, trend made +0.044 R a
+  trade, entries 1–30 days before its signals +0.80 R, entries 1–30 days after +0.006 R (offset 0 reproduces the real
+  trades exactly). A ±30 placebo would fail every momentum family whatever its edge. `before`/`after` options keep
+  the symmetric draw available for families that do not condition on past prices. The placebo runs a plain-number
+  copy of the runner's exit rules (1,000 repeats in about a second on 78 trades); a test replays every runner trade.
+- **Runner fix found by that replay:** funding payments are keyed by (trade, time), and the runner stamped them with
+  the simulated clock, which another symbol's trail or stop could already have moved past the settlement. Payments
+  stamped with the same time counted once: one 17-day BTC long paid 39 of 51 settlements. `applyFunding` now takes
+  the settlement time. Backtests before this commit under-charged funding.
+- 5-coin smoke run with stats (BTC, ETH, SRM, BZRX, KEEP, 2021–Nov 2025, 78 trades): mean +0.044 R, CI −0.19 to
+  +0.29, 2× costs −0.033, placebo 72nd percentile, DSR 0.59, alpha +0.2%/yr (t 0.14): gate FAIL. A smoke test of the
+  pipeline, not a result.
+
 ### Delisted perps (archive loader)
 
 - exchangeInfo omits USDT-M perps delisted before mid-2022, so the live API alone gives a 2021–2022 universe of
@@ -254,13 +286,17 @@ Work to pick up, roughly in order of importance.
    test imports in item 6.
 10. **Backtest runner limits:** no fixed targets or level stops yet (trend needs neither); no heat or position caps
     until WP-14; the spread is a flat 2 bps half spread; funding marks use the settlement's mark price or the bar close.
+11. **WP-18 left to do:** gate and kill jobs on paper/live trades, the Ledger screen, `/api/ledger/families`,
+    `/scorecard`; the kill rules' reshuffled-equity drawdown and implementation shortfall; V[SR] across trials once a
+    family has several versions; the placebo handles daily families only. The gate is computed on the whole backtest;
+    the design wants paper + out-of-sample trades, which needs a frozen in-sample/out-of-sample split first.
 
 ## Next work
 
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-the core of WP-18 (net R per trade, bootstrap CI, 2× costs, beta-adjusted alpha vs BTC) → then WP-14, WP-16, WP-50
+~~the core of WP-18~~ done (stats and gate in every backtest report) → then WP-14, WP-16, WP-50
 and the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
@@ -276,6 +312,8 @@ decided early: Telegram and the 72 h stream run need that host.
 - `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.
 - `packages/backtest`: `runBacktest`, `summarize`; `tools/backtest` is its CLI; `tools/backfill/src/analysis-cli.ts`
   is the analysis backfill.
+- `packages/ledger`: family statistics (`describe`, `blockBootstrapCi`, `deflatedSharpe`, `betaAlpha`,
+  `promotionGate`), `dailySeries`, `runPlacebo`/`simulateTrade`, `familyReport`.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
 - `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`: the only places SDKs,
   child processes and venue names may appear (lint enforces it).

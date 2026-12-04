@@ -45,6 +45,8 @@ export interface BacktestTrade {
   closedAt: number;
   entry: number;
   exit: number;
+  /** filled size, in base units */
+  qty: number;
   initialStop: number;
   exitReason: ExitReason;
   riskAmount: number;
@@ -163,7 +165,7 @@ export async function runBacktest(o: BacktestOptions): Promise<BacktestResult> {
     if (upTo <= p.fundedTo) return;
     for (const r of m.funding(p.instrument, p.fundedTo + 1, upTo)) {
       at(r.fundingTime);
-      paper.applyFunding(p.instrument, r.rate, r.markPrice ?? mark);
+      paper.applyFunding(p.instrument, r.rate, r.markPrice ?? mark, r.fundingTime);
     }
     p.fundedTo = upTo;
   };
@@ -308,7 +310,7 @@ function toTrade(t: TradeRow, m: { instrument: InstrumentId; signalAt: number; i
   const exitReason = (store.db.prepare('SELECT exit_reason FROM trades WHERE id=?').get(t.id) as { exit_reason: ExitReason }).exit_reason;
   return {
     id: t.id, instrument: m.instrument, side: t.side, signalAt: m.signalAt, openedAt: t.openedAt!, closedAt: t.closedAt!,
-    entry: t.avgEntry!.toNumber(), exit: t.avgExit!.toNumber(), initialStop: m.initialStop.toNumber(), exitReason,
+    entry: t.avgEntry!.toNumber(), exit: t.avgExit!.toNumber(), qty: t.qty!.toNumber(), initialStop: m.initialStop.toNumber(), exitReason,
     riskAmount: risk.toNumber(), netPnl: t.netPnl!.toNumber(), grossR: t.grossR!, netR: t.netR!,
     costR: { fees: r(fees), slippage: r(slip), funding: r(funding), total: r(total) },
     netR2x: t.grossPnl!.minus(total2x).div(risk).toNumber(),

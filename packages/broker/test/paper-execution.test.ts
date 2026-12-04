@@ -163,6 +163,11 @@ describe('PaperExecution', () => {
     expect(c(amt)).toBe('0.02'); // short receives 2 x 100 x 0.0001
     const f = events.find((e) => e.kind === 'funding') as { rate: unknown } | undefined;
     expect(f && c(f.rate as never)).toBe('0.0001');
+    // the event is stamped with the settlement time when given (the store keys payments by trade and time), so a
+    // replay whose clock is past two settlements still records both
+    paper.applyFunding(inst.id, D('0.0001'), D('100'), 1_000);
+    paper.applyFunding(inst.id, D('0.0001'), D('100'), 2_000);
+    expect(events.filter((e) => e.kind === 'funding').map((e) => e.ts).slice(1)).toEqual([1_000, 2_000]);
   });
 
   it('tracks signed positions with average entry across adds, reductions and flips', async () => {

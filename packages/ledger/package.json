@@ -1,0 +1,21 @@
+{
+  "name": "@alpha/ledger",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alpha/core": "workspace:*",
+    "@alpha/db": "workspace:*",
+    "@stdlib/stats-base-dists-normal-cdf": "^0.3.1",
+    "@stdlib/stats-base-dists-normal-quantile": "^0.3.1"
+  },
+  "devDependencies": {
+    "@alpha/analysis": "workspace:*",
+    "@alpha/backtest": "workspace:*",
+    "@alpha/broker": "workspace:*",
+    "@alpha/signals": "workspace:*"
+  }
+}

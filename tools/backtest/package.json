@@ -3,5 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "dependencies": { "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/backtest": "workspace:*", "@alpha/signals": "workspace:*", "@alpha/adapter-venue-binance": "workspace:*" }
+  "dependencies": {
+    "@alpha/core": "workspace:*",
+    "@alpha/db": "workspace:*",
+    "@alpha/backtest": "workspace:*",
+    "@alpha/signals": "workspace:*",
+    "@alpha/adapter-venue-binance": "workspace:*",
+    "@alpha/broker": "workspace:*",
+    "@alpha/ledger": "workspace:*"
+  }
 }

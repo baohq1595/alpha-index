@@ -2,13 +2,17 @@
 //   pnpm backtest -- --family trend@1.0.0 [--venue binance-usdm] [--from 2021-01-01] [--to <date>] [--data-dir ./data]
 // Needs the candle backfill and the analysis backfill of the family's timeframe. Writes a run folder under
 // <data-dir>/backtests/: backtest.db (signals, trades, orders, fills, funding), trades.csv, summary.json, summary.md.
+// The summary carries the family statistics and the promotion gate (WP-18). n_trials comes from <data-dir>/paper.db
+// (the family registry) when it exists, else 1.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { VenueCapabilities } from '@alpha/core';
-import { MarketRepo, openDb } from '@alpha/db';
+import type { InstrumentId, VenueCapabilities } from '@alpha/core';
+import { DEFAULT_FEES, MarketRepo, openDb, SignalRepo } from '@alpha/db';
+import { backtestExtraBps, type Universe } from '@alpha/broker';
 import { runBacktest, summarize, type BacktestResult, type Summary } from '@alpha/backtest';
-import { ALL_FAMILIES } from '@alpha/signals';
+import { familyReport, type FamilyReport } from '@alpha/ledger';
+import { ALL_FAMILIES, type SignalFamily } from '@alpha/signals';
 import { binanceVenueCapabilities, VENUE_ID } from '@alpha/adapter-venue-binance';
 
 const CAPABILITIES: Record<string, VenueCapabilities> = { [VENUE_ID.usdm]: binanceVenueCapabilities.usdm };
@@ -23,6 +27,7 @@ async function main(): Promise<void> {
     options: {
       family: { type: 'string' }, venue: { type: 'string', default: VENUE_ID.usdm }, from: { type: 'string', default: '2021-01-01' },
       to: { type: 'string' }, 'data-dir': { type: 'string', default: './data' }, 'risk-pct': { type: 'string', default: '0.5' },
+      placebo: { type: 'string', default: '1000' }, bootstrap: { type: 'string', default: '10000' },
     },
     strict: true,
   });
@@ -45,8 +50,9 @@ async function main(): Promise<void> {
 
   const t0 = Date.now();
   let lastLog = 0;
+  const riskPct = Number(values['risk-pct']);
   const res = await runBacktest({
-    market, trading, family, venue: values.venue, capabilities: caps, from, to, riskPct: Number(values['risk-pct']),
+    market, trading, family, venue: values.venue, capabilities: caps, from, to, riskPct,
     onProgress: (p) => {
       if (Date.now() - lastLog < 10_000) return;
       lastLog = Date.now();
@@ -55,20 +61,42 @@ async function main(): Promise<void> {
   });
   const secs = (Date.now() - t0) / 1000;
   const s = summarize(res);
-  writeFileSync(join(runDir, 'summary.json'), JSON.stringify({ ...s, family: res.family, venue: res.venue, from: iso(from), to: iso(to), runSeconds: secs }, null, 2));
+  const t1 = Date.now();
+  const stats = statsFor(res, family, market, { dataDir, riskPct, placebo: Number(values.placebo), bootstrap: Number(values.bootstrap) });
+  const statsSecs = (Date.now() - t1) / 1000;
+  writeFileSync(join(runDir, 'summary.json'), JSON.stringify({ ...s, stats, family: res.family, venue: res.venue, from: iso(from), to: iso(to), runSeconds: secs, statsSeconds: statsSecs }, null, 2));
   writeFileSync(join(runDir, 'trades.csv'), tradesCsv(res));
-  const md = summaryMd(res, s, secs);
+  const md = summaryMd(res, s, secs) + statsMd(stats, statsSecs);
   writeFileSync(join(runDir, 'summary.md'), md);
   console.log(`\n${md}\nrun folder: ${runDir}`);
   trading.close();
   market.db.close();
 }
 
+/** the WP-18 statistics: the placebo replays the family's own exit template at the runner's costs */
+function statsFor(res: BacktestResult, family: SignalFamily<unknown>, market: MarketRepo, o: { dataDir: string; riskPct: number; placebo: number; bootstrap: number }): FamilyReport {
+  const tpl = family.exitTemplate;
+  if (typeof tpl.stop !== 'object') throw new Error(`${family.version}: the placebo needs an ATR stop`);
+  const paperDb = join(o.dataDir, 'paper.db');
+  const nTrials = existsSync(paperDb) ? new SignalRepo(openDb(paperDb, 'trading')).nTrials(family.id) : 1;
+  const taker = DEFAULT_FEES.find((f) => f.venue === res.venue && f.liquidity === 'taker');
+  return familyReport({
+    trades: res.trades, market, from: res.from, to: res.to, riskPct: o.riskPct, nTrials,
+    benchmark: `${res.venue}:BTCUSDT` as InstrumentId,
+    placebo: {
+      template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14' },
+      analysisVersion: family.analysisVersion, repeats: o.placebo, seed: 1,
+      feeRate: taker ? Number(taker.rate) : 0.0005, slipBps: 2 + backtestExtraBps(family.universe as Universe),
+    },
+    bootstrap: { resamples: o.bootstrap, seed: 1 },
+  });
+}
+
 function tradesCsv(r: BacktestResult): string {
-  const head = 'instrument,side,signal_at,opened_at,closed_at,entry,exit,initial_stop,exit_reason,risk_amount,net_pnl,gross_r,net_r,net_r_2x,fee_r,slip_r,funding_r';
+  const head = 'instrument,side,signal_at,opened_at,closed_at,entry,exit,qty,initial_stop,exit_reason,risk_amount,net_pnl,gross_r,net_r,net_r_2x,fee_r,slip_r,funding_r';
   const rows = r.trades.map((t) => [
     t.instrument, t.side, new Date(t.signalAt).toISOString(), new Date(t.openedAt).toISOString(), new Date(t.closedAt).toISOString(),
-    t.entry, t.exit, t.initialStop, t.exitReason, t.riskAmount.toFixed(4), t.netPnl.toFixed(4), t.grossR.toFixed(4), t.netR.toFixed(4),
+    t.entry, t.exit, t.qty, t.initialStop, t.exitReason, t.riskAmount.toFixed(4), t.netPnl.toFixed(4), t.grossR.toFixed(4), t.netR.toFixed(4),
     t.netR2x.toFixed(4), t.costR.fees.toFixed(4), t.costR.slippage.toFixed(4), t.costR.funding.toFixed(4),
   ].join(','));
   return [head, ...rows].join('\n') + '\n';
@@ -90,8 +118,36 @@ function summaryMd(r: BacktestResult, s: Summary, secs: number): string {
     '| Year | Trades | Net R | Net R at 2x costs |',
     '|---|---:|---:|---:|',
     ...s.byYear.map((y) => `| ${y.year} | ${y.trades} | ${y.sumNetR} | ${y.sumNetR2x} |`),
+  ];
+  return lines.join('\n') + '\n';
+}
+
+function statsMd(r: FamilyReport, secs: number): string {
+  const f = (x: number | null | undefined, d = 3) => (x === null || x === undefined || !Number.isFinite(x) ? 'n/a' : x.toFixed(d));
+  const pct = (x: number | null | undefined) => (x === null || x === undefined ? 'n/a' : `${(x * 100).toFixed(1)}%`);
+  const d = r.describe;
+  const lines = [
     '',
-    'Not yet here (WP-18): bootstrap CI, placebo percentile, deflated Sharpe, beta-adjusted alpha vs BTC.',
+    '## Statistics (WP-18)',
+    '',
+    `- Net R per trade: mean ${f(d.mean)}, median ${f(d.median)}, 10%-trimmed ${f(d.trimmedMean10)}; win rate ${pct(d.winRate)}; top 5% of trades made ${pct(d.top5Share)} of the total.`,
+    `- 95% CI of mean net R (block bootstrap on days, ${r.ci.resamples} resamples, ${r.ci.blocks} days): ${f(r.ci.lo)} to ${f(r.ci.hi)}.`,
+    `- At 2x costs: mean ${f(r.costs2x.describe.mean)}, CI ${f(r.costs2x.ci.lo)} to ${f(r.costs2x.ci.hi)}.`,
+    r.placebo
+      ? `- Placebo (random entries 1–30 days after each signal, same symbol, side, exits and costs): real mean at the ${f(r.placebo.percentile, 1)}th percentile; placebo mean ${f(r.placebo.meanOfMeans)}.`
+      : '- Placebo: not run.',
+    `- Daily returns on equity (${r.daily.days} days): Sharpe ${f(r.daily.sharpeAnnual, 2)} a year, skew ${f(r.daily.skew, 2)}, kurtosis ${f(r.daily.kurtosis, 1)}, compounded ${pct(r.daily.totalReturn)}.`,
+    `- Deflated Sharpe: ${f(r.dsr.dsr)} with n_trials ${r.dsr.nTrials} (SR0 ${f(r.dsr.sr0, 4)} a day, variance from ${r.dsr.varianceSource}).`,
+    r.alpha
+      ? `- Alpha vs BTC: ${pct(r.alpha.alphaAnnual)} a year (Newey–West t ${f(r.alpha.tAlpha, 2)}, ${r.alpha.lags} lags); beta ${f(r.alpha.beta)} (t ${f(r.alpha.tBeta, 2)}).`
+      : '- Alpha vs BTC: n/a (no BTC closes in the window).',
+    `- Stats run time: ${secs.toFixed(0)} s.`,
+    '',
+    `Promotion gate: ${r.gate.pass ? 'PASS' : 'FAIL'} (n required ${Number.isFinite(r.gate.nRequired) ? r.gate.nRequired : 'n/a: mean net R is not positive'}).`,
+    '',
+    '| Check | Value | Needs | Pass |',
+    '|---|---:|---:|:---:|',
+    ...r.gate.checks.map((c) => `| ${c.name} | ${f(c.value)} | ${c.name === 'sample_size' ? (Number.isFinite(c.threshold) ? c.threshold : 'n/a') : (c.name === 'ci_low' || c.name === 'alpha' || c.name === 'costs_2x' ? '> ' : '≥ ') + c.threshold} | ${c.pass ? 'yes' : 'no'} |`),
   ];
   return lines.join('\n') + '\n';
 }
