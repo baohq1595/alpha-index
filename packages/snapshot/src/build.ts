@@ -1,4 +1,7 @@
-import { D, DAY_MS, lastClosedBarClose, TF_MS, type AnalysisFrame, type Decimal, type InstrumentId, type Level, type StructureEvent, type Tf } from '@alpha/core';
+import {
+  D, DAY_MS, lastClosedBarClose, MARKET_WIDE, SentimentBlockSchema, TF_MS,
+  type AnalysisFrame, type Block, type ContextBlockKind, type ContextSource, type Decimal, type InstrumentId, type Level, type StructureEvent, type Tf,
+} from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { canonicalJson, sha256 } from './canonical.ts';
 import { MTF_TFS, type EventFacts, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
@@ -29,6 +32,11 @@ export interface SnapshotSources {
   risk(instrument: InstrumentId, t: number): RiskView;
   position?(instrument: InstrumentId, t: number): { position?: PositionView; plan?: PlanView };
   maxAges?: Partial<MaxAges>;
+  /**
+   * The configured context sources (CONTEXT_SOURCES), in preference order (WP-39). Only what was stored by the sync
+   * job is read, point in time; none configured or nothing stored means the block is absent (rendered "unknown").
+   */
+  context?: ReadonlyArray<Pick<ContextSource, 'id' | 'block' | 'maxAgeMs'>>;
 }
 
 const STRUCTURE_PER_TF = 3;
@@ -87,6 +95,8 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
   };
   const deriv = derivBlock(m, instrument, t, ages.oiMs, inst.venue);
   if (deriv) snap.deriv = deriv;
+  const sentiment = contextBlock(m, src.context, 'sentiment', MARKET_WIDE, t, (p) => SentimentBlockSchema.safeParse(p));
+  if (sentiment) snap.sentiment = sentiment;
   const pos = src.position?.(instrument, t);
   if (pos?.position) snap.position = pos.position;
   if (pos?.plan) snap.plan = pos.plan;
@@ -139,6 +149,28 @@ function derivBlock(m: MarketRepo, instrument: InstrumentId, t: number, maxAge: 
     asOf, src: venue, stale: !oi || t - oi.ts > maxAge,
     funding8h: cur, fundingPctile30d: Math.round((below / rows.length) * 100), oiChg24hPct: oiChg, basisPct: null,
   };
+}
+
+/**
+ * A context block at t from the first configured source of that kind that has a fresh one, else the first stale one.
+ * A stored payload that no longer parses with the kind's schema is skipped, never patched up.
+ */
+export function contextBlock<B>(
+  m: MarketRepo, sources: SnapshotSources['context'], kind: ContextBlockKind, canonical: string, t: number,
+  parse: (payload: unknown) => { success: true; data: B } | { success: false },
+): Block<B> | undefined {
+  let stale: Block<B> | undefined;
+  for (const c of sources ?? []) {
+    if (c.block !== kind) continue;
+    const b = m.contextBlockAt(c.id, kind, canonical, t, c.maxAgeMs);
+    if (!b) continue;
+    const p = parse(b);
+    if (!p.success) continue;
+    const block = { ...p.data, asOf: b.asOf, src: b.src, stale: b.stale };
+    if (!b.stale) return block;
+    stale ??= block;
+  }
+  return stale;
 }
 
 export const UNLOCK_HORIZON_MS = 30 * DAY_MS;

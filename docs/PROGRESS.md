@@ -60,6 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
+| 39 | Context sources: `ContextSource` port (+ `scope`, `refreshMs`), `CONTEXT_SOURCES` registry (`packages/context`, names mapped in `apps/server/src/context.ts`), `context_blocks` writes and point-in-time reads in `MarketRepo`, `ContextSync` job, `fear-greed` adapter (`adapters/ctx-fear-greed`), `sentiment` block in the snapshot (render 6); coinalyze skipped (needs a key) | Done | WP-39 | done-when test: the real adapter on its recorded response and a second source with the same numbers give the same snapshot except `sentiment.src`, and the same plan/triage/brief text; a renamed source reproduces all three golden files byte for byte; `ContextSource` contract suite; one live fetch and a server smoke run (block stored, `/api/snapshot` prints it) |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -352,6 +353,52 @@ Changes, web only (the render and the copilot still use the ids and codes):
   `Events: listed N d ago · no delisting notice · unlocks unknown (no schedule stored)`.
 - Not done here: closing an open trade before a delisting (guardian, WP-17). On the very first server start the
   notices already in exchange info are recorded but not alerted (the notifier starts after the first sync).
+
+### Context sources (WP-39)
+
+- **Port.** `ContextSource` (`packages/core/src/ports/context.ts`) gained two fields the design does not have:
+  `scope` (`market`: one block for the whole market; `coin`: one per coin) and `refreshMs` (how often the sync job
+  fetches it). The sync job needs both and the source is the one place that knows them.
+- **Market-wide key.** Market-wide blocks are stored under canonical `*` (`MARKET_WIDE`). `*` can never be a coin
+  symbol, so it cannot collide with a coin's rows.
+- **One schema per block kind.** `CONTEXT_BLOCK_SCHEMAS` in core holds the `sentiment` schema
+  (`fearGreed` 0–100, `label` extreme_fear … extreme_greed). The registry refuses a source whose schema is not its
+  kind's, and the sync refuses a block that does not parse: nothing malformed reaches `context_blocks`.
+- **Registry.** `CONTEXT_SOURCES` (csv, default `fear-greed`, the only built source that needs no key; empty turns
+  context off) is read by `buildContextSources` in `packages/context`. The name → adapter map lives in the
+  composition root (`apps/server/src/context.ts`), like the venue map. An unknown or repeated name stops startup.
+  The config order is the read preference when two sources give the same block.
+- **Storage.** `MarketRepo.insertContextBlock` is idempotent on the existing key (source, block, canonical, as_of):
+  the same payload again adds nothing. A different payload for a stored `as_of` is not stored and is logged as
+  `revised`: the first-seen value stays, so a past read never changes. No migration was needed. Reads
+  (`contextBlockAt`) take the newest block with `ingested_at <= t` and `as_of <= t`, so a backtest at t never sees a
+  block fetched later; a block older than the source's `maxAgeMs` comes back `stale`.
+- **Sync job.** `ContextSync` runs each source on its own interval: the server checks every 60 s and runs job
+  `context-sync:<id>` (visible in `/api/health` and `/status`). A run where every fetch fails is a job error and is
+  retried after 5 minutes. `coin`-scope sources are fetched once per watched coin.
+- **Fear & Greed adapter** (`adapters/ctx-fear-greed`): one GET a run through a sliding-window limiter (30 a minute,
+  half the provider's limit; a 429 pauses it for Retry-After), 10 s timeout, logging
+  `{source, endpoint, status, latency_ms}`. It sends no key and no user data. The value is daily, stamped 00:00 UTC,
+  so the adapter fetches hourly and calls a block stale after 36 h. The provider's name appears only in the adapter;
+  the lint rule now also bans it (and `coinmarketcap`) elsewhere. Fixture: one real response recorded on 4 Dec 2026.
+  `pnpm exec tsx adapters/ctx-fear-greed/scripts/smoke.ts` does one live fetch.
+- **Snapshot and render 6.** `snapshot.sentiment` is the block from the first configured source with a fresh block
+  at t (else the first stale one); it is absent when no source is configured or nothing is stored. The plan view and
+  the brief print `sentiment: fear_greed=6 (extreme_fear) [as_of 2026-12-04T00:00Z]` (date included, the value is
+  daily), `[STALE age_s=…]` past the max age, and `fear_greed=unknown` when absent. The triage (guardian) view does
+  not print it. The source's name is not printed, so swapping sources leaves the text unchanged. Scanner, desk and
+  API snapshots all read the same sources.
+- **Done-when, tested:** `packages/snapshot` builds the golden snapshot from source `sentiment-a` and again from
+  `sentiment-b`: the snapshots differ only in `sentiment.src`, and `sentiment-b` reproduces all three golden files
+  byte for byte. `apps/server/test/context.test.ts` runs the real adapter (recorded response) and a second source
+  with the same numbers through `ContextSync` and `snapshot()`: same snapshot except the src tag, same plan, triage
+  and brief text.
+- Checked live on 4 Dec 2026: one fetch (`fearGreed` 6, extreme fear, 1.1 s); a server smoke run on a scratch data
+  dir stored the block, job `context-sync:fear-greed` ok, and `/api/snapshot` printed the sentiment line.
+- **Not done:** coinalyze (optional, needs `COINALYZE_API_KEY`) and the other sources in the design
+  (`announcements`, `unlocks`, `gmgn`, `dexscreener`). No history backfill of the index: a block counts from when it
+  was fetched, so backtests before WP-39 see `unknown`. The limiter is the adapter's own; a second HTTP source should
+  move it somewhere shared.
 
 ### Family statistics (WP-18 core)
 

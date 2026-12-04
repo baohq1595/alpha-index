@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   D, toCanonical,
-  type AnalysisFrame, type Candle, type FundingRow, type Instrument, type InstrumentId, type OiRow,
+  type AnalysisFrame, type Block, type Candle, type ContextBlockKind, type FundingRow, type Instrument, type InstrumentId, type OiRow,
   type StructureEvent, type Tf, type VenueCapabilities, type VenueId,
 } from '@alpha/core';
 import { tx, type Db } from './sqlite.ts';
@@ -29,6 +29,15 @@ const candleKey = (c: Candle) =>
 export function frameHash(values: Record<string, number | null>, structure: string): string {
   const sorted = Object.fromEntries(Object.keys(values).sort().map((k) => [k, values[k]]));
   return createHash('sha256').update(JSON.stringify(sorted) + '|' + structure).digest('hex');
+}
+
+/** JSON with object keys sorted at every depth, so equal payloads compare equal as text. */
+export function stableJson(v: unknown): string {
+  const norm = (x: unknown): unknown =>
+    Array.isArray(x) ? x.map(norm)
+      : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, norm((x as Record<string, unknown>)[k])]))
+        : x;
+  return JSON.stringify(norm(v));
 }
 
 /** market.db access. Market data is append-only: corrections insert a new row with a later ingested_at. */
@@ -209,6 +218,36 @@ export class MarketRepo {
   /** Whether any unlock schedule is stored for a coin: without one, "no unlock in 30 days" is unknown, not none. */
   hasUnlockSchedule(canonical: string): boolean {
     return this.db.prepare('SELECT 1 FROM unlocks WHERE canonical=? LIMIT 1').get(canonical.toUpperCase()) !== undefined;
+  }
+
+  // ---- context blocks (WP-39) ----
+  /**
+   * Store one source's block. Idempotent on (source, block, canonical, as_of): the same payload again adds nothing
+   * ('same'). A different payload for a stored as_of is not stored either ('revised'): the first-seen value stays, so
+   * a point-in-time read never changes after the fact. Market-wide blocks use canonical MARKET_WIDE.
+   */
+  insertContextBlock(r: { source: string; block: ContextBlockKind; canonical: string; asOf: number; payload: object }, ingestedAt: number): 'new' | 'same' | 'revised' {
+    const json = stableJson(r.payload);
+    const canonical = r.canonical.toUpperCase();
+    const res = this.db.prepare('INSERT OR IGNORE INTO context_blocks (source, block, canonical, as_of, payload_json, ingested_at) VALUES (?,?,?,?,?,?)')
+      .run(r.source, r.block, canonical, r.asOf, json, ingestedAt);
+    if (Number(res.changes) > 0) return 'new';
+    const prev = this.db.prepare('SELECT payload_json FROM context_blocks WHERE source=? AND block=? AND canonical=? AND as_of=?')
+      .get(r.source, r.block, canonical, r.asOf) as { payload_json: string };
+    return prev.payload_json === json ? 'same' : 'revised';
+  }
+
+  /**
+   * A source's newest block known at t: ingested_at <= t (a backtest at t never sees a block fetched later) and
+   * as_of <= t. Stale when older than maxAgeMs at t. The payload is returned unvalidated; the reader parses it with
+   * the block kind's schema.
+   */
+  contextBlockAt(source: string, block: ContextBlockKind, canonical: string, t: number, maxAgeMs: number): Block<Record<string, unknown>> | undefined {
+    const r = this.db.prepare(`SELECT as_of, payload_json FROM context_blocks WHERE source=? AND block=? AND canonical=? AND ingested_at<=? AND as_of<=?
+        ORDER BY as_of DESC LIMIT 1`).get(source, block, canonical.toUpperCase(), t, t) as Row | undefined;
+    if (!r) return undefined;
+    const asOf = n(r.as_of);
+    return { ...(JSON.parse(s(r.payload_json)) as Record<string, unknown>), asOf, src: source, stale: t - asOf > maxAgeMs };
   }
 
   /** Replace the open membership set of a universe at time t; members leaving get valid_to = t. */

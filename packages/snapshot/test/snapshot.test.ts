@@ -1,9 +1,9 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { D, lastClosedBarClose, pctFrom, TF_MS, type Instrument, type Level, type StructureEvent, type Tf } from '@alpha/core';
+import { D, lastClosedBarClose, MARKET_WIDE, pctFrom, TF_MS, type Instrument, type Level, type StructureEvent, type Tf } from '@alpha/core';
 import { MarketRepo, openDb } from '@alpha/db';
-import { overlay, render, renderBrief, RENDER_VERSION, snapshot, snapshotHash, type LevelInput, type SnapshotSources } from '../src/index.ts';
+import { canonicalJson, overlay, render, renderBrief, RENDER_VERSION, snapshot, snapshotHash, type LevelInput, type Snapshot, type SnapshotSources } from '../src/index.ts';
 
 const V = 'analysis@1.0.0';
 const T = Date.UTC(2026, 11, 3, 8, 15, 4); // 08:15:04Z
@@ -26,7 +26,13 @@ const ev = (tf: Tf, kind: StructureEvent['kind'], barsBack: number, price: strin
   return { id, instrument: inst.id, tf, kind, drawnAt, finalAt: Math.min(close, drawnAt + lagBars * TF_MS[tf]), price: D(price) };
 };
 
-function seed(extra?: (m: MarketRepo) => void): MarketRepo {
+/** a market-wide sentiment block as a context source stores it: the day's value, fetched 3 h before T (WP-39) */
+const SENT_AT = Date.UTC(2026, 11, 3);
+const SENT_MAX_AGE = 36 * 3_600_000;
+const sentiment = (m: MarketRepo, source: string, ingestedAt = T - 3 * 3_600_000, asOf = SENT_AT, fearGreed = 6) =>
+  m.insertContextBlock({ source, block: 'sentiment', canonical: MARKET_WIDE, asOf, payload: { fearGreed, label: fearGreed < 25 ? 'extreme_fear' : 'neutral' } }, ingestedAt);
+
+function seed(extra?: (m: MarketRepo) => void, sentimentSource = 'sentiment-a'): MarketRepo {
   const m = new MarketRepo(openDb(':memory:', 'market'));
   m.upsertVenue('v1', 'test', {}, 0);
   m.upsertInstruments([inst], 0);
@@ -46,6 +52,7 @@ function seed(extra?: (m: MarketRepo) => void): MarketRepo {
   m.insertOi([{ instrument: inst.id, ts: T - 6_000, oiContracts: D('1000'), oiUsd: D('1140000') },
     { instrument: inst.id, ts: T - 86_400_000 - 6_000, oiContracts: D('900'), oiUsd: D('1000000') }]);
   m.insertDepthSample(inst.id, T - 4_000, '0.0012345', 6, '41000', '95000');
+  sentiment(m, sentimentSource);
   extra?.(m);
   return m;
 }
@@ -58,8 +65,9 @@ function levels(i: LevelInput): Level[] {
   }));
 }
 
-const sources = (m: MarketRepo): SnapshotSources => ({
+const sources = (m: MarketRepo, context: string[] = ['sentiment-a']): SnapshotSources => ({
   market: m, analysisVersion: V, levels,
+  context: context.map((id) => ({ id, block: 'sentiment' as const, maxAgeMs: SENT_MAX_AGE })),
   pxRef: () => ({ price: PX, ts: T - 4_000, src: 'v1.mark' }),
   risk: () => ({ state: 'ACTIVE', heatPct: 1.8, heatCapPct: 3, newEntry: { blocked: ['listing_age<30d'] } }),
   position: () => ({
@@ -129,12 +137,60 @@ describe('snapshot()', () => {
   });
 });
 
-describe('renderer v5 golden files', () => {
+const views = (s: Snapshot) => ({
+  'plan.txt': render(s, 'plan').text,
+  'triage.txt': render(s, 'triage').text,
+  'brief.txt': renderBrief({ t: T, risk: s.risk, openTrades: 1, equity: '10000', snapshots: [s] }).text,
+});
+
+describe('renderer v6 golden files', () => {
   const s = snapshot(sources(seed()), inst.id, T);
-  it('is render 5', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=5 \|/));
-  it('plan', () => golden('plan.txt', render(s, 'plan').text));
-  it('triage', () => golden('triage.txt', render(s, 'triage').text));
-  it('brief', () => golden('brief.txt', renderBrief({ t: T, risk: s.risk, openTrades: 1, equity: '10000', snapshots: [s] }).text));
+  it('is render 6', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=6 \|/));
+  for (const [name, text] of Object.entries(views(s))) it(name, () => golden(name, text));
+});
+
+describe('context sources (WP-39)', () => {
+  it('done-when: two sources with the same data give the same snapshot except the src tag, and the same golden files', () => {
+    const a = snapshot(sources(seed(undefined, 'sentiment-a'), ['sentiment-a']), inst.id, T);
+    const b = snapshot(sources(seed(undefined, 'sentiment-b'), ['sentiment-b']), inst.id, T);
+    expect([a.sentiment?.src, b.sentiment?.src]).toEqual(['sentiment-a', 'sentiment-b']);
+    const untagged = (s: Snapshot) => canonicalJson({ ...s, sentiment: { ...s.sentiment!, src: '' } });
+    expect(untagged(b)).toBe(untagged(a));
+    expect(snapshotHash(b)).not.toBe(snapshotHash(a)); // the tag is the only difference, and it is there
+    // the rendered text does not print the source, so source b reproduces every golden file byte for byte
+    for (const [name, text] of Object.entries(views(b))) expect(text).toBe(readFileSync(join(GOLDEN, name), 'utf8').replace(/\n$/, ''));
+    expect(views(b)).toEqual(views(a));
+  });
+
+  it('the plan view prints the sentiment line with its date', () => {
+    const s = snapshot(sources(seed()), inst.id, T);
+    expect(s.sentiment).toEqual({ fearGreed: 6, label: 'extreme_fear', asOf: SENT_AT, src: 'sentiment-a', stale: false });
+    expect(render(s, 'plan').text).toContain('\nsentiment: fear_greed=6 (extreme_fear) [as_of 2026-12-03T00:00Z]\nrisk_engine:');
+  });
+
+  it('no source configured, or nothing stored yet: unknown, never a made-up value', () => {
+    const none = snapshot(sources(seed(), []), inst.id, T);
+    expect(none.sentiment).toBeUndefined();
+    expect(render(none, 'plan').text).toContain('\nsentiment: fear_greed=unknown\n');
+    expect(renderBrief({ t: T, risk: none.risk, openTrades: 0, snapshots: [none] }).text).toContain('\nsentiment: fear_greed=unknown\n');
+    const other = snapshot(sources(seed(), ['sentiment-b']), inst.id, T); // configured, but only another source stored data
+    expect(other.sentiment).toBeUndefined();
+  });
+
+  it('point in time: a block fetched after t is invisible at t', () => {
+    const m = seed((x) => sentiment(x, 'sentiment-a', T + 60_000, SENT_AT, 70), 'unused'); // a value for before t, fetched after t
+    expect(snapshot(sources(m), inst.id, T).sentiment).toBeUndefined();
+    expect(snapshot(sources(m), inst.id, T + 60_000).sentiment?.fearGreed).toBe(70);
+  });
+
+  it('older than the max age: printed STALE with its age; a fresh block of the next source wins', () => {
+    const late = T + 2 * 86_400_000;
+    const s = snapshot(sources(seed()), inst.id, late);
+    expect(s.sentiment?.stale).toBe(true);
+    expect(render(s, 'plan').text).toContain(`sentiment: fear_greed=6 (extreme_fear) [STALE age_s=${(late - SENT_AT) / 1000}]`);
+    const both = snapshot(sources(seed((m) => sentiment(m, 'sentiment-b', late - 1_000, late - 3_600_000, 55)), ['sentiment-a', 'sentiment-b']), inst.id, late);
+    expect(both.sentiment).toMatchObject({ src: 'sentiment-b', fearGreed: 55, stale: false });
+  });
 });
 
 /** every L/E id in a rendered text, in order of first appearance */
@@ -156,6 +212,6 @@ describe('overlay: what the chart draws is what the view prints', () => {
     expect(o.events.map((e) => e.kind)).toEqual(['sweep_low', 'bos_up', 'choch_down']);
     expect(o.events.map((e) => e.kind)).not.toContain('swing_low');
     expect(render(s, 'plan').text).toContain('L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches)');
-    expect(RENDER_VERSION).toBe(5);
+    expect(RENDER_VERSION).toBe(6);
   });
 });
