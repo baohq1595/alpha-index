@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { readStored, writeStored } from '../api/storage';
 import { TIMEFRAMES, type Health, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
-import { TF_MS, toChartBar, toEventMarker, toLevelLine } from '../chart/bars';
+import { labelGap, TF_MS, toChartBar, toEventMarkers, toLevelLines } from '../chart/bars';
 import { CHART_LIB, ChartView, type ChartTick } from '../chart/ChartView';
 import type { ChartBar } from '../chart/types';
 import { useStream } from '../stream/useStream';
 import { ictClock } from './format';
+import { formatPrice, priceDecimals } from '../chart/names';
 import { HealthStrip } from './HealthStrip';
 import { LevelsTable } from './LevelsTable';
 
@@ -145,11 +146,13 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   });
 
   const levelItems = useMemo(() => snap?.levels.items ?? [], [snap]);
-  // The chart draws exactly the levels and events the plan view prints (the server's overlay), so the owner sees the
-  // L and E ids the rules and the copilot saw; the table lists every level.
+  // The chart draws the levels and events the plan view prints (the server's overlay), in plain words; levels close
+  // together share one label so nothing prints on top of each other. The table lists every level around the price.
   const overlay = snapState?.instrument === instrument ? snapState.overlay : null;
-  const levels = useMemo(() => (overlay?.levels ?? []).map(toLevelLine), [overlay]);
-  const markers = useMemo(() => (overlay?.events ?? []).map((e) => toEventMarker(e, TF_MS[tf])), [overlay, tf]);
+  const gap = useMemo(() => labelGap(bars), [bars]);
+  const levels = useMemo(() => toLevelLines(overlay?.levels ?? [], gap), [overlay, gap]);
+  const markers = useMemo(() => toEventMarkers(overlay?.events ?? [], TF_MS[tf]), [overlay, tf]);
+  const onChart = useMemo(() => new Set((overlay?.levels ?? []).map((l) => l.id)), [overlay]);
 
   return (
     <div className="flex h-full flex-col">
@@ -181,7 +184,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
             </button>
           ))}
         </div>
-        <span className="num font-mono text-sm">{lastPrice ?? snap?.pxRef ?? ''}</span>
+        <span className="num font-mono text-sm">{lastPrice ?? snap?.pxRef ? formatPrice((lastPrice ?? snap?.pxRef)!, priceDecimals(levelItems.map((l) => l.price))) : ''}</span>
         <span className="ml-auto text-xs text-zinc-500">
           {ictClock(now)} · chart: {CHART_LIB}
         </span>
@@ -205,6 +208,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
             asOf={snap?.levels.asOf ?? null}
             stale={snap?.levels.stale ?? false}
             pxRef={snap?.pxRef ?? null}
+            onChart={onChart}
             now={now}
             error={snapError}
           />

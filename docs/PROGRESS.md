@@ -311,6 +311,25 @@ Each of these is a choice made while building. Change the design doc, or the cod
   input per plan view on Gemini 3.1 Flash-Lite ($0.25 per 1M input tokens). The first draft of render 4 also printed
   each level's source event id; that cost ~50 tokens per plan view and was dropped.
 
+### Desk readability (owner feedback, 4 Dec)
+
+The chart printed raw ids and codes (`L0dc93b4c4c val`, `E7884d48745a2 fvg_filled 1h`) on top of each other, and
+the levels table listed all ~90 levels from the farthest down, so the levels near the price needed scrolling.
+Changes, web only (the render and the copilot still use the ids and codes):
+
+- **Plain words** (`apps/web/src/chart/names.ts`): "Resistance 15m", "Swing low daily", "Open gap",
+  "Value area bottom", "Break up 1h", "Turn down 4h", "Gap filled". Each has a one-line explanation, shown on hover
+  with the L id, so a row can still be matched to what a card or the copilot says.
+- **No overlapping labels**: levels within 5% of the recent price range share one line and one label
+  ("Swing low 4h +3 more"), named after the strongest (plan lines, then tested levels, then the rest); events on the
+  same side within 3 bars share one label ("Gap filled 15m, 1h"). Level labels sit at the left end of the line,
+  away from the newest candles.
+- **Levels table as a price ladder**: "Above the price" (nearest next to the price row), "Price now", "Below the
+  price"; the 6 nearest on each side, "Show all levels" for the rest. Same-price levels are one row; a dot marks the
+  levels drawn on the chart; a support the price fell through says "broken, now above". Prices have thousands
+  separators, and the mark price is shown at the levels' precision.
+- Checked in the browser on a scratch server with live data (Vela adapter; lightweight adapter not looked at).
+
 ### Event risk (WP-15)
 
 - The rules were already in `checkDraft` (WP-14): longs need a listing age of 30 days, any side is refused once a

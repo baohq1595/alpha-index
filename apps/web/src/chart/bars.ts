@@ -1,5 +1,6 @@
 import type { Candle, Level, StructureEvent, Timeframe } from '../api/types';
 import type { ChartBar, EventMarker, LevelLine } from './types';
+import { eventName, levelName, tfName } from './names';
 
 const MIN = 60_000;
 export const TF_MS: Record<Timeframe, number> = { '15m': 15 * MIN, '1h': 60 * MIN, '4h': 240 * MIN, '1d': 1440 * MIN };
@@ -23,6 +24,9 @@ export function applyTick(last: ChartBar | undefined, tfMs: number, price: numbe
 
 const RES = new Set(['res', 'swing_h', 'pdh', 'pwh', 'vah']);
 const SUP = new Set(['sup', 'swing_l', 'pdl', 'pwl', 'val']);
+/** Whether a level kind is a ceiling (res), a floor (sup) or neither. */
+export const levelSide = (kind: string): 'res' | 'sup' | null => (RES.has(kind) ? 'res' : SUP.has(kind) ? 'sup' : null);
+
 export function levelColor(kind: string): string {
   if (kind === 'stop') return '#f43f5e';
   if (kind === 'target') return '#22c55e';
@@ -32,17 +36,80 @@ export function levelColor(kind: string): string {
   return '#fbbf24'; // poc, sess_open, fvg, ...
 }
 
+/** Which of several levels at one price names the label: the plan's own lines, then tested levels, then the rest. */
+const KIND_RANK: Record<string, number> = { stop: 0, target: 0, entry: 0, res: 1, sup: 1, swing_h: 2, swing_l: 2, pwh: 3, pwl: 3, pdh: 3, pdl: 3, poc: 4, vah: 4, val: 4, sess_open: 5, fvg: 6 };
+const rank = (l: Level) => (KIND_RANK[l.kind] ?? 9) * 100 - l.touches;
+
+const levelText = (l: Level) => `${levelName(l.kind)} ${tfName(l.tf)}`;
+
+/**
+ * Levels closer than `minGap` (price units) are drawn as one line with one label, so labels never sit on top of each
+ * other. The line sits at the leading level's price; the label names it and counts the rest.
+ */
+export function toLevelLines(levels: Level[], minGap = 0): LevelLine[] {
+  const sorted = [...levels].filter((l) => Number.isFinite(Number(l.price))).sort((a, b) => Number(a.price) - Number(b.price));
+  const groups: Level[][] = [];
+  for (const l of sorted) {
+    const g = groups.at(-1);
+    if (g && Number(l.price) - Number(g[0]!.price) < minGap) g.push(l);
+    else groups.push([l]);
+  }
+  return groups.map((g) => {
+    const [lead, ...rest] = [...g].sort((a, b) => rank(a) - rank(b));
+    const label = rest.length === 0 ? levelText(lead!) : rest.length === 1 ? `${levelText(lead!)} · ${levelText(rest[0]!)}` : `${levelText(lead!)} +${rest.length} more`;
+    return { id: lead!.id, price: Number(lead!.price), label, color: levelColor(lead!.kind) };
+  });
+}
+
+/** A gap for toLevelLines that keeps labels apart on screen: about 5% of the recent bars' price range. */
+export function labelGap(bars: ChartBar[] | null, lookback = 150): number {
+  if (!bars?.length) return 0;
+  const recent = bars.slice(-lookback);
+  const hi = Math.max(...recent.map((b) => b.high));
+  const lo = Math.min(...recent.map((b) => b.low));
+  return (hi - lo) * 0.05;
+}
+
 /** Bullish breaks and gaps sit under the bar, bearish ones over it. */
 const BULLISH = /_up$|_low$/;
+const markerColor = (kind: string, up: boolean) => (kind === 'fvg_filled' ? '#a1a1aa' : up ? '#22c55e' : '#ef4444');
+
 export function toEventMarker(e: StructureEvent, tfMs: number): EventMarker {
   const up = BULLISH.test(e.kind);
-  const color = e.kind === 'fvg_filled' ? '#a1a1aa' : up ? '#22c55e' : '#ef4444';
   return {
     id: e.id, time: Math.floor(e.drawnAt / tfMs) * tfMs, price: Number(e.price),
-    label: `${e.id} ${e.kind} ${e.tf}`, color, position: up ? 'below' : 'above',
+    label: `${eventName(e.kind)} ${tfName(e.tf)}`, color: markerColor(e.kind, up), position: up ? 'below' : 'above',
   };
 }
 
-export function toLevelLine(l: Level): LevelLine {
-  return { id: l.id, price: Number(l.price), label: `${l.id} ${l.kind}`, color: levelColor(l.kind) };
+/**
+ * Events on the same side within `nearBars` displayed bars of each other share one label ("Gap filled 15m, 1h"),
+ * so events on one bar, or a run of neighbouring bars, do not print over each other. The label sits on the group's
+ * first bar; coloured events win over the grey "gap filled".
+ */
+export function toEventMarkers(events: StructureEvent[], tfMs: number, nearBars = 3): EventMarker[] {
+  const groups: StructureEvent[][] = [];
+  const start = new Map<StructureEvent[], number>();
+  const bar = (e: StructureEvent) => Math.floor(e.drawnAt / tfMs) * tfMs;
+  const side = (e: StructureEvent) => BULLISH.test(e.kind);
+  for (const e of [...events].sort((x, y) => x.drawnAt - y.drawnAt)) {
+    const g = groups.findLast((x) => side(x[0]!) === side(e));
+    if (g && bar(e) - start.get(g)! <= nearBars * tfMs) g.push(e);
+    else {
+      const n = [e];
+      groups.push(n);
+      start.set(n, bar(e));
+    }
+  }
+  return groups.map((g) => {
+    const one = toEventMarker(g[0]!, tfMs);
+    if (g.length === 1) return one;
+    const byName = new Map<string, string[]>();
+    for (const e of g) byName.set(eventName(e.kind), [...(byName.get(eventName(e.kind)) ?? []), tfName(e.tf)]);
+    const label = [...byName].map(([name, tfs]) => `${name} ${[...new Set(tfs)].join(', ')}`).join(' · ');
+    const lead = g.find((e) => e.kind !== 'fvg_filled') ?? g[0]!;
+    const up = one.position === 'below';
+    const prices = g.map((e) => Number(e.price));
+    return { ...one, id: lead.id, label, color: markerColor(lead.kind, up), price: up ? Math.min(...prices) : Math.max(...prices) };
+  }).sort((a, b) => a.time - b.time);
 }

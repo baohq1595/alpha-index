@@ -131,7 +131,8 @@ export class VelaAdapter implements ChartAdapter {
         paneId: 'price',
         anchors: [{ time: anchorTime, price: l.price }],
         style: { lineColor: l.color, lineWidth: 1, lineStyle: 'dashed' },
-        text: { value: l.label, color: l.color, size: 'small', hAlign: 'right', vAlign: 'center', place: 'end', side: 'above' },
+        // labels at the left end: the right end is where the newest candles (always near the levels) are drawn
+        text: { value: l.label, color: l.color, size: 'small', hAlign: 'left', vAlign: 'center', place: 'start', side: 'above' },
       });
       if (!d) continue;
       chart.drawings.lock(d.id);
