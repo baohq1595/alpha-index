@@ -32,6 +32,8 @@ export function frameHash(values: Record<string, number | null>, structure: stri
 }
 
 /** market.db access. Market data is append-only: corrections insert a new row with a later ingested_at. */
+export type UnlockKind = 'team' | 'investor' | 'other';
+
 export class MarketRepo {
   constructor(readonly db: Db) {}
 
@@ -183,6 +185,30 @@ export class MarketRepo {
   listingEvents(instrument: InstrumentId, t: number): Array<{ event: string; eventAt: number }> {
     return (this.db.prepare('SELECT event, event_at FROM listings WHERE instrument_id=? AND coalesce(announced_at, event_at) <= ? ORDER BY event_at')
       .all(instrument, t) as Row[]).map((r) => ({ event: s(r.event), eventAt: n(r.event_at) }));
+  }
+
+  /** Unlock schedule rows (WP-15). Idempotent per coin, time, kind and source; returns how many were new. */
+  insertUnlocks(rows: ReadonlyArray<{ canonical: string; unlockAt: number; pctSupply: number; kind: UnlockKind; source: string }>, ingestedAt: number): number {
+    const st = this.db.prepare('INSERT OR IGNORE INTO unlocks (canonical, unlock_at, pct_supply, kind, source, ingested_at) VALUES (?,?,?,?,?,?)');
+    let n = 0;
+    tx(this.db, () => {
+      for (const r of rows) n += Number(st.run(r.canonical.toUpperCase(), r.unlockAt, r.pctSupply, r.kind, r.source, ingestedAt).changes);
+    });
+    return n;
+  }
+
+  /**
+   * Unlocks of a coin in (from, to], soonest first. Vesting schedules are public long before they unlock, so a
+   * schedule imported today counts for earlier t too (ingested_at is not a visibility filter here).
+   */
+  unlocks(canonical: string, from: number, to: number): Array<{ unlockAt: number; pctSupply: number; kind: UnlockKind; source: string }> {
+    return (this.db.prepare('SELECT unlock_at, pct_supply, kind, source FROM unlocks WHERE canonical=? AND unlock_at>? AND unlock_at<=? ORDER BY unlock_at, kind')
+      .all(canonical.toUpperCase(), from, to) as Row[]).map((r) => ({ unlockAt: n(r.unlock_at), pctSupply: Number(r.pct_supply), kind: s(r.kind) as UnlockKind, source: s(r.source) }));
+  }
+
+  /** Whether any unlock schedule is stored for a coin: without one, "no unlock in 30 days" is unknown, not none. */
+  hasUnlockSchedule(canonical: string): boolean {
+    return this.db.prepare('SELECT 1 FROM unlocks WHERE canonical=? LIMIT 1').get(canonical.toUpperCase()) !== undefined;
   }
 
   /** Replace the open membership set of a universe at time t; members leaving get valid_to = t. */

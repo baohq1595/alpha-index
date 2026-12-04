@@ -6,7 +6,7 @@
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
     "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/broker": "workspace:*", "@alpha/risk": "workspace:*",
-    "@alpha/signals": "workspace:*", "@alpha/notify": "workspace:*"
+    "@alpha/signals": "workspace:*", "@alpha/notify": "workspace:*", "@alpha/snapshot": "workspace:*"
   },
-  "devDependencies": { "@alpha/analysis": "workspace:*", "@alpha/snapshot": "workspace:*" }
+  "devDependencies": { "@alpha/analysis": "workspace:*" }
 }

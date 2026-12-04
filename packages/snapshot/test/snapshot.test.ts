@@ -101,8 +101,21 @@ describe('snapshot()', () => {
     expect(s.mtf.stale).toBe(false);
     expect(s.deriv?.funding8h.toString()).toBe('0.00031');
     expect(s.deriv?.oiChg24hPct).toBe(14);
-    expect(s.events.listingAgeDays).toBe(12);
+    expect(Math.floor(s.events.listingAgeDays!)).toBe(12);
     expect(s.liquidity.stale).toBe(false);
+  });
+
+  it('event facts: a delisting notice and the 30-day team+investor unlock sum show in the events line', () => {
+    const s = snapshot(sources(seed((m) => {
+      m.addListing(inst.id, 'delist_notice', T + 6 * 86_400_000, 'test', T - 3_600_000);
+      m.insertUnlocks([
+        { canonical: inst.canonical, unlockAt: T + 2 * 86_400_000, pctSupply: 0.4, kind: 'other', source: 'test' },
+        { canonical: inst.canonical, unlockAt: T + 9 * 86_400_000, pctSupply: 1.5, kind: 'investor', source: 'test' },
+        { canonical: inst.canonical, unlockAt: T + 40 * 86_400_000, pctSupply: 9, kind: 'team', source: 'test' },
+      ], 0);
+    })), inst.id, T);
+    expect(s.events).toMatchObject({ delistNotice: true, delistAt: T + 6 * 86_400_000, unlockPct30d: 1.5, nextUnlock: { pctSupply: 0.4, kind: 'other' } });
+    expect(render(s, 'plan').text).toMatch(/delist_notice=yes\(2026-12-09T\S*Z\) unlock_30d=2026-12-05\S* 0.4% other \(team\+investor 1.5%\)/);
   });
 
   it('marks blocks stale when the frame of the last closed bar is missing', () => {
@@ -116,9 +129,9 @@ describe('snapshot()', () => {
   });
 });
 
-describe('renderer v4 golden files', () => {
+describe('renderer v5 golden files', () => {
   const s = snapshot(sources(seed()), inst.id, T);
-  it('is render 4', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=4 \|/));
+  it('is render 5', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=5 \|/));
   it('plan', () => golden('plan.txt', render(s, 'plan').text));
   it('triage', () => golden('triage.txt', render(s, 'triage').text));
   it('brief', () => golden('brief.txt', renderBrief({ t: T, risk: s.risk, openTrades: 1, equity: '10000', snapshots: [s] }).text));
@@ -143,6 +156,6 @@ describe('overlay: what the chart draws is what the view prints', () => {
     expect(o.events.map((e) => e.kind)).toEqual(['sweep_low', 'bos_up', 'choch_down']);
     expect(o.events.map((e) => e.kind)).not.toContain('swing_low');
     expect(render(s, 'plan').text).toContain('L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches)');
-    expect(RENDER_VERSION).toBe(4);
+    expect(RENDER_VERSION).toBe(5);
   });
 });

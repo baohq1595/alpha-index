@@ -7,7 +7,7 @@ import { buildLevels } from '@alpha/analysis';
 import { snapshot } from '@alpha/snapshot';
 import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
 import { capabilities } from '../../broker/test/helpers.ts';
-import { deskCommands, manageExits, parseCardButton, PlanDesk } from '../src/index.ts';
+import { cardHtml, deskCommands, manageExits, parseCardButton, PlanDesk } from '../src/index.ts';
 
 const VENUE = 'binance-usdm';
 const BTC_ID = 'binance-usdm:BTCUSDT' as InstrumentId;
@@ -156,6 +156,52 @@ describe('level exits through the desk', () => {
     await s.at(sig.barCloseTime + 15_000, next.open);
     const out = await s.desk.onSignal(sig);
     expect(out).toMatchObject({ card: null, skipped: expect.stringMatching(/^NO_LEVEL: 1 level target\(s\) wanted, 0/) });
+  }, 60_000);
+});
+
+describe('event-risk blocks on cards (WP-15)', () => {
+  const DAY = 86_400_000;
+  /** the first long's card, drafted after `prep` wrote listing or unlock facts at the signal time */
+  async function cardWith(prep: (s: ReturnType<typeof setup>, t: number) => void) {
+    const s = setup();
+    const { sig, next } = firstLong(s);
+    const t = sig.barCloseTime + 15_000;
+    prep(s, t);
+    await s.at(t, next.open);
+    const out = await s.desk.onSignal(sig);
+    return { s, card: out.card!, tradeId: out.tradeId, html: cardHtml(out.card!, INST) };
+  }
+
+  it('an ordinary card carries the event facts it was judged on', async () => {
+    const { card, html } = await cardWith(() => {});
+    expect(card.verdict).toBe('ok');
+    expect(card.detail.events).toMatchObject({ delistNotice: false, unlockPct30d: null });
+    expect(html).toMatch(/Events: listed \d+ d ago · no delisting notice · unlocks unknown/);
+  }, 60_000);
+
+  it('a long on a coin listed under 30 days ago is refused with EVENT_LISTING_AGE', async () => {
+    const { card, tradeId, html } = await cardWith((s, t) => s.market.addListing(BTC_ID, 'listed', t - 10 * DAY, 'test'));
+    expect(card.rejectCodes).toContain('EVENT_LISTING_AGE');
+    expect(tradeId).toBeUndefined();
+    expect(html).toMatch(/listed 10 d ago/);
+    expect(html).toMatch(/Rejected:.*EVENT_LISTING_AGE/);
+  }, 60_000);
+
+  it('a delisting notice blocks the card; a notice announced after the card time does not exist yet', async () => {
+    const { card, html } = await cardWith((s, t) => s.market.addListing(BTC_ID, 'delist_notice', t + 5 * DAY, 'test', t - DAY));
+    expect(card.rejectCodes).toContain('EVENT_DELIST_NOTICE');
+    expect(html).toMatch(/<b>delisting notice<\/b> \(delist \d{4}-\d{2}-\d{2}\)/);
+    const later = await cardWith((s, t) => s.market.addListing(BTC_ID, 'delist_notice', t + 5 * DAY, 'test', t + DAY));
+    expect(later.card.rejectCodes).not.toContain('EVENT_DELIST_NOTICE');
+  }, 60_000);
+
+  it('a 2% team unlock in 10 days blocks a long with EVENT_UNLOCK; a 0.5% one does not', async () => {
+    const big = await cardWith((s, t) => s.market.insertUnlocks([{ canonical: 'BTC', unlockAt: t + 10 * DAY, pctSupply: 2, kind: 'team', source: 'test' }], 0));
+    expect(big.card.rejectCodes).toContain('EVENT_UNLOCK');
+    expect(big.html).toMatch(/unlocks 30 d: team\+investor 2% \(next \d{4}-\d{2}-\d{2} 2% team\)/);
+    const small = await cardWith((s, t) => s.market.insertUnlocks([{ canonical: 'BTC', unlockAt: t + 10 * DAY, pctSupply: 0.5, kind: 'investor', source: 'test' }], 0));
+    expect(small.card.verdict).toBe('ok');
+    expect(small.card.detail.events).toMatchObject({ unlockPct30d: 0.5 });
   }, 60_000);
 });
 

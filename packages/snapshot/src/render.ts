@@ -7,9 +7,10 @@ import type { Block, MtfRow, Snapshot, View } from './types.ts';
 /**
  * Bump on any change to the rendered text: the memo key includes it. 4 (WP-50): the structure line carries state
  * changes only (breaks, changes of character, gaps); confirmed swings reach the reader as levels. The design numbers
- * renders from 1 to 3 before the analysis engine, so the engine render is 4.
+ * renders from 1 to 3 before the analysis engine, so the engine render is 4. 5 (WP-15): unlock_30d says "unknown" when
+ * no schedule is stored (it said "none"), adds the team+investor total, and a delist notice carries its date.
  */
-export const RENDER_VERSION = 4;
+export const RENDER_VERSION = 5;
 export const PLAN_LEVELS = 8;
 const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
 
@@ -121,8 +122,11 @@ const liqLine = (s: Snapshot): string =>
 
 function eventsLine(s: Snapshot): string {
   const e = s.events;
-  const unlock = e.nextUnlock ? `${iso(e.nextUnlock.at).slice(0, 10)} ${e.nextUnlock.pctSupply}% ${e.nextUnlock.kind}` : 'none';
-  return `events: listing_age_d=${e.listingAgeDays ?? 'n/a'} delist_notice=${e.delistNotice ? 'yes' : 'no'} unlock_30d=${unlock}`;
+  // no stored schedule is "unknown", never "none": the reader must not take missing data for no unlock
+  const unlock = e.unlockPct30d === null ? 'unknown'
+    : e.nextUnlock ? `${iso(e.nextUnlock.at).slice(0, 10)} ${e.nextUnlock.pctSupply}% ${e.nextUnlock.kind} (team+investor ${e.unlockPct30d}%)` : 'none';
+  const delist = e.delistNotice ? `yes${e.delistAt ? `(${iso(e.delistAt).slice(0, 16)}Z)` : ''}` : 'no';
+  return `events: listing_age_d=${e.listingAgeDays === null ? 'n/a' : Math.floor(e.listingAgeDays)} delist_notice=${delist} unlock_30d=${unlock}`;
 }
 
 function riskText(r: Snapshot['risk']): string {

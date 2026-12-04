@@ -6,7 +6,7 @@ import {
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
 import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
-import { CandleSync, FreshnessTracker, perpCoreUniverse, type FeedKind } from '@alpha/marketdata';
+import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
 import { snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
@@ -112,6 +112,18 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     market.upsertVenue(id, 'binance', {}, clock.now());
     const { added, statusChanged } = market.upsertInstruments(items, clock.now());
     if (added.length || statusChanged.length) log.info({ venue: id, added: added.length, statusChanged: statusChanged.length }, 'instruments updated');
+    // the listing calendar the event-risk checks read (WP-15): listing dates and delisting notices
+    const listings = recordListingEvents(market, { instruments: items, changed: statusChanged, now: clock.now(), source: `${id}.exchangeInfo` });
+    if (listings.added) log.info({ venue: id, added: listings.added, delistNotices: listings.newDelistNotices.length }, 'listing events');
+    const held = new Set(desk ? desk.store.activeTrades().map((t) => tradeInstrument(t)) : []);
+    const bySym = new Map(items.map((i) => [i.id, i.venueSymbol]));
+    for (const n of listings.newDelistNotices) {
+      if (!v.watch.includes(n.id) && !held.has(n.id)) continue;
+      void alerts?.push({
+        html: `<b>Delisting notice</b> ${bySym.get(n.id) ?? n.id}: delists ${new Date(n.delistAt).toISOString().slice(0, 16)}Z${held.has(n.id) ? ' · <b>an open trade is on it</b>' : ''}. New entries are blocked.`,
+        severity: 'high', key: `delist:${n.id}`, audience: 'owner',
+      });
+    }
   }
 
   /**

@@ -16,6 +16,8 @@ export interface Instrument {
   minNotional: Decimal;
   maxLeverage: number;
   onboardAt?: number;
+  /** scheduled delisting time when the venue has announced one (Binance USDT-M: deliveryDate); stored as a delist_notice listing event */
+  delistAt?: number;
   priceRule?: { maxSigFigs: number; maxDecimals: number };
 }
 

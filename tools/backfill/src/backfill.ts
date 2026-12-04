@@ -2,7 +2,7 @@ import {
   barOpen, DAY_MS, TF_MS, type Candle, type Clock, type Instrument, type InstrumentId, type Logger, type Tf, type VenueArchive, type VenueCapabilities, type VenueData,
 } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
-import { buildPerpAll, buildPerpCore, forEachLimit, perpCoreUniverse, weeklyTimes } from '@alpha/marketdata';
+import { buildPerpAll, buildPerpCore, forEachLimit, perpCoreUniverse, recordListingEvents, weeklyTimes } from '@alpha/marketdata';
 
 /*
  * Survivorship (USDT-M perps): exchangeInfo keeps delisted perps as SETTLING only for delistings since mid-2022, so
@@ -171,9 +171,8 @@ function recordListings(o: BackfillOptions, list: Instrument[], selected: Instru
     const r = repo.db.prepare(`SELECT min(m) m FROM (SELECT max(close_time) m FROM candles WHERE instrument_id=? AND volume != '0' GROUP BY tf)`).get(id) as { m: number | null };
     return r.m != null ? r.m + 1 : null;
   };
-  for (const i of list) {
-    if (i.onboardAt) add(i.id, 'listed', i.onboardAt);
-  }
+  // listed, delist notices and status changes: the same recorder the live server runs on every exchange-info sync
+  n += recordListingEvents(repo, { instruments: list, changed, now, source, lastTraded }).added;
   for (const i of selected) {
     const has = (ev: string) => repo.listingEvents(i.id, Number.MAX_SAFE_INTEGER).some((e) => e.event === ev);
     if (!i.onboardAt && !has('listed')) {
@@ -185,10 +184,6 @@ function recordListings(o: BackfillOptions, list: Instrument[], selected: Instru
       const at = lastTraded(i.id);
       if (at !== null) add(i.id, 'delisted', at);
     }
-  }
-  for (const c of changed) {
-    if (c.to === 'delisting') add(c.id, 'delist_notice', now);
-    if (c.to === 'delisted' && !repo.listingEvents(c.id, Number.MAX_SAFE_INTEGER).some((e) => e.event === 'delisted')) add(c.id, 'delisted', lastTraded(c.id) ?? now);
   }
   return n;
 }

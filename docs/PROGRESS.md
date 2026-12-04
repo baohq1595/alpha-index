@@ -15,9 +15,14 @@ a decision changes, or an open item is closed.
 R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) and
 WP-12 code (`trend@1.0.0` + backtest runner), the core of WP-18 (family statistics and the promotion gate in every
 backtest report), WP-14 (risk engine), WP-16 (plan builder, plan cards, paper auto-execution, Telegram paper
-approvals) and WP-50 (render 4, level exits, chart overlays with the render's ids, token cost measured) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
+approvals) WP-50 (render 4, level exits, chart overlays with the render's ids, token cost measured) and WP-15 (event-risk
+blocks: listing age, delisting notices, token unlocks) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
 perp_core backtest waits for the full backfill run. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
+
+Checks at the WP-15 commit:
+
+- `pnpm check` (typecheck, lint with import boundaries, tests): 45 files, 355 tests pass.
 
 Checks at the WP-50 commit:
 
@@ -54,6 +59,7 @@ Checks at the WP-50 commit:
 | 14 | Risk engine: `checkDraft` (13 checks in the design order, 24 rejection codes, multipliers), trading-state machine and store, `risk_config` keys and validation | Done (wired by WP-16) | WP-14 | every code has a unit case; one card hand-checked; fast-check: an approved card never breaks a limit (≈8% of 2,000 random drafts approved), HALTED/REDUCING approve nothing, HALTED leaves only by a clean /resume |
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
+| 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -305,6 +311,29 @@ Each of these is a choice made while building. Change the design doc, or the cod
   input per plan view on Gemini 3.1 Flash-Lite ($0.25 per 1M input tokens). The first draft of render 4 also printed
   each level's source event id; that cost ~50 tokens per plan view and was dropped.
 
+### Event risk (WP-15)
+
+- The rules were already in `checkDraft` (WP-14): longs need a listing age of 30 days, any side is refused once a
+  delisting notice is out, longs are refused when team + investor unlocks in the next 30 days exceed 1% of supply.
+  WP-15 fills the facts those rules read; the facts come from one function, `eventFacts` (`packages/snapshot`), so
+  the snapshot the LLM reads, the risk check and the card cannot disagree.
+- **Listings and delistings** come from the venue's instrument list, not an announcements feed (spike S5 open).
+  `recordListingEvents` (`packages/marketdata/src/listings.ts`) runs on every exchange-info sync in the server and in
+  the backfill: `listed` at the onboard date; `delist_notice` when Binance USDT-M sets a delivery date on a perp
+  (it does when a delisting is announced), stamped `announced_at` = the sync that first saw it, so a point-in-time
+  read never sees a notice before it was known; `delisted` when the status changes. A new notice on a watched coin
+  or an open paper trade sends a high alert. Spot delistings are announced only in posts, so spot is not covered.
+- **Unlocks**: spike S6 (provider) is open, so the design's fallback ships: `pnpm unlocks-import -- --file x.csv`
+  with `canonical,unlock_at,pct_supply,kind` (team, investor, other). A bad row refuses the whole file. Re-importing
+  adds nothing (unique index, market migration 0003). Schedules are public long before they unlock, so a schedule
+  counts at every t, whatever its import time (backtests included).
+- **Unknown is not none.** A coin with no stored schedule shows `unlock_30d=unknown` and is not blocked; one with a
+  schedule but nothing in 30 days shows `none`. Only `team` and `investor` count towards the 1%; `other` is shown.
+- Cards store the facts in `detail.events`; the Telegram card adds a line such as
+  `Events: listed N d ago · no delisting notice · unlocks unknown (no schedule stored)`.
+- Not done here: closing an open trade before a delisting (guardian, WP-17). On the very first server start the
+  notices already in exchange info are recorded but not alerted (the notifier starts after the first sync).
+
 ### Family statistics (WP-18 core)
 
 - `packages/ledger` holds the statistics as pure functions (`stats.ts`), the daily series (`daily.ts`), the placebo
@@ -398,22 +427,25 @@ Work to pick up, roughly in order of importance.
 14. **Render ids cost tokens (WP-50).** 112 of 752 plan-view tokens are L/E hashes. Shorter stable ids (6 hex
     characters is plenty per instrument) would save ~40 tokens per view; change it before the LLM layer (R2) starts
     storing ids, since cards and memos keep them.
+15. **Event-risk data gaps (WP-15).** No announcements feed (S5): spot delistings and Alpha changes are not seen.
+    No unlock provider (S6): only coins with an imported CSV have unlock facts; every other coin shows "unknown"
+    and is not blocked.
 
 ## Next work
 
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → then the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → then the rest of the R1 build plan (WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
 ## Repository map
 
 - `packages/core`: config, clock, ids, Decimal, logger, ports (`src/ports/*`).
 - `packages/db`: migrations (`migrations/market`, `migrations/trading`), `MarketRepo`, `TradingRepo`.
-- `packages/marketdata`: `CandleSync`, `FreshnessTracker`, universe builders.
+- `packages/marketdata`: `CandleSync`, `FreshnessTracker`, universe builders, `recordListingEvents`.
 - `packages/analysis`: `AnalysisService`, `buildLevels`, `checkReplayEqualsLive`.
-- `packages/snapshot`: `snapshot()`, `render()`, `renderBrief()`, `overlay()` (what a view prints = what the chart
+- `packages/snapshot`: `snapshot()`, `eventFacts()`, `render()`, `renderBrief()`, `overlay()` (what a view prints = what the chart
   draws), golden files in `test/golden`. `tools/render-cost` (`pnpm render-cost`) measures view tokens on real data.
 - `packages/signals`: `SignalFamily`, `registerFamilies`, `changeFamilyStatus`, `evaluateFamily`, `SignalScanner`,
   `checkNoLookahead`, `ALL_FAMILIES` (`src/families/`). `packages/db` `SignalRepo` holds families, versions and signals.
@@ -432,4 +464,4 @@ decided early: Telegram and the 72 h stream run need that host.
 - `apps/server`: composition root (`src/runtime.ts`), HTTP + SSE (`src/http.ts`, `src/sse.ts`).
 - `apps/web`: Vite + React desk; `src/chart/` holds the swappable chart adapters.
 - `apps/analysis-worker`: Python uv project; `tools/ta-fixtures`: fixture recording, cross-check, S15/S16 scripts.
-- `tools/backfill`: the backfill CLI. `tools/contract-tests`: port contract suites and lint-boundary tests.
+- `tools/backfill`: the backfill CLI and `unlocks-import` (`src/unlocks-cli.ts`). `tools/contract-tests`: port contract suites and lint-boundary tests.

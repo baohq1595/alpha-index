@@ -15,7 +15,8 @@
     "backfill": "tsx tools/backfill/src/cli.ts",
     "analysis-backfill": "tsx tools/backfill/src/analysis-cli.ts",
     "backtest": "tsx tools/backtest/src/cli.ts",
-    "render-cost": "tsx tools/render-cost/src/cli.ts"
+    "render-cost": "tsx tools/render-cost/src/cli.ts",
+    "unlocks-import": "tsx tools/backfill/src/unlocks-cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

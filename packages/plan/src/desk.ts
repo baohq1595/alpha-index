@@ -12,6 +12,7 @@ import type { SignalFamily } from '@alpha/signals';
 import { buildDraft, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
 import { accountContext, beta60d, marketContext, type ContextSources } from './context.ts';
 import { cardHtml } from './render.ts';
+import { eventFacts } from '@alpha/snapshot';
 
 export interface DeskOptions {
   sources: ContextSources;
@@ -118,6 +119,8 @@ export class PlanDesk {
       detail: {
         rejections, multipliers: c.multipliers ?? [], heatPct: c.heatPct ?? null, stopDistPct: c.stopDistPct ?? null, notional: c.notional?.toFixed() ?? null,
         mid: built.draft.entry.toFixed(), tf: sig.tf, signalAt: sig.barCloseTime,
+        // the event-risk facts the risk engine judged (listing age, delisting notice, unlocks), shown on the card
+        events: eventFacts(this.o.sources.market, inst, now),
       },
     };
     if (!this.o.cards.insert(row)) return { skipped: `a card for signal ${sig.id} already exists` };

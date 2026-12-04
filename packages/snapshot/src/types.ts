@@ -23,6 +23,19 @@ export interface MtfRow {
   closeTime: number;
 }
 
+/** Event risk (WP-15, F4): listing age, delisting notice, token unlocks. The risk engine and the cards read the same facts. */
+export interface EventFacts {
+  /** days since the listing (fractional), null when the listing date is unknown */
+  listingAgeDays: number | null;
+  delistNotice: boolean;
+  /** the scheduled delisting time, when the notice carries one */
+  delistAt?: number;
+  /** team + investor unlocks in the next 30 days, % of supply; null when no unlock schedule is stored for the coin */
+  unlockPct30d: number | null;
+  /** the next unlock of any kind in the next 30 days */
+  nextUnlock?: { at: number; pctSupply: number; kind: 'team' | 'investor' | 'other' };
+}
+
 export interface RiskView {
   state: TradingStateName;
   heatPct: number;
@@ -63,7 +76,7 @@ export interface Snapshot {
   structure: Block<{ recent: StructureEvent[] }>;
   deriv?: Block<{ funding8h: Decimal; fundingPctile30d: number; oiChg24hPct: number | null; basisPct: number | null }>;
   liquidity: Block<{ spreadBps: number; depth1PctUsd: Decimal; depth2PctUsd: Decimal }>;
-  events: Block<{ listingAgeDays: number | null; delistNotice: boolean; nextUnlock?: { at: number; pctSupply: number; kind: 'team' | 'investor' | 'other' } }>;
+  events: Block<EventFacts>;
   risk: RiskView;
   position?: PositionView;
   plan?: PlanView;

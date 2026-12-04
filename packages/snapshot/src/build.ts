@@ -1,7 +1,7 @@
 import { D, DAY_MS, lastClosedBarClose, TF_MS, type AnalysisFrame, type Decimal, type InstrumentId, type Level, type StructureEvent, type Tf } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { canonicalJson, sha256 } from './canonical.ts';
-import { MTF_TFS, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
+import { MTF_TFS, type EventFacts, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
 
 export interface LevelInput {
   instrument: InstrumentId;
@@ -82,7 +82,7 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
     levels: { ...ab, items: levels },
     structure: { ...ab, recent },
     liquidity: liquidity(m, instrument, t, ages.depthMs, inst.venue),
-    events: listingBlock(m, instrument, t, inst.onboardAt),
+    events: { asOf: t, src: 'listings', stale: false, ...eventFacts(m, inst, t) },
     risk: src.risk(instrument, t),
   };
   const deriv = derivBlock(m, instrument, t, ages.oiMs, inst.venue);
@@ -141,13 +141,28 @@ function derivBlock(m: MarketRepo, instrument: InstrumentId, t: number, maxAge: 
   };
 }
 
-function listingBlock(m: MarketRepo, instrument: InstrumentId, t: number, onboardAt?: number): Snapshot['events'] {
-  const evs = m.listingEvents(instrument, t);
-  const listedAt = evs.find((e) => e.event === 'listed')?.eventAt ?? onboardAt;
+export const UNLOCK_HORIZON_MS = 30 * DAY_MS;
+const SUPPLY_UNLOCK_KINDS = new Set(['team', 'investor']);
+
+/**
+ * Event risk at t, point in time: the listing date from the listings calendar (else the venue's onboard date), a
+ * delisting notice once announced, and the coin's unlocks in (t, t + 30 days]. Unlocks are by coin, not instrument,
+ * so every venue's pair of a coin sees the same schedule.
+ */
+export function eventFacts(m: MarketRepo, inst: { id: InstrumentId; canonical: string; onboardAt?: number }, t: number): EventFacts {
+  const evs = m.listingEvents(inst.id, t);
+  const listedAt = evs.find((e) => e.event === 'listed')?.eventAt ?? inst.onboardAt;
+  const notice = evs.find((e) => e.event === 'delist_notice' || e.event === 'delisted');
+  const unlocks = m.unlocks(inst.canonical, t, t + UNLOCK_HORIZON_MS);
+  const known = unlocks.length > 0 || m.hasUnlockSchedule(inst.canonical);
+  const next = unlocks[0];
+  const pct = unlocks.filter((u) => SUPPLY_UNLOCK_KINDS.has(u.kind)).reduce((a, u) => a + u.pctSupply, 0);
   return {
-    asOf: t, src: 'listings', stale: false,
-    listingAgeDays: listedAt !== undefined && listedAt <= t ? Math.floor((t - listedAt) / DAY_MS) : null,
-    delistNotice: evs.some((e) => e.event === 'delist_notice' || e.event === 'delisted'),
+    listingAgeDays: listedAt !== undefined && listedAt <= t ? (t - listedAt) / DAY_MS : null,
+    delistNotice: notice !== undefined,
+    ...(notice ? { delistAt: notice.eventAt } : {}),
+    unlockPct30d: known ? Math.round(pct * 1000) / 1000 : null,
+    ...(next ? { nextUnlock: { at: next.unlockAt, pctSupply: next.pctSupply, kind: next.kind } } : {}),
   };
 }
 

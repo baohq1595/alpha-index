@@ -26,7 +26,7 @@ describe('migrations', () => {
   it('apply on empty files and set user_version', () => {
     const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
     const m = openDb(join(dir, 'market.db'), 'market');
-    expect(schemaVersion(m)).toBe(2);
+    expect(schemaVersion(m)).toBe(3);
     const t = openDb(join(dir, 'paper.db'), 'trading');
     expect(schemaVersion(t)).toBe(3);
     expect((m.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
@@ -39,7 +39,21 @@ describe('migrations', () => {
     const all = loadMigrations('market');
     openDb(path, 'market', all.slice(0, 1)).close();
     const db = openDb(path, 'market', all);
-    expect(schemaVersion(db)).toBe(2);
+    expect(schemaVersion(db)).toBe(3);
+    db.close();
+  });
+  it('apply market 0003 on a copy of the 0002 schema, collapsing duplicate unlock rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'market.db');
+    const all = loadMigrations('market');
+    const old = openDb(path, 'market', all.slice(0, 2));
+    const ins = old.prepare("INSERT INTO unlocks (canonical, unlock_at, pct_supply, kind, source, ingested_at) VALUES ('ARB', 100, 2.5, 'team', 'csv', ?)");
+    ins.run(1);
+    ins.run(2);
+    old.close();
+    const db = openDb(path, 'market', all);
+    expect(schemaVersion(db)).toBe(3);
+    expect(db.prepare('SELECT count(*) n, min(ingested_at) first FROM unlocks').get()).toEqual({ n: 1, first: 1 });
     db.close();
   });
   it('apply trading 0002 on a copy of the 0001 schema', () => {

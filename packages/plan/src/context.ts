@@ -3,6 +3,7 @@ import { D, TF_MS, ZERO, instrumentId, splitInstrumentId, type Decimal, type Ins
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { backtestExtraBps, type BrokerStore, type Universe } from '@alpha/broker';
 import type { LeverageBracket, OpenPosition, RiskAccount, RiskMarket } from '@alpha/risk';
+import { eventFacts } from '@alpha/snapshot';
 
 const DAY = TF_MS['1d'];
 export const DEPTH_MAX_AGE_MS = 5 * 60_000;
@@ -107,6 +108,7 @@ export function marketContext(s: ContextSources, inst: Instrument, now: number):
   const bench = s.benchmark?.(venue) ?? (`${venue}:BTCUSDT` as InstrumentId);
   const mark = s.mark(inst.id);
   const depth = m.depthAt(inst.id, now);
+  const ev = eventFacts(m, inst, now);
   const fee = s.trading.feeRate(venue, 'taker', now);
   const inPerpCore = m.universeAt(`perp_core@${venue}`, now).includes(inst.id);
   // the depth sample runs every minute; one older than DEPTH_MAX_AGE_MS no longer describes the book
@@ -117,9 +119,10 @@ export function marketContext(s: ContextSources, inst: Instrument, now: number):
     mid: mark?.price ?? ZERO,
     inPerpCore,
     isAlpha: s.isAlpha?.(inst.id) ?? false,
-    listingAgeDays: inst.onboardAt ? (now - inst.onboardAt) / DAY : null,
-    delistNotice: m.listingEvents(inst.id, now).some((e) => e.event === 'delist_notice' || e.event === 'delisted'),
-    unlockPct30d: null, // unlock import is WP-15
+    // the same facts the snapshot (and so the render and the card) shows
+    listingAgeDays: ev.listingAgeDays,
+    delistNotice: ev.delistNotice,
+    unlockPct30d: ev.unlockPct30d,
     staleFeeds: stale,
     depth1Pct: depth ? { bids: D(depth.depth1PctUsd), asks: D(depth.depth1PctUsd) } : null,
     feeRate: fee ? fee.rate.toNumber() : 0.0005,

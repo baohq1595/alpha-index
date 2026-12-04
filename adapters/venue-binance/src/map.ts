@@ -108,6 +108,7 @@ export function mapSymbol(s: RawSymbol, o: MapOptions): Instrument | null {
     minNotional: D(minNotional ?? '0'),
     maxLeverage: o.kind === 'usdm' ? (o.defaultMaxLeverage ?? 20) : 1,
     ...(s.onboardDate ? { onboardAt: s.onboardDate } : {}),
+    ...(o.kind === 'usdm' && s.deliveryDate && s.deliveryDate > 0 && s.deliveryDate < NO_DELIVERY ? { delistAt: s.deliveryDate } : {}),
   };
 }
 

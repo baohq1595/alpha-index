@@ -284,13 +284,13 @@ importers:
       '@alpha/signals':
         specifier: workspace:*
         version: link:../signals
+      '@alpha/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
     devDependencies:
       '@alpha/analysis':
         specifier: workspace:*
         version: link:../analysis
-      '@alpha/snapshot':
-        specifier: workspace:*
-        version: link:../snapshot
 
   packages/risk:
     dependencies:
