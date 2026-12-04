@@ -1,0 +1,170 @@
+import {
+  AppError, createLogger, D, splitInstrumentId, systemClock, TF_MS,
+  type Book, type Candle, type Clock, type FundingRow, type Instrument, type InstrumentId, type Logger,
+  type MarketEvent, type MarketTopic, type OiRow, type Tf, type Unsubscribe, type VenueData, type VenueSchedule,
+} from '@alpha/core';
+import { BINANCE_SCHEDULE, DEFAULT_WEIGHT_LIMIT, endpoints, PATHS, VENUE_ID, type BinanceKind, type StreamRoute } from './config.ts';
+import { HttpClient, type FetchFn } from './http.ts';
+import { RateLimiter, type BannedEvent, type EndpointBucket } from './limiter.ts';
+import { closedInWindow, depthLimit, mapDepth, mapExchangeInfo, mapKline, type RawDepth, type RawExchangeInfo, type RawKline } from './map.ts';
+import { DEFAULT_TUNING, type StreamTuning, type WsFactory } from './stream/client.ts';
+import { StreamManager } from './stream/manager.ts';
+
+export interface BinanceVenueDataOptions {
+  kind: BinanceKind;
+  testnet?: boolean;
+  clock?: Clock;
+  logger?: Logger;
+  fetch?: FetchFn;
+  restBaseUrl?: string; // overrides the testnet/live switch
+  timeoutMs?: number;
+  retries?: number;
+  sleep?: (ms: number) => Promise<void>;
+  onBanned?: (e: BannedEvent) => void;
+  includeTradFi?: boolean; // map TRADIFI_PERPETUAL contracts too (off)
+  defaultMaxLeverage?: number; // public exchangeInfo has no leverage brackets (20)
+  wsUrls?: Partial<Record<StreamRoute, string>>;
+  wsFactory?: WsFactory;
+  streamTuning?: Partial<StreamTuning>;
+  random?: () => number;
+}
+
+const KLINE_LIMIT = 1000;
+const KLINE_WEIGHT: Record<BinanceKind, number> = { usdm: 5, spot: 2 };
+const FUNDING_LIMIT = 1000;
+/** fundingRate and fundingInfo share 500 requests per 5 min per IP on top of request weight. */
+const FUNDING_BUCKET: EndpointBucket = { key: 'funding', limit: 500, windowMs: 300_000 };
+const DEFAULT_FUNDING_H = 8;
+
+/** Public market data for one Binance market (USDT-M perps or spot) behind the VenueData port. */
+export class BinanceVenueData implements VenueData {
+  readonly venue: string;
+  readonly schedule: VenueSchedule = BINANCE_SCHEDULE;
+  readonly limiter: RateLimiter;
+  readonly kind: BinanceKind;
+  private readonly clock: Clock;
+  private readonly logger: Logger;
+  private readonly http: HttpClient;
+  private readonly streams: StreamManager;
+  private fundingHours: { at: number; map: Map<string, number> } | undefined;
+
+  constructor(private readonly o: BinanceVenueDataOptions) {
+    this.kind = o.kind;
+    this.venue = VENUE_ID[o.kind];
+    this.clock = o.clock ?? systemClock;
+    this.logger = o.logger ?? createLogger({ name: this.venue });
+    const ep = endpoints(o.kind, o.testnet ?? false);
+    this.limiter = new RateLimiter({
+      venue: this.venue, clock: this.clock, weightLimit: DEFAULT_WEIGHT_LIMIT[o.kind], logger: this.logger,
+      ...(o.sleep ? { sleep: o.sleep } : {}), ...(o.onBanned ? { onBanned: o.onBanned } : {}),
+    });
+    this.http = new HttpClient({
+      venue: this.venue, baseUrl: o.restBaseUrl ?? ep.rest, limiter: this.limiter, logger: this.logger,
+      ...(o.fetch ? { fetch: o.fetch } : {}), ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
+      ...(o.retries !== undefined ? { retries: o.retries } : {}), ...(o.sleep ? { sleep: o.sleep } : {}),
+    });
+    this.streams = new StreamManager({
+      venue: this.venue, kind: o.kind, urls: { ...ep.ws, ...o.wsUrls }, clock: this.clock, logger: this.logger,
+      tuning: { ...DEFAULT_TUNING, ...o.streamTuning },
+      ...(o.wsFactory ? { wsFactory: o.wsFactory } : {}), ...(o.random ? { random: o.random } : {}),
+    });
+  }
+
+  async instruments(): Promise<Instrument[]> {
+    const ei = await this.http.get<RawExchangeInfo>(PATHS[this.kind].exchangeInfo, {}, { weight: this.kind === 'usdm' ? 1 : 20 });
+    this.limiter.setLimits(ei.rateLimits);
+    return mapExchangeInfo(ei, {
+      venue: this.venue, kind: this.kind, now: this.clock.now(),
+      ...(this.o.includeTradFi !== undefined ? { includeTradFi: this.o.includeTradFi } : {}),
+      ...(this.o.defaultMaxLeverage !== undefined ? { defaultMaxLeverage: this.o.defaultMaxLeverage } : {}),
+    });
+  }
+
+  async candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]> {
+    const symbol = this.symbolOf(i);
+    const now = this.clock.now();
+    const lastClosedOpen = Math.min(to, now - TF_MS[tf]); // a bar is closed once now > openTime + len - 1
+    const out: Candle[] = [];
+    let cursor = from;
+    while (cursor <= lastClosedOpen) {
+      const rows = await this.http.get<RawKline[]>(PATHS[this.kind].klines,
+        { symbol, interval: tf, startTime: cursor, endTime: lastClosedOpen, limit: KLINE_LIMIT },
+        { weight: KLINE_WEIGHT[this.kind] });
+      if (!rows.length) break;
+      const page = rows.map((k) => mapKline(i, tf, k));
+      for (const c of closedInWindow(page, from, to, now)) if (c.openTime > (out.at(-1)?.openTime ?? -Infinity)) out.push(c);
+      const last = page.at(-1)!.openTime;
+      if (rows.length < KLINE_LIMIT || last < cursor) break;
+      cursor = last + 1;
+    }
+    return out;
+  }
+
+  async funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]> {
+    if (this.kind !== 'usdm') return [];
+    const symbol = this.symbolOf(i);
+    const intervalH = (await this.fundingIntervals()).get(symbol) ?? DEFAULT_FUNDING_H;
+    const out: FundingRow[] = [];
+    let cursor = from;
+    while (cursor <= to) {
+      const rows = await this.http.get<Array<{ fundingTime: number; fundingRate: string; markPrice?: string }>>('/fapi/v1/fundingRate',
+        { symbol, startTime: cursor, endTime: to, limit: FUNDING_LIMIT }, { weight: 1, bucket: FUNDING_BUCKET });
+      for (const r of rows) {
+        if (r.fundingTime < cursor || r.fundingTime > to) continue;
+        out.push({ instrument: i, fundingTime: r.fundingTime, rate: D(r.fundingRate), ...(r.markPrice ? { markPrice: D(r.markPrice) } : {}), intervalH });
+      }
+      if (rows.length < FUNDING_LIMIT) break;
+      cursor = rows.at(-1)!.fundingTime + 1;
+    }
+    return out;
+  }
+
+  async openInterest(i: InstrumentId): Promise<OiRow> {
+    if (this.kind !== 'usdm') throw new AppError('NOT_SUPPORTED', `${this.venue} has no open interest`);
+    const symbol = this.symbolOf(i);
+    const [oi, pi] = await Promise.all([
+      this.http.get<{ openInterest: string; time: number }>('/fapi/v1/openInterest', { symbol }, { weight: 1 }),
+      this.http.get<{ markPrice: string; time: number }>('/fapi/v1/premiumIndex', { symbol }, { weight: 1 }),
+    ]);
+    const contracts = D(oi.openInterest);
+    return { instrument: i, ts: oi.time, oiContracts: contracts, oiUsd: contracts.mul(D(pi.markPrice)) };
+  }
+
+  async book(i: InstrumentId, depth: number): Promise<Book> {
+    const symbol = this.symbolOf(i);
+    const { limit, weight } = depthLimit(this.kind, depth);
+    const raw = await this.http.get<RawDepth>(PATHS[this.kind].depth, { symbol, limit }, { weight });
+    return mapDepth(i, raw, raw.T ?? raw.E ?? this.clock.now(), depth);
+  }
+
+  subscribe(topics: MarketTopic[], onEvent: (e: MarketEvent) => void): Unsubscribe {
+    for (const t of topics) if (t.kind !== 'markPrice') this.symbolOf(t.instrument);
+    return this.streams.subscribe(topics, onEvent);
+  }
+
+  /** Close every stream connection. */
+  close(): void {
+    this.streams.close();
+  }
+
+  streamStatus(): ReturnType<StreamManager['status']> {
+    return this.streams.status();
+  }
+
+  private symbolOf(i: InstrumentId): string {
+    const { venue, symbol } = splitInstrumentId(i);
+    if (venue !== this.venue) throw new AppError('WRONG_VENUE', `${i} is not a ${this.venue} instrument`);
+    return symbol;
+  }
+
+  /** Funding interval per symbol from /fapi/v1/fundingInfo (only symbols with adjusted settings are listed). */
+  private async fundingIntervals(): Promise<Map<string, number>> {
+    const now = this.clock.now();
+    if (this.fundingHours && now - this.fundingHours.at < this.schedule.exchangeInfoSyncMs) return this.fundingHours.map;
+    const rows = await this.http.get<Array<{ symbol: string; fundingIntervalHours: number }>>('/fapi/v1/fundingInfo', {}, { weight: 1, bucket: FUNDING_BUCKET });
+    this.fundingHours = { at: now, map: new Map(rows.map((r) => [r.symbol, r.fundingIntervalHours])) };
+    return this.fundingHours.map;
+  }
+}
+
+export const createBinanceVenueData = (o: BinanceVenueDataOptions): BinanceVenueData => new BinanceVenueData(o);
