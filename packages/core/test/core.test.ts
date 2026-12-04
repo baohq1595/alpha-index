@@ -1,0 +1,84 @@
+import { Writable } from 'node:stream';
+import { describe, expect, it } from 'vitest';
+import {
+  ConfigError, D, ManualClock, barClose, barOpen, createLogger, floorToStep, idPrefix, lastClosedBarClose,
+  loadConfig, newId, registerSecrets, roundToTick, secretValues, toCanonical,
+} from '../src/index.ts';
+
+const base = { ADMIN_TOKEN: 'x'.repeat(32), NOTIFIERS: '' };
+
+describe('decimal helpers', () => {
+  it('canonical strings have no exponent or trailing zeros', () => {
+    expect(toCanonical('1.2300')).toBe('1.23');
+    expect(toCanonical('0.00000001')).toBe('0.00000001');
+    expect(toCanonical('1e-12')).toBe('0.000000000001');
+    expect(toCanonical('-0')).toBe('0');
+    expect(toCanonical('100')).toBe('100');
+  });
+  it('floorToStep never rounds up; roundToTick snaps to the grid', () => {
+    expect(toCanonical(floorToStep('1.2399', '0.01'))).toBe('1.23');
+    expect(toCanonical(roundToTick('0.0012346', '0.0000001'))).toBe('0.0012346');
+    expect(toCanonical(roundToTick('101.25', '0.5'))).toBe('101');
+  });
+  it('0.1 + 0.2 is exact', () => expect(toCanonical(D('0.1').plus('0.2'))).toBe('0.3'));
+});
+
+describe('time', () => {
+  it('bars align to UTC; weekly bars open on Monday', () => {
+    const t = Date.UTC(2026, 11, 4, 10, 37); // Friday
+    expect(barOpen('1h', t)).toBe(Date.UTC(2026, 11, 4, 10));
+    expect(barClose('4h', t)).toBe(Date.UTC(2026, 11, 4, 12) - 1);
+    expect(lastClosedBarClose('1d', t)).toBe(Date.UTC(2026, 11, 4) - 1);
+    expect(new Date(barOpen('1w', t)).getUTCDay()).toBe(1);
+  });
+  it('manual clock never goes backwards', () => {
+    const c = new ManualClock(10);
+    c.advance(5);
+    expect(c.now()).toBe(15);
+    expect(() => c.set(1)).toThrow();
+  });
+});
+
+describe('ids', () => {
+  it('are prefixed ULIDs', () => {
+    const id = newId('trd');
+    expect(idPrefix(id)).toBe('trd');
+    expect(id).toHaveLength(30);
+  });
+});
+
+describe('config', () => {
+  it('applies defaults', () => {
+    const c = loadConfig(base);
+    expect(c.MODE).toBe('paper');
+    expect(c.VENUES).toEqual(['binance-usdm', 'binance-spot']);
+    expect(c.HTTP_BIND).toBe('127.0.0.1:8790');
+  });
+  it('invalid env stops startup with every issue listed', () => {
+    expect(() => loadConfig({ ADMIN_TOKEN: 'short', MODE: 'live', HTTP_BIND: '0.0.0.0:80' })).toThrow(ConfigError);
+    try {
+      loadConfig({ ADMIN_TOKEN: 'short', MODE: 'live', HTTP_BIND: '0.0.0.0:80' });
+    } catch (e) {
+      const msg = (e as Error).message;
+      for (const k of ['ADMIN_TOKEN', 'LIVE_CONFIRM', 'HTTP_BIND', 'BINANCE_TRADE_KEY', 'TELEGRAM_BOT_TOKEN']) expect(msg).toContain(k);
+    }
+  });
+  it('execution venues must be loaded venues', () => {
+    expect(() => loadConfig({ ...base, VENUES: 'a', EXECUTION_VENUES: 'b' })).toThrow(/not in VENUES/);
+  });
+});
+
+describe('logger', () => {
+  it('secrets never appear in logs', () => {
+    const lines: string[] = [];
+    const sink = new Writable({ write(chunk, _e, cb) { lines.push(String(chunk)); cb(); } });
+    const cfg = loadConfig({ ...base, BINANCE_READ_KEY: 'readkey-AAAAAAAAAAAA', BINANCE_READ_SECRET: 'readsecret-BBBBBBBBBB' });
+    registerSecrets(secretValues(cfg));
+    const log = createLogger({ level: 'info' }, sink);
+    log.info({ cfg, nested: { apiKey: 'zzz', deep: [{ token: 'ttt' }] }, url: '?signature=1&k=readkey-AAAAAAAAAAAA' }, 'calling with readsecret-BBBBBBBBBB');
+    log.error(new Error('failed for readsecret-BBBBBBBBBB'));
+    const out = lines.join('');
+    for (const s of ['readkey-AAAAAAAAAAAA', 'readsecret-BBBBBBBBBB', 'zzz', 'ttt', 'x'.repeat(32)]) expect(out).not.toContain(s);
+    expect(out).toContain('[REDACTED]');
+  });
+});

@@ -1,0 +1,86 @@
+import { z } from 'zod';
+import { ConfigError } from './errors.ts';
+
+const csv = (def = '') =>
+  z
+    .string()
+    .default(def)
+    .transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean));
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .default('true')
+  .transform((s) => s === 'true' || s === '1');
+
+/**
+ * Env-built config (design: Configuration, secrets and security). Tunable trading
+ * limits live in risk_config, not here. Adapter-specific keys are required only when
+ * that adapter is selected, so each adapter reads its own key variable.
+ */
+export const ConfigSchema = z
+  .object({
+    MODE: z.enum(['paper', 'live']).default('paper'),
+    LIVE_CONFIRM: z.string().optional(),
+    DATA_DIR: z.string().default('./data'),
+    BINANCE_TESTNET: bool,
+    BINANCE_TRADE_KEY: z.string().optional(),
+    BINANCE_TRADE_SECRET: z.string().optional(),
+    BINANCE_READ_KEY: z.string().optional(),
+    BINANCE_READ_SECRET: z.string().optional(),
+    VENUES: csv('binance-usdm,binance-spot'),
+    EXECUTION_VENUES: csv('binance-usdm'),
+    ANALYSIS_VERSION: z.string().regex(/^analysis@\d+\.\d+\.\d+$/).default('analysis@1.0.0'),
+    ANALYSIS_WORKER_CMD: z.string().default('uv run --frozen --project apps/analysis-worker worker'),
+    LLM_MODEL_MAP: z.string().default('config/llm.models.json'),
+    GEMINI_API_KEY: z.string().optional(),
+    CONTEXT_SOURCES: csv(),
+    CHART_RENDERER: z.string().default('canvas'),
+    NOTIFIERS: csv('telegram'),
+    TELEGRAM_BOT_TOKEN: z.string().optional(),
+    OWNER_TELEGRAM_USER_ID: z.coerce.number().int().positive().optional(),
+    TELEGRAM_ALLOWED_CHAT_IDS: csv().transform((ids) => ids.map(Number)),
+    ADMIN_TOKEN: z.string().min(32, 'ADMIN_TOKEN must be at least 32 characters'),
+    HTTP_BIND: z
+      .string()
+      .default('127.0.0.1:8790')
+      .refine((s) => /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(s), 'HTTP_BIND must be a loopback address'),
+    TZ_DISPLAY: z.string().default('Asia/Ho_Chi_Minh'),
+    LLM_GLOBAL_DAILY_CAP_USD: z.coerce.number().positive().default(2),
+    LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  })
+  .superRefine((c, ctx) => {
+    const need = (key: keyof typeof c, why: string) => {
+      if (c[key] === undefined || c[key] === '') ctx.addIssue({ code: 'custom', path: [key], message: `required ${why}` });
+    };
+    if (c.MODE === 'live') {
+      if (c.LIVE_CONFIRM !== 'I_UNDERSTAND') ctx.addIssue({ code: 'custom', path: ['LIVE_CONFIRM'], message: 'MODE=live requires LIVE_CONFIRM=I_UNDERSTAND' });
+      need('BINANCE_TRADE_KEY', 'when MODE=live');
+      need('BINANCE_TRADE_SECRET', 'when MODE=live');
+      need('BINANCE_READ_KEY', 'when MODE=live');
+      need('BINANCE_READ_SECRET', 'when MODE=live');
+    }
+    if (c.NOTIFIERS.includes('telegram')) {
+      need('TELEGRAM_BOT_TOKEN', 'when NOTIFIERS includes telegram');
+      need('OWNER_TELEGRAM_USER_ID', 'when NOTIFIERS includes telegram');
+    }
+    for (const v of c.EXECUTION_VENUES) {
+      if (!c.VENUES.includes(v)) ctx.addIssue({ code: 'custom', path: ['EXECUTION_VENUES'], message: `${v} is not in VENUES` });
+    }
+  });
+
+export type Config = z.infer<typeof ConfigSchema>;
+
+/** Build the config from env. Any invalid or missing required value stops startup. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const r = ConfigSchema.safeParse(env);
+  if (!r.success) {
+    throw new ConfigError(r.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`));
+  }
+  return r.data;
+}
+
+/** The secret values in a config, for the logger's string scrubber. */
+export function secretValues(c: Config): string[] {
+  return Object.entries(c)
+    .filter(([k, v]) => /key|secret|token/i.test(k) && typeof v === 'string' && v.length >= 8)
+    .map(([, v]) => v as string);
+}

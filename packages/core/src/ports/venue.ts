@@ -1,0 +1,153 @@
+import type { Decimal } from '../decimal.ts';
+import type { Book, Candle, FundingRow, InstrumentId, Market, OiRow, OrderSide, Tf, Unsubscribe, VenueId } from './types.ts';
+
+export interface Instrument {
+  id: InstrumentId;
+  venue: VenueId;
+  venueSymbol: string;
+  market: Market;
+  canonical: string; // 'BTC': joins the same asset across venues
+  base: string;
+  quote: string;
+  settle: string; // collateral asset
+  status: 'trading' | 'halted' | 'delisting' | 'delisted';
+  tickSize: Decimal;
+  stepSize: Decimal;
+  minNotional: Decimal;
+  maxLeverage: number;
+  onboardAt?: number;
+  priceRule?: { maxSigFigs: number; maxDecimals: number };
+}
+
+export interface VenueCapabilities {
+  stopTrigger: Array<'mark' | 'last' | 'oracle'>;
+  serverSideStops: boolean;
+  atomicBracket: boolean;
+  modifyTrigger: boolean;
+  postOnly: boolean;
+  reduceOnly: boolean;
+  closePositionStop: boolean;
+  marketOrders: boolean;
+  maxOpenOrders: number;
+  clientId: { maxLen: number; pattern: string };
+  fundingIntervalH: number;
+  deadManSwitch: boolean;
+  marginModes: Array<'isolated' | 'cross'>;
+}
+
+export type MarketTopic =
+  | { kind: 'markPrice' } // all instruments of the venue
+  | { kind: 'kline'; instrument: InstrumentId; tf: Tf }
+  | { kind: 'depth'; instrument: InstrumentId };
+
+export type MarketEvent =
+  | { kind: 'markPrice'; instrument: InstrumentId; price: Decimal; fundingRate?: Decimal; ts: number }
+  | { kind: 'kline'; candle: Candle; closed: boolean; ts: number }
+  | { kind: 'depth'; book: Book }
+  | { kind: 'status'; connected: boolean; reason: string; ts: number };
+
+/** What the scheduler needs from a venue: stream topics, sync cadences, funding times. */
+export interface VenueSchedule {
+  candleSyncDelayMs: number; // fetch closed klines this long after each close
+  oiSyncMs: number;
+  fundingIntervalH: number;
+  exchangeInfoSyncMs: number;
+}
+
+export interface VenueData {
+  readonly venue: VenueId;
+  readonly schedule: VenueSchedule;
+  instruments(): Promise<Instrument[]>;
+  /** Closed candles with openTime in [from, to]. */
+  candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]>;
+  funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]>;
+  openInterest(i: InstrumentId): Promise<OiRow>;
+  book(i: InstrumentId, depth: number): Promise<Book>;
+  subscribe(topics: MarketTopic[], onEvent: (e: MarketEvent) => void): Unsubscribe;
+}
+
+// ---- execution ----
+export type OrderRole = 'en' | 'sl' | 'tp1' | 'tp2' | 'x';
+export type OrderStateName =
+  | 'intent' | 'submitting' | 'unknown' | 'working' | 'partially_filled'
+  | 'filled' | 'cancelled' | 'rejected' | 'expired' | 'triggered';
+
+export interface OrderIntent {
+  clientId: string; // `${tradeId}-${role}-${seq}`
+  instrument: InstrumentId;
+  role: OrderRole;
+  side: OrderSide;
+  type: 'limit' | 'market' | 'stop_market';
+  qty?: Decimal; // omitted with closePosition
+  price?: Decimal;
+  triggerPrice?: Decimal;
+  tif?: 'GTC' | 'GTX' | 'IOC';
+  reduceOnly: boolean;
+  closePosition: boolean;
+  workingType?: 'mark' | 'last';
+  midAtDecision?: Decimal;
+}
+
+export interface OrderState {
+  clientId: string;
+  venueClientId: string;
+  exchangeId?: string;
+  instrument: InstrumentId;
+  state: OrderStateName;
+  side: OrderSide;
+  type: OrderIntent['type'];
+  qty?: Decimal;
+  filledQty: Decimal;
+  avgPrice?: Decimal;
+  price?: Decimal;
+  triggerPrice?: Decimal;
+  isTrigger: boolean;
+  reason?: string;
+  updatedAt: number;
+}
+export type OrderAck = OrderState;
+
+export interface Fill {
+  id: string;
+  clientId: string;
+  instrument: InstrumentId;
+  side: OrderSide;
+  price: Decimal;
+  qty: Decimal;
+  fee: Decimal;
+  feeAsset: string;
+  isMaker: boolean;
+  ts: number;
+}
+
+export interface PositionState {
+  instrument: InstrumentId;
+  qty: Decimal; // signed: + long, - short
+  entryPrice: Decimal;
+  markPrice?: Decimal;
+  liqPrice?: Decimal;
+  leverage?: number;
+  margin: 'isolated' | 'cross';
+}
+
+export type VenueEvent =
+  | { kind: 'order'; order: OrderState }
+  | { kind: 'fill'; fill: Fill }
+  | { kind: 'position'; position: PositionState }
+  | { kind: 'funding'; instrument: InstrumentId; amount: Decimal; ts: number }
+  | { kind: 'liquidation'; instrument: InstrumentId; ts: number }
+  | { kind: 'status'; connected: boolean; reason: string; ts: number };
+
+export interface VenueExecution {
+  readonly venue: VenueId;
+  readonly capabilities: VenueCapabilities;
+  prepare(i: Instrument, leverage: number, margin: 'isolated' | 'cross'): Promise<void>;
+  /** Idempotent on clientId. */
+  place(o: OrderIntent): Promise<OrderAck>;
+  cancel(clientId: string): Promise<void>;
+  query(clientId: string): Promise<OrderState | null>;
+  positions(): Promise<PositionState[]>;
+  openOrders(): Promise<OrderState[]>;
+  fills(since: number): Promise<Fill[]>;
+  userStream(onEvent: (e: VenueEvent) => void): Unsubscribe;
+}

@@ -1,0 +1,102 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { D, type Candle, type Instrument } from '@alpha/core';
+import { DEFAULT_FEES, loadMigrations, MarketRepo, openDb, schemaVersion, TradingRepo } from '../src/index.ts';
+
+const inst: Instrument = {
+  id: 'v1:BTCUSDT', venue: 'v1', venueSymbol: 'BTCUSDT', market: 'perp', canonical: 'BTC', base: 'BTC', quote: 'USDT', settle: 'USDT',
+  status: 'trading', tickSize: D('0.1'), stepSize: D('0.001'), minNotional: D('100'), maxLeverage: 125,
+};
+const bar = (openTime: number, close: string): Candle => ({
+  instrument: inst.id, tf: '1h', openTime, closeTime: openTime + 3_600_000 - 1,
+  open: D('100'), high: D('110'), low: D('90'), close: D(close), volume: D('1'), quoteVolume: D('100'),
+});
+
+function market() {
+  const db = openDb(':memory:', 'market');
+  const repo = new MarketRepo(db);
+  repo.upsertVenue('v1', 'test', {}, 0);
+  repo.upsertInstruments([inst], 0);
+  return repo;
+}
+
+describe('migrations', () => {
+  it('apply on empty files and set user_version', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const m = openDb(join(dir, 'market.db'), 'market');
+    expect(schemaVersion(m)).toBe(2);
+    const t = openDb(join(dir, 'paper.db'), 'trading');
+    expect(schemaVersion(t)).toBe(1);
+    expect((m.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
+    m.close();
+    t.close();
+  });
+  it('apply 0002 on a copy of the 0001 schema', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'market.db');
+    const all = loadMigrations('market');
+    openDb(path, 'market', all.slice(0, 1)).close();
+    const db = openDb(path, 'market', all);
+    expect(schemaVersion(db)).toBe(2);
+    db.close();
+  });
+  it('newer-DB guard refuses to start', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'market.db');
+    openDb(path, 'market').close();
+    expect(() => openDb(path, 'market', loadMigrations('market').slice(0, 1))).toThrow(/DB_NEWER_THAN_CODE/);
+  });
+});
+
+describe('market repo', () => {
+  it('candles are append-only and point-in-time', () => {
+    const r = market();
+    expect(r.insertCandles([bar(0, '105'), bar(3_600_000, '106')], 1000)).toBe(2);
+    expect(r.insertCandles([bar(0, '105')], 2000)).toBe(0); // identical: skipped
+    expect(r.insertCandles([bar(0, '104')], 3000)).toBe(1); // correction appended
+    expect(r.candles(inst.id, '1h', 0, 1e13)[0]!.close.toString()).toBe('104');
+    expect(r.candles(inst.id, '1h', 0, 1e13, 2500)[0]!.close.toString()).toBe('105');
+    const last = r.lastCandles(inst.id, '1h', 1, 3_600_000 - 1);
+    expect(last).toHaveLength(1);
+    expect(last[0]!.openTime).toBe(0);
+  });
+  it('universe membership is point-in-time and keeps leavers', () => {
+    const r = market();
+    r.setUniverse('perp_core@v1', [inst.id], 100);
+    r.setUniverse('perp_core@v1', [], 200);
+    expect(r.universeAt('perp_core@v1', 150)).toEqual([inst.id]);
+    expect(r.universeAt('perp_core@v1', 250)).toEqual([]);
+  });
+  it('structure events: append-only, read by finalAt', () => {
+    const r = market();
+    r.putAnalysisVersion('analysis@1.0.0', {}, {}, 0);
+    const e = { id: 'Eabc', instrument: inst.id, tf: '1h' as const, kind: 'swing_high' as const, drawnAt: 100, finalAt: 400, price: D('110') };
+    expect(r.appendEvents([e], 'analysis@1.0.0')).toBe(1);
+    expect(r.appendEvents([{ ...e, finalAt: 900 }], 'analysis@1.0.0')).toBe(0); // keeps the first finalAt
+    expect(r.eventsAsOf(inst.id, '1h', 'analysis@1.0.0', 399)).toHaveLength(0);
+    expect(r.eventsAsOf(inst.id, '1h', 'analysis@1.0.0', 400)[0]!.finalAt).toBe(400);
+  });
+  it('frames detect non-determinism', () => {
+    const r = market();
+    r.putAnalysisVersion('analysis@1.0.0', {}, {}, 0);
+    const f = { instrument: inst.id, tf: '1h' as const, closeTime: 10, version: 'analysis@1.0.0', values: { b: 1, a: 2 }, structure: 'up' as const, warm: true };
+    const h1 = r.putFrame(f, 0);
+    expect(r.putFrame({ ...f, values: { a: 2, b: 1 } }, 0)).toEqual({ hash: h1.hash, mismatch: false });
+    expect(r.putFrame({ ...f, values: { a: 3, b: 1 } }, 0).mismatch).toBe(true);
+  });
+});
+
+describe('trading repo', () => {
+  it('seeds fees and risk config; logs state changes', () => {
+    const t = new TradingRepo(openDb(':memory:', 'trading'));
+    t.seedDefaults(0);
+    t.seedDefaults(0);
+    expect(t.feeRate(DEFAULT_FEES[1]!.venue, 'taker', 1)?.rate.toString()).toBe('0.0005');
+    expect(t.riskConfig().version).toBe(1);
+    expect(t.tradingState()).toBe('ACTIVE');
+    t.setTradingState('HALTED', 'panic', 'owner', 5);
+    expect(t.tradingState()).toBe('HALTED');
+  });
+});

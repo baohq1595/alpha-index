@@ -1,0 +1,8 @@
+{
+  "name": "@alpha/broker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/contract-tests": "workspace:*" }
+}

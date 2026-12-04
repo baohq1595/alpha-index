@@ -1,0 +1,8 @@
+{
+  "name": "@alpha/adapter-venue-binance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@alpha/core": "workspace:*", "@alpha/contract-tests": "workspace:*", "ws": "^8.23.1" }
+}

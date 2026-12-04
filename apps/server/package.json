@@ -1,0 +1,8 @@
+{
+  "name": "@alpha/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/marketdata": "workspace:*", "@alpha/analysis": "workspace:*", "@alpha/snapshot": "workspace:*", "@alpha/broker": "workspace:*", "@alpha/notify": "workspace:*", "@alpha/adapter-venue-binance": "workspace:*", "@alpha/adapter-analysis-talib-py": "workspace:*", "@alpha/adapter-notify-telegram": "workspace:*", "express": "^5.3.0" }
+}

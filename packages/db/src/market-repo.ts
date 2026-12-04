@@ -1,0 +1,260 @@
+import { createHash } from 'node:crypto';
+import {
+  D, toCanonical,
+  type AnalysisFrame, type Candle, type FundingRow, type Instrument, type InstrumentId, type OiRow,
+  type StructureEvent, type Tf, type VenueCapabilities, type VenueId,
+} from '@alpha/core';
+import { tx, type Db } from './sqlite.ts';
+
+type Row = Record<string, unknown>;
+const s = (v: unknown) => v as string;
+const n = (v: unknown) => v as number;
+const optDec = (v: unknown) => (v === null || v === undefined ? undefined : D(s(v)));
+
+export function rowToCandle(r: Row): Candle {
+  return {
+    instrument: s(r.instrument_id) as InstrumentId,
+    tf: s(r.tf) as Tf,
+    openTime: n(r.open_time),
+    closeTime: n(r.close_time),
+    open: D(s(r.open)), high: D(s(r.high)), low: D(s(r.low)), close: D(s(r.close)),
+    volume: D(s(r.volume)), quoteVolume: D(s(r.quote_volume)),
+    ...(r.taker_buy_quote != null ? { takerBuyQuote: D(s(r.taker_buy_quote)) } : {}),
+  };
+}
+
+const candleKey = (c: Candle) =>
+  [c.open, c.high, c.low, c.close, c.volume, c.quoteVolume, c.takerBuyQuote ?? ''].map((x) => (x === '' ? '' : toCanonical(x))).join('|');
+
+export function frameHash(values: Record<string, number | null>, structure: string): string {
+  const sorted = Object.fromEntries(Object.keys(values).sort().map((k) => [k, values[k]]));
+  return createHash('sha256').update(JSON.stringify(sorted) + '|' + structure).digest('hex');
+}
+
+/** market.db access. Market data is append-only: corrections insert a new row with a later ingested_at. */
+export class MarketRepo {
+  constructor(readonly db: Db) {}
+
+  upsertVenue(id: VenueId, adapter: string, caps: VenueCapabilities | Record<string, unknown>, now: number): void {
+    this.db
+      .prepare(`INSERT INTO venues (id, adapter, capabilities_json, enabled, updated_at) VALUES (?,?,?,1,?)
+                ON CONFLICT(id) DO UPDATE SET adapter=excluded.adapter, capabilities_json=excluded.capabilities_json, updated_at=excluded.updated_at`)
+      .run(id, adapter, JSON.stringify(caps), now);
+  }
+
+  /** Upsert instruments; returns ids whose status changed (for the listings diff). */
+  upsertInstruments(items: Instrument[], now: number): { added: InstrumentId[]; statusChanged: Array<{ id: InstrumentId; from: string; to: string }> } {
+    const get = this.db.prepare('SELECT status FROM instruments WHERE id = ?');
+    const up = this.db.prepare(`INSERT INTO instruments (id, venue, venue_symbol, market, canonical, base, quote, settle, status,
+        tick_size, step_size, min_notional, max_sig_figs, max_price_decimals, max_leverage, onboard_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET status=excluded.status, tick_size=excluded.tick_size, step_size=excluded.step_size,
+        min_notional=excluded.min_notional, max_leverage=excluded.max_leverage, canonical=excluded.canonical,
+        onboard_at=coalesce(instruments.onboard_at, excluded.onboard_at), updated_at=excluded.updated_at`);
+    const added: InstrumentId[] = [];
+    const statusChanged: Array<{ id: InstrumentId; from: string; to: string }> = [];
+    tx(this.db, () => {
+      for (const i of items) {
+        const prev = get.get(i.id) as { status: string } | undefined;
+        if (!prev) added.push(i.id);
+        else if (prev.status !== i.status) statusChanged.push({ id: i.id, from: prev.status, to: i.status });
+        up.run(i.id, i.venue, i.venueSymbol, i.market, i.canonical, i.base, i.quote, i.settle, i.status,
+          toCanonical(i.tickSize), toCanonical(i.stepSize), toCanonical(i.minNotional),
+          i.priceRule?.maxSigFigs ?? null, i.priceRule?.maxDecimals ?? null, i.maxLeverage, i.onboardAt ?? null, now);
+      }
+    });
+    return { added, statusChanged };
+  }
+
+  instruments(venue?: VenueId): Instrument[] {
+    const rows = (venue
+      ? this.db.prepare('SELECT * FROM instruments WHERE venue = ? ORDER BY id').all(venue)
+      : this.db.prepare('SELECT * FROM instruments ORDER BY id').all()) as Row[];
+    return rows.map((r) => ({
+      id: s(r.id) as InstrumentId, venue: s(r.venue), venueSymbol: s(r.venue_symbol), market: s(r.market) as Instrument['market'],
+      canonical: s(r.canonical), base: s(r.base), quote: s(r.quote), settle: s(r.settle), status: s(r.status) as Instrument['status'],
+      tickSize: D(s(r.tick_size)), stepSize: D(s(r.step_size)), minNotional: D(s(r.min_notional)),
+      maxLeverage: n(r.max_leverage ?? 1),
+      ...(r.onboard_at != null ? { onboardAt: n(r.onboard_at) } : {}),
+      ...(r.max_sig_figs != null ? { priceRule: { maxSigFigs: n(r.max_sig_figs), maxDecimals: n(r.max_price_decimals) } } : {}),
+    }));
+  }
+
+  instrument(id: InstrumentId): Instrument | undefined {
+    return this.instruments().find((i) => i.id === id);
+  }
+
+  /** Append closed candles. A bar already stored with identical values is skipped; a changed bar appends a correction row. */
+  insertCandles(candles: Candle[], ingestedAt: number): number {
+    const latest = this.db.prepare(
+      'SELECT * FROM candles WHERE instrument_id=? AND tf=? AND open_time=? ORDER BY ingested_at DESC LIMIT 1');
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO candles (instrument_id, tf, open_time, close_time, open, high, low, close,
+      volume, quote_volume, taker_buy_quote, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
+    let written = 0;
+    tx(this.db, () => {
+      for (const c of candles) {
+        const prev = latest.get(c.instrument, c.tf, c.openTime) as Row | undefined;
+        if (prev && candleKey(rowToCandle(prev)) === candleKey(c)) continue;
+        ins.run(c.instrument, c.tf, c.openTime, c.closeTime, toCanonical(c.open), toCanonical(c.high), toCanonical(c.low),
+          toCanonical(c.close), toCanonical(c.volume), toCanonical(c.quoteVolume),
+          c.takerBuyQuote ? toCanonical(c.takerBuyQuote) : null, ingestedAt);
+        written++;
+      }
+    });
+    return written;
+  }
+
+  /**
+   * Point-in-time candles: closeTime in [fromClose, toClose], each bar's latest row with ingested_at <= asOf.
+   * Ordered oldest first.
+   */
+  candles(instrument: InstrumentId, tf: Tf, fromClose: number, toClose: number, asOf = Number.MAX_SAFE_INTEGER): Candle[] {
+    const rows = this.db
+      .prepare(`SELECT c.* FROM candles c
+        JOIN (SELECT open_time, max(ingested_at) AS ia FROM candles
+              WHERE instrument_id=? AND tf=? AND close_time BETWEEN ? AND ? AND ingested_at <= ? GROUP BY open_time) l
+        ON c.open_time = l.open_time AND c.ingested_at = l.ia
+        WHERE c.instrument_id=? AND c.tf=? ORDER BY c.open_time`)
+      .all(instrument, tf, fromClose, toClose, asOf, instrument, tf) as Row[];
+    return rows.map(rowToCandle);
+  }
+
+  /** The last n closed bars with closeTime <= t (the analysis window). */
+  lastCandles(instrument: InstrumentId, tf: Tf, n_: number, t: number, asOf = t): Candle[] {
+    const rows = this.db
+      .prepare(`SELECT c.* FROM candles c
+        JOIN (SELECT open_time, max(ingested_at) AS ia FROM candles
+              WHERE instrument_id=? AND tf=? AND close_time <= ? AND ingested_at <= ? GROUP BY open_time
+              ORDER BY open_time DESC LIMIT ?) l
+        ON c.open_time = l.open_time AND c.ingested_at = l.ia
+        WHERE c.instrument_id=? AND c.tf=? ORDER BY c.open_time`)
+      .all(instrument, tf, t, asOf, n_, instrument, tf) as Row[];
+    return rows.map(rowToCandle);
+  }
+
+  candleRange(instrument: InstrumentId, tf: Tf): { first: number; last: number; count: number } | null {
+    const r = this.db
+      .prepare('SELECT min(open_time) f, max(open_time) l, count(DISTINCT open_time) c FROM candles WHERE instrument_id=? AND tf=?')
+      .get(instrument, tf) as { f: number | null; l: number | null; c: number };
+    return r.f == null ? null : { first: r.f, last: n(r.l), count: r.c };
+  }
+
+  insertFunding(rows: FundingRow[], ingestedAt: number): void {
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO funding_rates (instrument_id, funding_time, rate, mark_price, interval_h, ingested_at)
+      VALUES (?,?,?,?,?,?)`);
+    tx(this.db, () => {
+      for (const f of rows)
+        ins.run(f.instrument, f.fundingTime, toCanonical(f.rate), f.markPrice ? toCanonical(f.markPrice) : null, f.intervalH, ingestedAt);
+    });
+  }
+
+  funding(instrument: InstrumentId, from: number, to: number): FundingRow[] {
+    return (this.db.prepare('SELECT * FROM funding_rates WHERE instrument_id=? AND funding_time BETWEEN ? AND ? ORDER BY funding_time')
+      .all(instrument, from, to) as Row[]).map((r) => ({
+      instrument: s(r.instrument_id) as InstrumentId, fundingTime: n(r.funding_time), rate: D(s(r.rate)),
+      ...(r.mark_price != null ? { markPrice: D(s(r.mark_price)) } : {}), intervalH: n(r.interval_h),
+    }));
+  }
+
+  insertOi(rows: OiRow[]): void {
+    const ins = this.db.prepare('INSERT OR IGNORE INTO open_interest (instrument_id, ts, oi_contracts, oi_usd) VALUES (?,?,?,?)');
+    tx(this.db, () => { for (const o of rows) ins.run(o.instrument, o.ts, toCanonical(o.oiContracts), toCanonical(o.oiUsd)); });
+  }
+
+  oiAt(instrument: InstrumentId, t: number): OiRow | undefined {
+    const r = this.db.prepare('SELECT * FROM open_interest WHERE instrument_id=? AND ts<=? ORDER BY ts DESC LIMIT 1').get(instrument, t) as Row | undefined;
+    return r && { instrument, ts: n(r.ts), oiContracts: D(s(r.oi_contracts)), oiUsd: D(s(r.oi_usd)) };
+  }
+
+  insertDepthSample(instrument: InstrumentId, ts: number, mid: string, spreadBps: number, d1: string, d2: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO depth_samples VALUES (?,?,?,?,?,?)').run(instrument, ts, mid, spreadBps, d1, d2);
+  }
+
+  depthAt(instrument: InstrumentId, t: number): { ts: number; mid: string; spreadBps: number; depth1PctUsd: string; depth2PctUsd: string } | undefined {
+    const r = this.db.prepare('SELECT * FROM depth_samples WHERE instrument_id=? AND ts<=? ORDER BY ts DESC LIMIT 1').get(instrument, t) as Row | undefined;
+    return r && { ts: n(r.ts), mid: s(r.mid), spreadBps: n(r.spread_bps), depth1PctUsd: s(r.depth_1pct_usd), depth2PctUsd: s(r.depth_2pct_usd) };
+  }
+
+  addListing(instrument: InstrumentId, event: 'listed' | 'delist_notice' | 'delisted' | 'alpha_to_spot' | 'alpha_to_perp', eventAt: number, source: string, announcedAt?: number, url?: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO listings (instrument_id, event, event_at, announced_at, source, source_url) VALUES (?,?,?,?,?,?)')
+      .run(instrument, event, eventAt, announcedAt ?? null, source, url ?? null);
+  }
+
+  listingEvents(instrument: InstrumentId, t: number): Array<{ event: string; eventAt: number }> {
+    return (this.db.prepare('SELECT event, event_at FROM listings WHERE instrument_id=? AND coalesce(announced_at, event_at) <= ? ORDER BY event_at')
+      .all(instrument, t) as Row[]).map((r) => ({ event: s(r.event), eventAt: n(r.event_at) }));
+  }
+
+  /** Replace the open membership set of a universe at time t; members leaving get valid_to = t. */
+  setUniverse(universe: string, members: InstrumentId[], t: number): void {
+    const open = new Set((this.db.prepare('SELECT instrument_id FROM universe_members WHERE universe=? AND valid_to IS NULL').all(universe) as Row[]).map((r) => s(r.instrument_id)));
+    const next = new Set<string>(members);
+    tx(this.db, () => {
+      for (const id of open) if (!next.has(id))
+        this.db.prepare('UPDATE universe_members SET valid_to=? WHERE universe=? AND instrument_id=? AND valid_to IS NULL').run(t, universe, id);
+      for (const id of next) if (!open.has(id))
+        this.db.prepare('INSERT INTO universe_members (universe, instrument_id, valid_from) VALUES (?,?,?)').run(universe, id, t);
+    });
+  }
+
+  /** Point-in-time universe: members valid at t, including ones later delisted. */
+  universeAt(universe: string, t: number): InstrumentId[] {
+    return (this.db.prepare(`SELECT instrument_id FROM universe_members WHERE universe=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY instrument_id`)
+      .all(universe, t, t) as Row[]).map((r) => s(r.instrument_id) as InstrumentId);
+  }
+
+  // ---- analysis (0002) ----
+  putAnalysisVersion(version: string, spec: unknown, adapters: unknown, now: number): void {
+    this.db.prepare('INSERT OR IGNORE INTO analysis_versions (version, spec_json, adapters_json, created_at) VALUES (?,?,?,?)')
+      .run(version, JSON.stringify(spec), JSON.stringify(adapters), now);
+  }
+
+  analysisVersion(version: string): { spec: unknown; adapters: Record<string, string> } | undefined {
+    const r = this.db.prepare('SELECT * FROM analysis_versions WHERE version=?').get(version) as Row | undefined;
+    return r && { spec: JSON.parse(s(r.spec_json)), adapters: JSON.parse(s(r.adapters_json)) };
+  }
+
+  /** Store a frame. Re-computing the same bar must give the same hash (determinism check). */
+  putFrame(f: AnalysisFrame, now: number): { hash: string; mismatch: boolean } {
+    const hash = frameHash(f.values, f.structure);
+    const prev = this.db.prepare('SELECT frame_hash FROM ta_frames WHERE instrument_id=? AND tf=? AND close_time=? AND version=?')
+      .get(f.instrument, f.tf, f.closeTime, f.version) as { frame_hash: string } | undefined;
+    if (prev) return { hash, mismatch: prev.frame_hash !== hash };
+    this.db.prepare(`INSERT INTO ta_frames (instrument_id, tf, close_time, version, values_json, structure, warm, frame_hash, computed_at)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(f.instrument, f.tf, f.closeTime, f.version, JSON.stringify(f.values), f.structure, f.warm ? 1 : 0, hash, now);
+    return { hash, mismatch: false };
+  }
+
+  /** The latest frame with closeTime <= t. */
+  frameAt(instrument: InstrumentId, tf: Tf, version: string, t: number): AnalysisFrame | undefined {
+    const r = this.db.prepare('SELECT * FROM ta_frames WHERE instrument_id=? AND tf=? AND version=? AND close_time<=? ORDER BY close_time DESC LIMIT 1')
+      .get(instrument, tf, version, t) as Row | undefined;
+    return r && { instrument, tf, closeTime: n(r.close_time), version, values: JSON.parse(s(r.values_json)), structure: s(r.structure) as AnalysisFrame['structure'], warm: r.warm === 1 };
+  }
+
+  /** Append-only: an event already stored keeps its first finalAt. */
+  appendEvents(events: StructureEvent[], version: string): number {
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO structure_events (id, version, instrument_id, tf, kind, drawn_at, final_at, price, top, bottom, level_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+    let added = 0;
+    tx(this.db, () => {
+      for (const e of events) {
+        const r = ins.run(e.id, version, e.instrument, e.tf, e.kind, e.drawnAt, e.finalAt, toCanonical(e.price),
+          e.top ? toCanonical(e.top) : null, e.bottom ? toCanonical(e.bottom) : null, e.levelId ?? null);
+        added += Number(r.changes);
+      }
+    });
+    return added;
+  }
+
+  /** Events known at t: always filtered on final_at, never drawn_at (D15). */
+  eventsAsOf(instrument: InstrumentId, tf: Tf, version: string, t: number, limit = 50): StructureEvent[] {
+    return (this.db.prepare(`SELECT * FROM structure_events WHERE instrument_id=? AND tf=? AND version=? AND final_at<=?
+        ORDER BY final_at DESC, drawn_at DESC LIMIT ?`).all(instrument, tf, version, t, limit) as Row[]).map((r) => ({
+      id: s(r.id), instrument, tf, kind: s(r.kind) as StructureEvent['kind'], drawnAt: n(r.drawn_at), finalAt: n(r.final_at),
+      price: D(s(r.price)),
+      ...(r.top != null ? { top: optDec(r.top)! } : {}), ...(r.bottom != null ? { bottom: optDec(r.bottom)! } : {}),
+      ...(r.level_id != null ? { levelId: s(r.level_id) } : {}),
+    }));
+  }
+}
