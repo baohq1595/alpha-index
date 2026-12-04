@@ -28,13 +28,15 @@ export interface FamilyReportOptions {
   placebo?: { template: PlaceboTemplate; analysisVersion: string; repeats?: number; seed?: number; feeRate?: number; slipBps?: number; before?: number; after?: number };
   bootstrap?: { resamples?: number; seed?: number };
   asOf?: number;
+  /** also return the daily return series itself (the kill rules need it) */
+  keepReturns?: boolean;
 }
 
 export interface FamilyReport {
   describe: Describe;
   ci: BootstrapCi;
   costs2x: { describe: Describe; ci: BootstrapCi };
-  daily: { days: number; sharpe: number; sharpeAnnual: number; skew: number; kurtosis: number; meanReturn: number; totalReturn: number };
+  daily: { days: number; sharpe: number; sharpeAnnual: number; skew: number; kurtosis: number; meanReturn: number; totalReturn: number; returns?: number[] };
   dsr: Dsr & { nTrials: number };
   alpha: Alpha | null;
   placebo: Omit<PlaceboResult, 'means'> | null;
@@ -90,6 +92,7 @@ export function familyReport(o: FamilyReportOptions): FamilyReport {
     daily: {
       days: ret.length, sharpe: sr, sharpeAnnual: sr * Math.sqrt(365), skew: mo.skew, kurtosis: mo.kurtosis,
       meanReturn: ret.reduce((a, b) => a + b, 0) / ret.length, totalReturn: ret.reduce((a, b) => a * (1 + b), 1) - 1,
+      ...(o.keepReturns ? { returns: ret } : {}),
     },
     dsr: { ...dsr, nTrials }, alpha, placebo, gate,
   };

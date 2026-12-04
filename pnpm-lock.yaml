@@ -302,6 +302,9 @@ importers:
       '@alpha/db':
         specifier: workspace:*
         version: link:../db
+      '@alpha/ledger':
+        specifier: workspace:*
+        version: link:../ledger
       '@alpha/notify':
         specifier: workspace:*
         version: link:../notify

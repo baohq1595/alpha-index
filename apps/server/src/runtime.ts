@@ -1,18 +1,18 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { CardRepo, GuardianRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
+import { CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
 import { snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { deskCommands, manageExits, PlanDesk, tradeInstrument } from '@alpha/plan';
+import { deskCommands, ledgerFamilies, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { createApp, type FeedHealth } from './http.ts';
@@ -26,7 +26,8 @@ export const watchUniverse = (venue: string): string => `watch@${venue}`;
 const DEPTH_SAMPLE_MS = 60_000;
 const DEPTH_SAMPLE_LEVELS = 500;
 const LOOP_MS = 5_000;
-const GUARDIAN_MS = 5 * 60_000; // design: guardian tick every 5 minutes (and after each bar's exits)
+const GUARDIAN_MS = 5 * 60_000;
+const LEDGER_AT_MS = 10 * 60_000; // design: ledger stats at 00:10 UTC // design: guardian tick every 5 minutes (and after each bar's exits)
 const NOTIFIER_RETRY_MS = 30_000;
 const NOTIFIER_RETRY_MAX_MS = 15 * 60_000;
 
@@ -66,6 +67,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   const trading = new TradingRepo(openDb(join(cfg.DATA_DIR, `${cfg.MODE}.db`), 'trading'));
   trading.seedDefaults(clock.now());
   const signals = new SignalRepo(trading.db);
+  const ledger = new LedgerRepo(trading.db);
   const families = deps.families ?? ALL_FAMILIES;
   registerFamilies(signals, families, clock.now());
   const analysis = deps.analysis?.(market) ?? noAnalysis;
@@ -289,6 +291,46 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     log.info({ venue: id, instruments: instruments.length }, 'paper desk ready');
   }
 
+  /**
+   * The latest backtest of a family version under DATA_DIR/backtests (folders `<family>_<version>_<from>_<to>_<run time>`):
+   * its daily Sharpe and its trades' net R, the reference for the Sharpe and drawdown kill rules. Runs without a
+   * summary (stopped runs) are skipped.
+   */
+  function backtestReference(version: string): BacktestReference | undefined {
+    const dir = join(cfg.DATA_DIR, 'backtests');
+    if (!existsSync(dir)) return undefined;
+    const runs = readdirSync(dir).filter((n) => n.startsWith(`${version.replace('@', '_')}_`) && existsSync(join(dir, n, 'summary.json'))).sort().reverse();
+    for (const run of runs) {
+      try {
+        const sum = JSON.parse(readFileSync(join(dir, run, 'summary.json'), 'utf8')) as { stats?: { daily?: { sharpe?: number } } };
+        const csv = readFileSync(join(dir, run, 'trades.csv'), 'utf8').trim().split('\n');
+        const col = csv[0]!.split(',').indexOf('net_r');
+        const tradeR = csv.slice(1).map((l) => Number(l.split(',')[col])).filter(Number.isFinite);
+        const sharpeDaily = sum.stats?.daily?.sharpe;
+        if (typeof sharpeDaily === 'number' && tradeR.length) return { sharpeDaily, tradeR, source: run };
+      } catch (err) {
+        log.warn({ run, err: (err as Error).message }, 'ledger: unreadable backtest run');
+      }
+    }
+    return undefined;
+  }
+
+  let ledgerDay = -1;
+  /** once a day after 00:10 UTC (and once at startup when that time has passed): stats, gate and kill rules */
+  async function ledgerJob(): Promise<void> {
+    const now = clock.now();
+    const day = Math.floor((now - LEDGER_AT_MS) / DAY_MS);
+    if (day === ledgerDay || !desk) return;
+    const d = desk;
+    await job('ledger-stats', async () => {
+      runLedgerJob({
+        market, store: d.store, ledger, signals, families, now, riskPct: trading.riskConfig().config.baseRiskPct,
+        benchmark: `${d.venue}:BTCUSDT` as InstrumentId, reference: backtestReference, log,
+      });
+    });
+    ledgerDay = day;
+  }
+
   async function startNotifier(): Promise<void> {
     if (!cfg.NOTIFIERS.includes('telegram') || !cfg.TELEGRAM_BOT_TOKEN || !cfg.OWNER_TELEGRAM_USER_ID) return;
     const notifier = createTelegramNotifier({ token: cfg.TELEGRAM_BOT_TOKEN, ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, allowedChatIds: cfg.TELEGRAM_ALLOWED_CHAT_IDS, clock, log });
@@ -301,6 +343,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       }),
     };
     router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
+    router.on('scorecard', async () => ({ html: scorecardHtml(ledger, signals) }), 'family results, gate and kill rules');
     if (desk) {
       const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
       router.on('plan', c.plan, 'plan card for a symbol, sent with Approve / Reject (paper)').on('callback', c.callback);
@@ -343,12 +386,15 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       void derivSync();
       void depthSync();
       if (desk) { const d = desk; timers.push(setInterval(() => void job(`guardian:${d.venue}`, async () => void (await d.guardian.tick())), GUARDIAN_MS)); }
+      void ledgerJob();
+      timers.push(setInterval(() => void ledgerJob(), 60_000));
       timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
       await startNotifier();
       const app = createApp({
         mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources,
+        ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },
         ...(deps.webDist ? { webDist: deps.webDist } : {}),
       });
       const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];

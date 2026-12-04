@@ -2,7 +2,9 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger, D, ManualClock, type Instrument } from '@alpha/core';
-import { MarketRepo, openDb, TradingRepo } from '@alpha/db';
+import { LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
+import { registerFamilies, trend } from '@alpha/signals';
+import { ledgerFamilies, ownerStatusChange } from '@alpha/plan';
 import { createApp } from '../src/http.ts';
 import { SseHub } from '../src/sse.ts';
 
@@ -29,6 +31,9 @@ beforeAll(async () => {
   })), T);
   const trading = new TradingRepo(openDb(':memory:', 'trading'));
   trading.seedDefaults(0);
+  const signals = new SignalRepo(trading.db);
+  registerFamilies(signals, [trend], 0);
+  const ledger = new LedgerRepo(trading.db);
   hub = new SseHub(clock, { flushMs: 20, pingMs: 1_000 });
   hub.start();
   const app = createApp({
@@ -36,6 +41,7 @@ beforeAll(async () => {
     snapshotSources: { market, analysisVersion: 'analysis@1.0.0', levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }) },
     feeds: () => [{ venue: 'v1', connected: true, lastEventAgeMs: 120, stale: [] }],
     analysisHealthy: () => true,
+    ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as 'paper', reason, clock.now()) },
   });
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
@@ -104,5 +110,24 @@ describe('internal API', () => {
     await until(/event: price\ndata: .*\n\n/);
     expect(buf).toContain('data: [{"instrument":"v1:BTCUSDT","price":"2","ts":1');
     ctrl.abort();
+  });
+});
+
+describe('ledger API (WP-18)', () => {
+  const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  it('GET /api/ledger/families lists versions with status, trials and stats', async () => {
+    const b = await (await get('/api/ledger/families')).json();
+    expect(b.families).toEqual([expect.objectContaining({ version: 'trend@1.0.0', family: 'trend', status: 'research', nTrials: 1, stats: null })]);
+  });
+  it('POST status: an allowed owner move works; live without a passed gate is refused with 409; a bad body is 400', async () => {
+    expect((await post('/api/ledger/families/trend@1.0.0/status', { to: 'paper', reason: 'start paper' })).status).toBe(200);
+    const r = await post('/api/ledger/families/trend@1.0.0/status', { to: 'live_half', reason: 'go' });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ code: 'GATE_FAILED' });
+    const bad = await post('/api/ledger/families/trend@1.0.0/status', { to: 'killed', reason: 'x' });
+    expect(bad.status).toBe(409);
+    expect(await bad.json()).toMatchObject({ code: 'FAMILY_TRANSITION' });
+    expect((await post('/api/ledger/families/trend@1.0.0/status', { to: 'paper' })).status).toBe(400);
+    expect((await (await get('/api/ledger/families')).json()).families[0].status).toBe('paper');
   });
 });

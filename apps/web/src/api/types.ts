@@ -99,3 +99,45 @@ export interface StatusEvent {
 export interface HelloEvent {
   now: number;
 }
+
+// Edge ledger (WP-18)
+export interface GateCheck {
+  name: 'ci_low' | 'placebo' | 'alpha' | 'dsr' | 'costs_2x' | 'sample_size';
+  value: number | null;
+  threshold: number;
+  pass: boolean;
+}
+
+export interface FamilyStats {
+  familyVersionId: string;
+  asOfDay: number;
+  n: number;
+  meanR: number | null;
+  medianR: number | null;
+  winRate: number | null;
+  ciLow: number | null;
+  ciHigh: number | null;
+  placeboPctile: number | null;
+  betaAlphaAnn: number | null;
+  dsr: number | null;
+  meanR2xCost: number | null;
+  gatePass: boolean;
+  killFlag: 'kill' | 'pause' | 'half' | null;
+  detail: { gate?: { pass: boolean; checks: GateCheck[]; nRequired: number }; kill?: { flag: string | null; reasons: string[] } };
+}
+
+export type FamilyStatus = 'research' | 'paper' | 'live_half' | 'live' | 'paused' | 'killed';
+
+export interface LedgerFamily {
+  version: string;
+  family: string;
+  status: FamilyStatus;
+  universe: string;
+  nTrials: number;
+  statusChangedAt: number;
+  stats: FamilyStats | null;
+}
+
+export interface LedgerResponse {
+  families: LedgerFamily[];
+}

@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { isTf, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
+import { AppError, isTf, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { SseHub } from './sse.ts';
@@ -21,6 +21,11 @@ export interface ServerDeps {
   openTrades?(): number;
   /** job rows to show; default every row in the trading DB */
   jobs?(): Array<{ job: string; lastOkAt: number | null; lastError: string | null }>;
+  /** the edge ledger (WP-18): family versions with their latest stats, and owner status changes */
+  ledger?: {
+    families(): unknown[];
+    setStatus(version: string, to: string, reason: string): void;
+  };
   /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
   webDist?: string;
 }
@@ -108,6 +113,28 @@ export function createApp(d: ServerDeps): express.Express {
       snapshot: JSON.parse(canonicalJson(s)), rendered: r.text, hash: r.hash, renderVersion: r.renderVersion,
       overlay: JSON.parse(canonicalJson({ levels: o.levels, events: o.events })),
     });
+  });
+
+  app.get('/api/ledger/families', guard, (_req, res) => {
+    if (!d.ledger) throw new HttpError(404, 'NOT_FOUND', 'no ledger in this mode');
+    res.json({ families: d.ledger.families() });
+  });
+
+  app.post('/api/ledger/families/:id/status', guard, (req, res) => {
+    if (!d.ledger) throw new HttpError(404, 'NOT_FOUND', 'no ledger in this mode');
+    const body = (req.body ?? {}) as { to?: unknown; reason?: unknown };
+    if (typeof body.to !== 'string' || typeof body.reason !== 'string' || !body.reason.trim()) throw new HttpError(400, 'BAD_BODY', 'body must be { to, reason }');
+    try {
+      d.ledger.setStatus(String(req.params.id), body.to, body.reason.trim());
+    } catch (err) {
+      // a refused move (gate not passed, a move the lifecycle does not allow, an unknown version) is the caller's problem
+      const code = (err as { code?: unknown }).code;
+      if (err instanceof Error && (typeof code === 'string' || /unknown family version/.test(err.message))) {
+        throw new HttpError(409, typeof code === 'string' ? code : 'UNKNOWN_FAMILY', err instanceof AppError ? err.message.replace(`${code}: `, '') : err.message);
+      }
+      throw err;
+    }
+    res.json({ ok: true });
   });
 
   app.get('/stream', guard, (_req, res) => d.hub.attach(res));
