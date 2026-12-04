@@ -116,7 +116,7 @@ export function createApp(d: ServerDeps): express.Express {
       index: 'index.html', maxAge: '1h',
       setHeaders: (res, path) => { if (path.endsWith('index.html')) noCache(res); },
     }));
-    app.get(/^\/(?!api\/|stream).*/, (_req, res) => { noCache(res); res.sendFile('index.html', { root: d.webDist }); });
+    app.get(/^\/(?!api\/|stream|assets\/).*/, (_req, res) => { noCache(res); res.sendFile('index.html', { root: d.webDist }); });
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

@@ -91,7 +91,8 @@ Each of these is a choice made while building. Change the design doc, or the cod
 - Freshness counts only watched instruments (spot sends prices for every symbol that traded, so quiet ones
   would show as stale). `/api/health` jobs list only the jobs this run performs, not rows left by an earlier config.
 - The web chart draws the 8 nearest levels (the plan view's count); the levels table lists all of them.
-  `index.html` is served `no-cache` so a rebuilt web app reaches the browser.
+  `index.html` is served `no-cache` so a rebuilt web app reaches the browser; a missing `/assets/*` file is a 404
+  (not the SPA fallback), and a page from an older build reloads once when its chart chunk is gone.
 - A notifier that cannot connect never stops the server: it retries from 30 s up to 15 min, and the error shows
   in `/api/health` jobs.
 
