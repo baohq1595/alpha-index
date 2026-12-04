@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
-  DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
+  DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
 import { CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
@@ -15,6 +15,8 @@ import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
 import { deskCommands, ledgerFamilies, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
+import { ContextSync } from '@alpha/context';
+import { contextSources } from './context.ts';
 import { createApp, type FeedHealth } from './http.ts';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
@@ -30,6 +32,8 @@ const GUARDIAN_MS = 5 * 60_000;
 const LEDGER_AT_MS = 10 * 60_000; // design: ledger stats at 00:10 UTC // design: guardian tick every 5 minutes (and after each bar's exits)
 const NOTIFIER_RETRY_MS = 30_000;
 const NOTIFIER_RETRY_MAX_MS = 15 * 60_000;
+/** how often the context sync looks for sources whose own interval has passed */
+const CONTEXT_TICK_MS = 60_000;
 
 /** The analysis side as the runtime sees it; the TA worker wiring implements it. */
 export interface AnalysisHook {
@@ -60,7 +64,11 @@ export interface Runtime {
   readonly trading: TradingRepo;
 }
 
-export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; analysis?: (market: MarketRepo) => AnalysisHook; webDist?: string; families?: readonly SignalFamily<unknown>[] }): Runtime {
+export function createRuntime(cfg: Config, deps: {
+  clock: Clock; log: Logger; analysis?: (market: MarketRepo) => AnalysisHook; webDist?: string; families?: readonly SignalFamily<unknown>[];
+  /** overrides the sources built from CONTEXT_SOURCES (tests) */
+  context?: ContextSource[];
+}): Runtime {
   const { clock, log } = deps;
   mkdirSync(cfg.DATA_DIR, { recursive: true });
   const market = new MarketRepo(openDb(join(cfg.DATA_DIR, 'market.db'), 'market'));
@@ -71,6 +79,13 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   const families = deps.families ?? ALL_FAMILIES;
   registerFamilies(signals, families, clock.now());
   const analysis = deps.analysis?.(market) ?? noAnalysis;
+  // context sources from CONTEXT_SOURCES (WP-39): the sync job stores their blocks, every snapshot reads them
+  const context = deps.context ?? contextSources(cfg, { clock, log });
+  const contextSync = new ContextSync({
+    sources: context, repo: market, clock, log,
+    canonicals: () => [...new Set([...venues.values()].flatMap((v) => v.watch.map((i) => market.instrument(i)?.canonical ?? '')).filter(Boolean))],
+  });
+  let contextBusy = false;
   const freshness = new FreshnessTracker({ logger: log });
   const hub = new SseHub(clock);
   const marks = new Map<InstrumentId, { price: Decimal; ts: number }>();
@@ -96,7 +111,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       onBanned: (e) => void alerts?.push({ html: `<b>Rate-limit ban</b> on ${id} until ${new Date(e.until).toISOString()}`, severity: 'high', key: `ban:${id}`, audience: 'owner' }),
     });
     // Scan snapshots take no live mark price: a signal's snapshot is rebuilt identically in replays and backtests.
-    const scanner = new SignalScanner({ sources: { market, levels: (i) => analysis.levels(i), risk: () => riskView() }, signals, families, venues: [id], clock, logger: log });
+    const scanner = new SignalScanner({ sources: { market, levels: (i) => analysis.levels(i), risk: () => riskView(), context }, signals, families, venues: [id], clock, logger: log });
     venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), scanner, watch: [], lastEventAt: null, connected: false });
   }
 
@@ -237,6 +252,17 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     }
   }
 
+  /** Each configured context source on its own interval (job `context-sync:<id>`); skips a tick while one runs. */
+  async function contextTick(): Promise<void> {
+    if (contextBusy) return;
+    contextBusy = true;
+    try {
+      for (const s of contextSync.due()) await job(`context-sync:${s.id}`, async () => { await contextSync.run(s); });
+    } finally {
+      contextBusy = false;
+    }
+  }
+
   function feeds(): FeedHealth[] {
     const now = clock.now();
     const stale = freshness.staleFeeds(now);
@@ -248,7 +274,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   }
 
   const snapshotSources: SnapshotSources = {
-    market, analysisVersion: cfg.ANALYSIS_VERSION, levels: (i) => analysis.levels(i), risk: () => riskView(),
+    market, analysisVersion: cfg.ANALYSIS_VERSION, levels: (i) => analysis.levels(i), risk: () => riskView(), context,
     pxRef: (i) => { const m = marks.get(i); return m && { price: m.price, ts: m.ts, src: `${splitInstrumentId(i).venue}.mark` }; },
   };
 
@@ -388,6 +414,11 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       if (desk) { const d = desk; timers.push(setInterval(() => void job(`guardian:${d.venue}`, async () => void (await d.guardian.tick())), GUARDIAN_MS)); }
       void ledgerJob();
       timers.push(setInterval(() => void ledgerJob(), 60_000));
+      if (context.length) {
+        log.info({ sources: context.map((c) => c.id) }, 'context sources');
+        void contextTick();
+        timers.push(setInterval(() => void contextTick(), CONTEXT_TICK_MS));
+      }
       timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
       await startNotifier();
       const app = createApp({

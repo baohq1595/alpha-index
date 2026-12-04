@@ -1,4 +1,4 @@
-import type { AnalysisFrame, Block, Decimal, InstrumentId, Level, Market, Side, StructureEvent, Tf, VenueId } from '@alpha/core';
+import type { AnalysisFrame, Block, Decimal, InstrumentId, Level, Market, SentimentBlock, Side, StructureEvent, Tf, VenueId } from '@alpha/core';
 
 export type { Block };
 export const MTF_TFS = ['15m', '1h', '4h', '1d'] as const satisfies readonly Tf[];
@@ -77,6 +77,8 @@ export interface Snapshot {
   deriv?: Block<{ funding8h: Decimal; fundingPctile30d: number; oiChg24hPct: number | null; basisPct: number | null }>;
   liquidity: Block<{ spreadBps: number; depth1PctUsd: Decimal; depth2PctUsd: Decimal }>;
   events: Block<EventFacts>;
+  /** market-wide sentiment from the configured context sources (WP-39); absent when no source has a block at t */
+  sentiment?: Block<SentimentBlock>;
   risk: RiskView;
   position?: PositionView;
   plan?: PlanView;

@@ -32,7 +32,8 @@ export const ConfigSchema = z
     ANALYSIS_WORKER_CMD: z.string().default('uv run --frozen --project apps/analysis-worker worker'),
     LLM_MODEL_MAP: z.string().default('config/llm.models.json'),
     GEMINI_API_KEY: z.string().optional(),
-    CONTEXT_SOURCES: csv(),
+    // ContextSource adapters to load, by name (WP-39). Only public, keyless sources by default.
+    CONTEXT_SOURCES: csv('fear-greed'),
     CHART_RENDERER: z.string().default('canvas'),
     NOTIFIERS: csv('telegram'),
     TELEGRAM_BOT_TOKEN: z.string().optional(),

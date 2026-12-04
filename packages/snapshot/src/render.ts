@@ -9,8 +9,10 @@ import type { Block, MtfRow, Snapshot, View } from './types.ts';
  * changes only (breaks, changes of character, gaps); confirmed swings reach the reader as levels. The design numbers
  * renders from 1 to 3 before the analysis engine, so the engine render is 4. 5 (WP-15): unlock_30d says "unknown" when
  * no schedule is stored (it said "none"), adds the team+investor total, and a delist notice carries its date.
+ * 6 (WP-39): a `sentiment:` line (market-wide fear and greed) in the plan view and the brief; "unknown" when no context
+ * source has a block. The source's name is not printed, so swapping sources leaves the text unchanged.
  */
-export const RENDER_VERSION = 5;
+export const RENDER_VERSION = 6;
 export const PLAN_LEVELS = 8;
 const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
 
@@ -63,6 +65,7 @@ export function renderBrief(b: BriefInput): Rendered {
   return done([
     `## BRIEF | render_v=${RENDER_VERSION} | as_of=${iso(b.t)}`,
     `risk_engine: ${riskText(b.risk)} | open_trades=${b.openTrades}${b.equity ? ` | equity=$${b.equity}` : ''}`,
+    sentimentLine(b.t, b.snapshots[0]?.sentiment),
     'watch (sym,px_ref,chg_1d,chg_4h,struct_1d/4h,atr_1d,funding_8h,flags)',
     ...b.snapshots.slice().sort((x, y) => x.instrument.localeCompare(y.instrument)).map(briefLine),
   ], 'brief');
@@ -129,6 +132,16 @@ function eventsLine(s: Snapshot): string {
   return `events: listing_age_d=${e.listingAgeDays === null ? 'n/a' : Math.floor(e.listingAgeDays)} delist_notice=${delist} unlock_30d=${unlock}`;
 }
 
+/**
+ * Market-wide sentiment. The value is daily, so as_of carries the date. Missing is "unknown", never a guessed value;
+ * a block older than its source's max age prints STALE with its age.
+ */
+function sentimentLine(t: number, b: Snapshot['sentiment']): string {
+  if (!b) return 'sentiment: fear_greed=unknown';
+  const when = b.stale ? `[STALE age_s=${Math.round((t - b.asOf) / 1000)}]` : `[as_of ${iso(b.asOf).slice(0, 16)}Z]`;
+  return `sentiment: fear_greed=${b.fearGreed} (${b.label}) ${when}`;
+}
+
 function riskText(r: Snapshot['risk']): string {
   const ne = r.newEntry === 'ALLOWED' ? 'ALLOWED' : `BLOCKED(${r.newEntry.blocked.join(',')})`;
   return `state=${r.state} heat=${r.heatPct.toFixed(1)}%/${r.heatCapPct.toFixed(1)}% new_entry=${ne}`;
@@ -153,7 +166,7 @@ function planLines(s: Snapshot): string[] {
     ...header(s), ...mtfLines(s),
     levelsLine(s, o.levels),
     structureLine(s, o.events),
-    ...derivLines(s), liqLine(s), eventsLine(s), `risk_engine: ${riskText(s.risk)}`,
+    ...derivLines(s), liqLine(s), eventsLine(s), sentimentLine(s.t, s.sentiment), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
 }

@@ -19,6 +19,11 @@ describe('import boundaries (WP-01, WP-38)', () => {
   it('a venue name literal in core code fails lint', async () => {
     expect((await errors('packages/snapshot/src/leak.ts', "export const v = 'binance-usdm';\n")).join('\n')).toMatch(/Venue\/provider names/);
   });
+  it('a context provider name outside its adapter fails lint (WP-39)', async () => {
+    expect((await errors('packages/context/src/leak.ts', "export const u = 'https://api.alternative.me/fng/';\n")).join('\n')).toMatch(/Venue\/provider names/);
+    expect((await errors('packages/snapshot/src/leak.ts', 'export const p = `src=${1}.alternative.me`;\n')).join('\n')).toMatch(/Venue\/provider names/);
+    expect(await errors('adapters/ctx-fear-greed/src/ok.ts', "export const u = 'https://api.alternative.me/fng/';\n")).toEqual([]);
+  });
   it('a packages/ import of an adapter fails lint', async () => {
     expect((await errors('packages/broker/src/leak.ts', "import { x } from '@alpha/adapter-venue-binance';\nexport const y = x;\n")).join('\n')).toMatch(/never adapters/);
   });

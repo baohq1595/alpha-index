@@ -127,6 +127,23 @@ describe('market repo', () => {
     expect(r.eventsAsOf(inst.id, '1h', 'analysis@1.0.0', 399)).toHaveLength(0);
     expect(r.eventsAsOf(inst.id, '1h', 'analysis@1.0.0', 400)[0]!.finalAt).toBe(400);
   });
+  it('context blocks: idempotent writes, first-seen value kept, point-in-time by ingested_at, stale past max age (WP-39)', () => {
+    const r = market();
+    const b = { source: 'src-a', block: 'sentiment' as const, canonical: '*', asOf: 1_000, payload: { label: 'fear', fearGreed: 30 } };
+    expect(r.insertContextBlock(b, 5_000)).toBe('new');
+    expect(r.insertContextBlock({ ...b, payload: { fearGreed: 30, label: 'fear' } }, 6_000)).toBe('same'); // key order does not matter
+    expect(r.insertContextBlock({ ...b, payload: { fearGreed: 31, label: 'fear' } }, 7_000)).toBe('revised');
+    expect(r.db.prepare('SELECT count(*) n FROM context_blocks').get()).toEqual({ n: 1 });
+    expect(r.contextBlockAt('src-a', 'sentiment', '*', 4_999, 1e9)).toBeUndefined(); // fetched after t: invisible
+    expect(r.contextBlockAt('src-a', 'sentiment', '*', 5_000, 1e9)).toEqual({ fearGreed: 30, label: 'fear', asOf: 1_000, src: 'src-a', stale: false });
+    r.insertContextBlock({ ...b, asOf: 90_000, payload: { fearGreed: 50, label: 'neutral' } }, 95_000);
+    expect(r.contextBlockAt('src-a', 'sentiment', '*', 94_999, 1e9)?.fearGreed).toBe(30); // the newer block is not known yet
+    expect(r.contextBlockAt('src-a', 'sentiment', '*', 95_000, 1e9)?.fearGreed).toBe(50);
+    expect(r.contextBlockAt('src-a', 'sentiment', '*', 95_000, 5_000)?.stale).toBe(false);
+    expect(r.contextBlockAt('src-a', 'sentiment', '*', 95_001, 5_000)?.stale).toBe(true);
+    expect(r.contextBlockAt('src-b', 'sentiment', '*', 95_000, 1e9)).toBeUndefined(); // per source
+    expect(r.contextBlockAt('src-a', 'sentiment', 'BTC', 95_000, 1e9)).toBeUndefined(); // per canonical
+  });
   it('frames detect non-determinism', () => {
     const r = market();
     r.putAnalysisVersion('analysis@1.0.0', {}, {}, 0);

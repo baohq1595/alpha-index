@@ -51,6 +51,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
 
+  adapters/ctx-fear-greed:
+    dependencies:
+      '@alpha/contract-tests':
+        specifier: workspace:*
+        version: link:../../tools/contract-tests
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   adapters/notify-telegram:
     dependencies:
       '@alpha/contract-tests':
@@ -83,6 +95,9 @@ importers:
       '@alpha/adapter-analysis-talib-py':
         specifier: workspace:*
         version: link:../../adapters/analysis-talib-py
+      '@alpha/adapter-ctx-fear-greed':
+        specifier: workspace:*
+        version: link:../../adapters/ctx-fear-greed
       '@alpha/adapter-notify-telegram':
         specifier: workspace:*
         version: link:../../adapters/notify-telegram
@@ -95,6 +110,9 @@ importers:
       '@alpha/broker':
         specifier: workspace:*
         version: link:../../packages/broker
+      '@alpha/context':
+        specifier: workspace:*
+        version: link:../../packages/context
       '@alpha/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -193,6 +211,15 @@ importers:
       '@alpha/contract-tests':
         specifier: workspace:*
         version: link:../../tools/contract-tests
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../db
+
+  packages/context:
+    dependencies:
       '@alpha/core':
         specifier: workspace:*
         version: link:../core
