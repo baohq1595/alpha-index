@@ -36,7 +36,8 @@ export const ConfigSchema = z
     CHART_RENDERER: z.string().default('canvas'),
     NOTIFIERS: csv('telegram'),
     TELEGRAM_BOT_TOKEN: z.string().optional(),
-    OWNER_TELEGRAM_USER_ID: z.coerce.number().int().positive().optional(),
+    // an empty value (as in .env.example) means unset, not 0
+    OWNER_TELEGRAM_USER_ID: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().positive().optional()),
     TELEGRAM_ALLOWED_CHAT_IDS: csv().transform((ids) => ids.map(Number)),
     ADMIN_TOKEN: z.string().min(32, 'ADMIN_TOKEN must be at least 32 characters'),
     HTTP_BIND: z

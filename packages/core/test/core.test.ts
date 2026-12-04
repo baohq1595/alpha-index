@@ -48,6 +48,12 @@ describe('ids', () => {
 });
 
 describe('config', () => {
+  it('treats empty Telegram values from .env.example as unset when Telegram is off', () => {
+    const c = loadConfig({ ...base, NOTIFIERS: '', TELEGRAM_BOT_TOKEN: '', OWNER_TELEGRAM_USER_ID: '' });
+    expect(c.NOTIFIERS).toEqual([]);
+    expect(c.OWNER_TELEGRAM_USER_ID).toBeUndefined();
+    expect(() => loadConfig({ ...base, NOTIFIERS: 'telegram', TELEGRAM_BOT_TOKEN: '', OWNER_TELEGRAM_USER_ID: '' })).toThrow(/OWNER_TELEGRAM_USER_ID/);
+  });
   it('applies defaults', () => {
     const c = loadConfig(base);
     expect(c.MODE).toBe('paper');
