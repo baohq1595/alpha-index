@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-04, at commit `fa67185` (branch `main`).
+- Last updated: 2026-12-04 (branch `main`, pushed to github.com/baohq1595/alpha-index).
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -15,7 +15,7 @@ a decision changes, or an open item is closed.
 R0 (Foundations) code is built, plus WP-47/48/49 from R1 (the TA-Lib analysis engine). R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at `fa67185`:
+Checks at `2e941e9`:
 
 - `pnpm check` (typecheck, lint with import boundaries, tests): 30 files, 233 tests pass.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
@@ -27,24 +27,24 @@ Checks at `fa67185`:
 
 | WP | What | Status | Commit | Evidence |
 |---|---|---|---|---|
-| 01 | pnpm workspace, TS strict, ESLint boundaries, Vitest, CI | Done | `6f4529e` | lint test: an `llm` → `broker` import fails |
-| 02 | `core`: config, clock, ids, Decimal, logger with redaction, all ports | Done | `6f4529e` | invalid env stops startup; secrets-in-logs test |
-| 03 | `db`: migrations, market + trading schemas, repositories | Done | `6f4529e` | migrations on empty files; newer-DB guard |
-| 38 | Contract suites (VenueData, VenueExecution, AnalysisEngine, Notifier) + lint rules | Done | `6f4529e` | leaky SDK import / venue name fails lint |
-| 04 | Binance VenueData, per-venue rate limiter | Done | `5375cc5` | contract suite on recorded fixtures; 429 pauses data only; simulated 10-min soak ≤ 70% |
-| 05 | Streams, reconnect, freshness flags | Done | `5375cc5` | 30 s cut raises then clears stale flags; reconnect hook runs |
-| 06 | `tools/backfill` | Built, full run not done | `5375cc5` | short real run: 0% missing, delisted WAVES/OMG present |
-| 07 | `snapshot()` + renderer v1 (plan, triage, brief) | Done | `6d130be` | same inputs → same hash; golden files |
-| 08 | Paper execution, TradeBroker, cost model | Done | `9a58d8b` | 10 book-walk fixtures match exactly; oversize rejected |
-| 09 | Notifier port, Telegram adapter, alert queue, `/status` | Done, not tried live | `75b8be0` | non-owner writes ignored; pacing tests |
-| 10 | Server API + SSE, web desk with chart | Done | `bd0e84f` | live run; browser check against a mock |
-| 47 | Python analysis worker (TA-Lib 0.8.3, smartmoneyconcepts, marketprofile) | Done | `5cf5222` | cross-check vs pandas-ta-classic on 414 windows |
-| 48 | `analysis-talib-py` adapter, `AnalysisService` | Done | `5cf5222` | contract suite on the real worker; kill → restart |
-| 49 | Structure events, levels builder, no-future check | Done | `5cf5222` | leaky engine fails `checkReplayEqualsLive` |
-| S15 | smartmoneyconcepts stability | Done | `5cf5222` | [`docs/spikes/S15.md`](spikes/S15.md) |
-| S16 | Worker throughput | Done | `5cf5222` | [`docs/spikes/S16.md`](spikes/S16.md) |
+| 01 | pnpm workspace, TS strict, ESLint boundaries, Vitest, CI | Done | `cdbac63` | lint test: an `llm` → `broker` import fails |
+| 02 | `core`: config, clock, ids, Decimal, logger with redaction, all ports | Done | `cdbac63` | invalid env stops startup; secrets-in-logs test |
+| 03 | `db`: migrations, market + trading schemas, repositories | Done | `cdbac63` | migrations on empty files; newer-DB guard |
+| 38 | Contract suites (VenueData, VenueExecution, AnalysisEngine, Notifier) + lint rules | Done | `cdbac63` | leaky SDK import / venue name fails lint |
+| 04 | Binance VenueData, per-venue rate limiter | Done | `c3db80c` | contract suite on recorded fixtures; 429 pauses data only; simulated 10-min soak ≤ 70% |
+| 05 | Streams, reconnect, freshness flags | Done | `c3db80c` | 30 s cut raises then clears stale flags; reconnect hook runs |
+| 06 | `tools/backfill` | Built, full run not done | `c3db80c` | short real run: 0% missing, delisted WAVES/OMG present |
+| 07 | `snapshot()` + renderer v1 (plan, triage, brief) | Done | `790e8b7` | same inputs → same hash; golden files |
+| 08 | Paper execution, TradeBroker, cost model | Done | `321f830` | 10 book-walk fixtures match exactly; oversize rejected |
+| 09 | Notifier port, Telegram adapter, alert queue, `/status` | Done, not tried live | `693afbf` | non-owner writes ignored; pacing tests |
+| 10 | Server API + SSE, web desk with chart | Done | `9390fbc` | live run; browser check against a mock |
+| 47 | Python analysis worker (TA-Lib 0.8.3, smartmoneyconcepts, marketprofile) | Done | `1af693b` | cross-check vs pandas-ta-classic on 414 windows |
+| 48 | `analysis-talib-py` adapter, `AnalysisService` | Done | `1af693b` | contract suite on the real worker; kill → restart |
+| 49 | Structure events, levels builder, no-future check | Done | `1af693b` | leaky engine fails `checkReplayEqualsLive` |
+| S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
+| S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
-Later fixes: `23e7afa` (empty `OWNER_TELEGRAM_USER_ID` meant 0), `fa67185` (server survives a notifier that
+Later fixes: `da766e8` (empty `OWNER_TELEGRAM_USER_ID` meant 0), `aa1eaef` (server survives a notifier that
 cannot connect; crashes go through the scrubbing logger).
 
 ## R0 exit checklist
@@ -147,7 +147,7 @@ Each of these is a choice made while building. Change the design doc, or the cod
 
 Work to pick up, roughly in order of importance.
 
-1. **Bot token exposed on 4 Dec.** A crash printed it (fixed in `fa67185`). Revoke it in @BotFather if not done.
+1. **Bot token exposed on 4 Dec.** A crash printed it (fixed in `aa1eaef`). Revoke it in @BotFather if not done.
 2. **Telegram is blocked on the work laptop** by the corporate Netskope proxy (`api.telegram.org` returns a
    403 block page). Do not work around it; run Telegram from a personal machine or the VPS (spike S10).
 3. **Full backfill not run** (R0 exit). Perps delisted before mid-2022 are missing from exchangeInfo; they need a
