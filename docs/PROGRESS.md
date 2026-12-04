@@ -12,12 +12,12 @@ a decision changes, or an open item is closed.
 
 ## Where things stand
 
-R0 (Foundations) code is built, plus WP-47/48/49 from R1 (the TA-Lib analysis engine). R0 is **not exited
+R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine) and WP-11 (signal family framework) from R1. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at `2e941e9`:
+Checks at the WP-11 commit:
 
-- `pnpm check` (typecheck, lint with import boundaries, tests): 30 files, 233 tests pass.
+- `pnpm check` (typecheck, lint with import boundaries, tests): 33 files, 247 tests pass.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
 - Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
 - Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
@@ -41,6 +41,7 @@ Checks at `2e941e9`:
 | 47 | Python analysis worker (TA-Lib 0.8.3, smartmoneyconcepts, marketprofile) | Done | `1af693b` | cross-check vs pandas-ta-classic on 414 windows |
 | 48 | `analysis-talib-py` adapter, `AnalysisService` | Done | `1af693b` | contract suite on the real worker; kill → restart |
 | 49 | Structure events, levels builder, no-future check | Done | `1af693b` | leaky engine fails `checkReplayEqualsLive` |
+| 11 | Signal family framework: `SignalFamily`, registry with frozen versions and `n_trials`, lifecycle, scanner, lookahead check | Done | WP-11 | a deliberately leaky family fails `checkNoLookahead`; a changed definition under an old version is refused |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -126,6 +127,29 @@ Each of these is a choice made while building. Change the design doc, or the cod
   (filtered on the sweeping bar's close).
 - The Bollinger width percentile uses 180 bars (the design gives no lookback).
 
+**Signal families (WP-11)**
+
+- `@alpha/signals`: a family reads only the snapshot and `ClosedBars` (candles and frames with closeTime <= t, events with
+  finalAt <= t, candle rows ingested by the scan time). `evaluateFamily` is the one step shared by the live scan, the
+  backtest runner (WP-12) and the lookahead check.
+- The interface gained `description`, `analysisVersion` (the pin) and `params`. The frozen definition (params, timeframes,
+  universe, exit template, analysis version) is stored as canonical JSON in `family_versions.params_json`; registering a
+  different definition under an existing version throws, and each new version adds 1 to `families.n_trials`. Changing
+  `evaluate` code without changing params still needs a version bump by hand (nothing can detect it).
+- Trading migration 0002 adds `family_versions.analysis_version` and `signals.tf`. Signal ids are a hash of (family
+  version, instrument, tf, bar close), so a re-run of the same bar writes nothing.
+- Lifecycle moves follow the design table; `paper→live_half` is allowed by code now, and the promotion gate check is
+  WP-18's job. Every move writes an audit row.
+- The scan skips a symbol when its bar is not stored by the scan time (`stale_candles`), when the family's pinned
+  analysis version has no frame for that bar (`analysis_stale`), on an invalid draft or on a thrown error; one family
+  never stops the scan. Skips are counted in the scan log line, not written as rows.
+- Live scan snapshots take no live mark price, so a signal's snapshot (and its `snapshot_hash`) is rebuilt identically
+  in replays. The fallback is the last 15m close visible at t (see open item 8).
+- The server registers `ALL_FAMILIES` at startup (empty until WP-12) and runs the scan after analysis for each closed
+  timeframe, as job `signal-scan:<venue>`, only when a family in `paper`/`live_half`/`live` runs on that timeframe.
+- The lookahead test runs every family in `ALL_FAMILIES` on the recorded ETH 1h bars (resampled for 4h/1d) with frames
+  from the causal test engine; a family on 1d gets about 60 daily bars, so WP-12 may want a longer fixture for trend.
+
 **Broker (WP-08)**
 
 - `net_pnl` is the cash result; `gross_pnl` = net + every cost term (PnL at the decision mids).
@@ -166,10 +190,15 @@ Work to pick up, roughly in order of importance.
    - Trades table columns for stop and target levels (removes the audit-row lookup).
 7. **Vela chart**: level lines outside the visible price range stay off-screen until you scroll
    (lightweight-charts rescales).
+8. **Snapshot reference price at a bar close.** Without a mark price, `snapshot()` takes the last 15m close with
+   `asOf = t`, which excludes the bar closing at t (it is written 10 s later), so pxRef is one 15m bar old. Decide
+   before WP-16 whether to read it at the scan time instead.
+9. **Signal tests import the analysis test helpers by relative path** (`FakeEngine`), like the other cross-package
+   test imports in item 6.
 
 ## Next work (R1, from the build plan)
 
-R1 order that respects dependencies: WP-11 (family framework) → WP-50 (snapshot/render v4 on the engine,
+R1 order that respects dependencies: ~~WP-11 (family framework)~~ done → WP-50 (snapshot/render v4 on the engine,
 partly done: the snapshot already reads frames, levels and structure) → WP-14 (risk engine) → WP-12
 (`trend@1.0.0` + backtest runner) → WP-15, WP-16, WP-17 → WP-18/19/20 (ledger, sidecar, journal) → WP-13,
 WP-39, WP-40. Spike S10 (hosting) should be decided early: Telegram and the 72 h stream run need that host.
@@ -181,6 +210,8 @@ WP-39, WP-40. Spike S10 (hosting) should be decided early: Telegram and the 72 h
 - `packages/marketdata`: `CandleSync`, `FreshnessTracker`, universe builders.
 - `packages/analysis`: `AnalysisService`, `buildLevels`, `checkReplayEqualsLive`.
 - `packages/snapshot`: `snapshot()`, `render()`, `renderBrief()`, golden files in `test/golden`.
+- `packages/signals`: `SignalFamily`, `registerFamilies`, `changeFamilyStatus`, `evaluateFamily`, `SignalScanner`,
+  `checkNoLookahead`, `ALL_FAMILIES` (`src/families/`). `packages/db` `SignalRepo` holds families, versions and signals.
 - `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
 - `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`: the only places SDKs,

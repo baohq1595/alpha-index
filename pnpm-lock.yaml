@@ -104,6 +104,9 @@ importers:
       '@alpha/notify':
         specifier: workspace:*
         version: link:../../packages/notify
+      '@alpha/signals':
+        specifier: workspace:*
+        version: link:../../packages/signals
       '@alpha/snapshot':
         specifier: workspace:*
         version: link:../../packages/snapshot
@@ -207,6 +210,22 @@ importers:
       '@alpha/db':
         specifier: workspace:*
         version: link:../db
+
+  packages/signals:
+    dependencies:
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../db
+      '@alpha/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
+    devDependencies:
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../analysis
 
   packages/snapshot:
     dependencies:

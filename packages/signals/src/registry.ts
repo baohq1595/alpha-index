@@ -1,0 +1,76 @@
+// Family versions: registration (frozen definitions, n_trials) and the lifecycle (design: Family lifecycle).
+import type { FamilyStatus, SignalRepo } from '@alpha/db';
+import { canonicalJson } from '@alpha/snapshot';
+import type { SignalFamily } from './types.ts';
+
+const VERSION_RE = /^([a-z][a-z0-9_]*)@(\d+)\.(\d+)\.(\d+)$/;
+
+/** Problems with a family definition; empty when it is valid. */
+export function validateFamily(f: SignalFamily<unknown>): string[] {
+  const errs: string[] = [];
+  const m = VERSION_RE.exec(f.version);
+  if (!m) errs.push(`version '${f.version}' is not '<id>@<major>.<minor>.<patch>'`);
+  else if (m[1] !== f.id) errs.push(`version '${f.version}' does not start with the id '${f.id}'`);
+  if (!f.timeframes.length) errs.push('timeframes is empty');
+  if (new Set(f.timeframes).size !== f.timeframes.length) errs.push('timeframes has duplicates');
+  if (!/^analysis@\d+\.\d+\.\d+$/.test(f.analysisVersion)) errs.push(`analysisVersion '${f.analysisVersion}' is not 'analysis@x.y.z'`);
+  const t = f.exitTemplate;
+  if (typeof t.stop === 'object' && !(t.stop.atrMult > 0)) errs.push('exitTemplate.stop.atrMult must be > 0');
+  for (const x of t.targets) if (typeof x === 'object' && !(x.r > 0)) errs.push('exitTemplate target r must be > 0');
+  if (t.trail && !(t.trail.atrMult > 0)) errs.push('exitTemplate.trail.atrMult must be > 0');
+  if (t.maxHoldBars !== undefined && !(Number.isInteger(t.maxHoldBars) && t.maxHoldBars > 0)) errs.push('exitTemplate.maxHoldBars must be a positive integer');
+  return errs;
+}
+
+/** The frozen part of a family: everything that changes its signals. Code changes to `evaluate` need a version bump too. */
+export function familyDefinition(f: SignalFamily<unknown>): string {
+  return canonicalJson({
+    id: f.id, version: f.version, universe: f.universe, timeframes: f.timeframes, analysisVersion: f.analysisVersion,
+    params: f.params, exitTemplate: f.exitTemplate,
+  });
+}
+
+/** Register every family version (new ones start in `research`). Throws on an invalid or changed definition. */
+export function registerFamilies(repo: SignalRepo, families: readonly SignalFamily<unknown>[], now: number): Array<{ version: string; created: boolean; nTrials: number }> {
+  const seen = new Set<string>();
+  return families.map((f) => {
+    const errs = validateFamily(f);
+    if (errs.length) throw new Error(`family ${f.version}: ${errs.join('; ')}`);
+    if (seen.has(f.version)) throw new Error(`family ${f.version} is listed twice`);
+    seen.add(f.version);
+    const r = repo.registerVersion({
+      familyId: f.id, description: f.description, versionId: f.version, definitionJson: familyDefinition(f),
+      universe: f.universe, analysisVersion: f.analysisVersion,
+    }, now);
+    return { version: f.version, ...r };
+  });
+}
+
+/**
+ * Allowed moves (design: Family lifecycle). Who may make them: `research→paper`, `live→paper` and `paused→live_half` are
+ * owner moves; `paper→live_half` needs the promotion gate (WP-18) and the owner; moves to `paused`/`killed` come from
+ * the kill rules (WP-18) or the owner. `killed` is final for that version.
+ */
+export const TRANSITIONS: Readonly<Record<FamilyStatus, readonly FamilyStatus[]>> = {
+  research: ['paper'],
+  paper: ['live_half'],
+  live_half: ['live', 'paused', 'killed'],
+  live: ['paused', 'killed', 'paper'],
+  paused: ['live_half', 'killed'],
+  killed: [],
+};
+
+export class FamilyTransitionError extends Error {
+  readonly code = 'FAMILY_TRANSITION';
+  constructor(version: string, from: FamilyStatus, to: FamilyStatus) {
+    super(`family ${version}: ${from} → ${to} is not allowed`);
+    this.name = 'FamilyTransitionError';
+  }
+}
+
+export function changeFamilyStatus(repo: SignalRepo, version: string, to: FamilyStatus, actor: string, reason: string, now: number): void {
+  const v = repo.version(version);
+  if (!v) throw new Error(`unknown family version ${version}`);
+  if (!TRANSITIONS[v.status].includes(to)) throw new FamilyTransitionError(version, v.status, to);
+  repo.setStatus(version, to, actor, reason, now);
+}

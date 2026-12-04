@@ -420,18 +420,26 @@ Compared with render 3, the analysis lines add about 60 tokens to a `plan` view.
 ## Signal families and edge ledger
 A signal family is a frozen, versioned rule set. Any parameter change creates a new version and adds 1 to the family's `n_trials`, because every variant tried counts against the deflated Sharpe.
 ```
-interface SignalFamily {
+interface SignalFamily<P> {
   id: string;                    // 'trend', 'htf_candle', 'dow', 'pattern_4h', 'oi_spike', 'confluence', 'ai_chat', 'ai_audit', ...
   version: string;               // 'trend@1.0.0'
+  description: string;
   universe: 'perp_core' | 'perp_all' | 'spot_watch' | 'alpha_watch';
   timeframes: Tf[];              // bars it evaluates on close
+  analysisVersion: string;       // 'analysis@1.0.0': the only frames and events it reads
+  params: P;                     // frozen with the version
   evaluate(s: Snapshot, closed: ClosedBars): SignalDraft | null;   // must read only bars with closeTime <= t
   exitTemplate: ExitTemplate;    // how stop/targets/time stop are chosen from levels
 }
+interface ClosedBars {           // every read clamped at t: candles and frames with closeTime <= t, events with finalAt <= t
+  instrument: InstrumentId; tf: Tf; t: number;
+  candles(tf: Tf, n: number): Candle[]; frames(tf: Tf, n: number): AnalysisFrame[]; events(tf: Tf, n?: number): StructureEvent[];
+}
+interface SignalDraft { side: Side; reason: string; levelIds?: string[]; eventIds?: string[]; features?: Record<string, number | null> }
 interface ExitTemplate { stop: 'level' | { atrMult: number }; targets: Array<'level' | { r: number }>; trail?: { atrMult: number }; maxHoldBars?: number }
 ```
 
-t+1 rule. `evaluate` runs at bar close and the earliest fill is the next bar's open (backtest) or the first fill after the signal (paper and live). A test in CI recomputes every signal with future bars removed and fails on any difference (lookahead check).
+t+1 rule. `evaluate` runs at bar close and the earliest fill is the next bar's open (backtest) or the first fill after the signal (paper and live). A test in CI recomputes every signal with future bars removed and fails on any difference (lookahead check). Registering a family version stores its canonical definition (params, timeframes, universe, exit template, analysis version) in `family_versions.params_json` with `analysis_version`; a changed definition under an existing version is refused, and each new version adds 1 to `n_trials`. A signal's id is a hash of (family version, instrument, tf, bar close), and `signals.tf` records the timeframe (trading migration 0002).
 trend@1.0.0 (the benchmark family). Universe `perp_core`, daily bars. Long when the close breaks the highest close of the last 50 days; short when it breaks the lowest close. Initial stop 3 × ATR(20); trailing stop at 3 × ATR(20) from the highest (or lowest) close since entry; no fixed target. Size from the risk engine with the volatility multiplier. Parameters are frozen before the first backtest.
 Existing scanners (HTF candle, Dow, 4h pattern, OI spike regimes, A+ confluence) are ported as families with their own exit templates. AI calls (chat plan cards, audits, guardian verdicts) are families too, scored only on calls made after the model's training cutoff.
 Families take indicators, levels and structure only from the analysis engine, and each family version pins the analysis version it was tested on (for example `trend@1.0.0` uses `analysis@1.0.0`'s Donchian 50 and ATR 20).

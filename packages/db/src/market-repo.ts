@@ -245,6 +245,16 @@ export class MarketRepo {
     return r && { instrument, tf, closeTime: n(r.close_time), version, values: JSON.parse(s(r.values_json)), structure: s(r.structure) as AnalysisFrame['structure'], warm: r.warm === 1 };
   }
 
+  /** The last n frames with closeTime <= t, oldest first (a family's feature history). */
+  frames(instrument: InstrumentId, tf: Tf, version: string, t: number, limit: number): AnalysisFrame[] {
+    const rows = this.db.prepare(`SELECT * FROM ta_frames WHERE instrument_id=? AND tf=? AND version=? AND close_time<=?
+        ORDER BY close_time DESC LIMIT ?`).all(instrument, tf, version, t, limit) as Row[];
+    return rows.reverse().map((r) => ({
+      instrument, tf, closeTime: n(r.close_time), version, values: JSON.parse(s(r.values_json)),
+      structure: s(r.structure) as AnalysisFrame['structure'], warm: r.warm === 1,
+    }));
+  }
+
   /** Append-only: an event already stored keeps its first finalAt. */
   appendEvents(events: StructureEvent[], version: string): number {
     const ins = this.db.prepare(`INSERT OR IGNORE INTO structure_events (id, version, instrument_id, tf, kind, drawn_at, final_at, price, top, bottom, level_id)

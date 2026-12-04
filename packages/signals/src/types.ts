@@ -1,0 +1,78 @@
+// Signal family contract (design: Signal families and edge ledger; F5).
+import type { AnalysisFrame, Candle, InstrumentId, Side, StructureEvent, Tf } from '@alpha/core';
+import type { FamilyStatus } from '@alpha/db';
+import type { Snapshot } from '@alpha/snapshot';
+
+export type Universe = 'perp_core' | 'perp_all' | 'spot_watch' | 'alpha_watch';
+
+/** How the plan builder (WP-16) turns a signal into stop, targets and a time stop, from levels or ATR. */
+export interface ExitTemplate {
+  stop: 'level' | { atrMult: number };
+  targets: Array<'level' | { r: number }>;
+  trail?: { atrMult: number };
+  maxHoldBars?: number;
+}
+
+/**
+ * Everything a family may read besides the snapshot. Every accessor is clamped at the decision time `t` (the close of
+ * the bar being evaluated): candles with closeTime <= t, frames with closeTime <= t, events with finalAt <= t.
+ */
+export interface ClosedBars {
+  readonly instrument: InstrumentId;
+  /** the timeframe whose close triggered this evaluation */
+  readonly tf: Tf;
+  /** decision time: the close time of the bar being evaluated */
+  readonly t: number;
+  /** the last n closed bars, oldest first */
+  candles(tf: Tf, n: number): Candle[];
+  /** the last n analysis frames of the family's pinned analysis version, oldest first */
+  frames(tf: Tf, n: number): AnalysisFrame[];
+  /** structure events known at t (finalAt <= t), newest first */
+  events(tf: Tf, n?: number): StructureEvent[];
+}
+
+export interface SignalDraft {
+  side: Side;
+  /** short machine-readable reason, e.g. 'donchian50_break' */
+  reason: string;
+  /** level and event IDs the signal rests on, so cards and the LLM can cite them */
+  levelIds?: string[];
+  eventIds?: string[];
+  /** the engine values the decision used, copied for the journal (never recomputed) */
+  features?: Record<string, number | null>;
+}
+
+/**
+ * A frozen, versioned rule set. Any change to `params`, `timeframes`, `universe`, `exitTemplate` or
+ * `analysisVersion` must come with a new `version`; registering a changed definition under an old version fails.
+ */
+export interface SignalFamily<P = Record<string, unknown>> {
+  /** 'trend', 'htf_candle', 'dow', ... */
+  id: string;
+  /** '<id>@<major>.<minor>.<patch>', e.g. 'trend@1.0.0' */
+  version: string;
+  description: string;
+  universe: Universe;
+  /** bars it evaluates on close */
+  timeframes: Tf[];
+  /** the analysis version it was tested on; it reads frames and events of this version only */
+  analysisVersion: string;
+  params: P;
+  exitTemplate: ExitTemplate;
+  /** pure: reads only the snapshot and `closed`; runs at bar close; the earliest fill is the next bar (t+1 rule) */
+  evaluate(s: Snapshot, closed: ClosedBars): SignalDraft | null;
+}
+
+export interface Signal {
+  id: string;
+  familyVersion: string;
+  instrument: InstrumentId;
+  side: Side;
+  tf: Tf;
+  barCloseTime: number;
+  snapshotHash: string;
+  draft: SignalDraft;
+}
+
+/** statuses whose families are scanned live; `research` is backtest only */
+export const SCANNED_STATUSES: readonly FamilyStatus[] = ['paper', 'live_half', 'live'];

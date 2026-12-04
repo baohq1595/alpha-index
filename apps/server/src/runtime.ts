@@ -2,12 +2,13 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
-  DAY_MS, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
+  DAY_MS, lastClosedBarClose, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { MarketRepo, openDb, TradingRepo } from '@alpha/db';
+import { MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, type FeedKind } from '@alpha/marketdata';
 import type { LevelInput } from '@alpha/snapshot';
+import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BinanceVenueData, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
@@ -40,6 +41,7 @@ const VENUE_KINDS: Record<string, BinanceKind> = { 'binance-usdm': 'usdm', 'bina
 interface VenueRt {
   data: BinanceVenueData;
   sync: CandleSync;
+  scanner: SignalScanner;
   watch: InstrumentId[];
   lastEventAt: number | null;
   connected: boolean;
@@ -53,12 +55,15 @@ export interface Runtime {
   readonly trading: TradingRepo;
 }
 
-export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; analysis?: (market: MarketRepo) => AnalysisHook; webDist?: string }): Runtime {
+export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; analysis?: (market: MarketRepo) => AnalysisHook; webDist?: string; families?: readonly SignalFamily<unknown>[] }): Runtime {
   const { clock, log } = deps;
   mkdirSync(cfg.DATA_DIR, { recursive: true });
   const market = new MarketRepo(openDb(join(cfg.DATA_DIR, 'market.db'), 'market'));
   const trading = new TradingRepo(openDb(join(cfg.DATA_DIR, `${cfg.MODE}.db`), 'trading'));
   trading.seedDefaults(clock.now());
+  const signals = new SignalRepo(trading.db);
+  const families = deps.families ?? ALL_FAMILIES;
+  registerFamilies(signals, families, clock.now());
   const analysis = deps.analysis?.(market) ?? noAnalysis;
   const freshness = new FreshnessTracker({ logger: log });
   const hub = new SseHub(clock);
@@ -82,7 +87,9 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       kind, testnet: false, clock, logger: log,
       onBanned: (e) => void alerts?.push({ html: `<b>Rate-limit ban</b> on ${id} until ${new Date(e.until).toISOString()}`, severity: 'high', key: `ban:${id}`, audience: 'owner' }),
     });
-    venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), watch: [], lastEventAt: null, connected: false });
+    // Scan snapshots take no live mark price: a signal's snapshot is rebuilt identically in replays and backtests.
+    const scanner = new SignalScanner({ sources: { market, levels: (i) => analysis.levels(i), risk: () => riskView() }, signals, families, venues: [id], clock, logger: log });
+    venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), scanner, watch: [], lastEventAt: null, connected: false });
   }
 
   const job = async (name: string, fn: () => Promise<void>) => {
@@ -149,6 +156,14 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
         });
         const t = clock.now();
         for (const i of v.watch) for (const tf of due) await analysis.onBarClose(i, tf, t).catch((err) => log.warn({ instrument: i, tf, err: (err as Error).message }, 'analysis failed'));
+        if (due.some((tf) => v.scanner.active(tf).length)) {
+          await job(`signal-scan:${id}`, async () => {
+            for (const tf of due) {
+              const r = v.scanner.scan(tf, lastClosedBarClose(tf, t));
+              if (r.signals.length || Object.keys(r.skipped).length) log.info({ venue: id, tf, families: r.families.length, signals: r.signals.length, inserted: r.inserted, skipped: r.skipped }, 'signal scan');
+            }
+          });
+        }
       }
       freshness.check(clock.now());
     } finally {

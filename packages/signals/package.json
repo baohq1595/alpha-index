@@ -1,0 +1,9 @@
+{
+  "name": "@alpha/signals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/snapshot": "workspace:*" },
+  "devDependencies": { "@alpha/analysis": "workspace:*" }
+}

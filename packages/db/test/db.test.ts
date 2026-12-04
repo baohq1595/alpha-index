@@ -28,7 +28,7 @@ describe('migrations', () => {
     const m = openDb(join(dir, 'market.db'), 'market');
     expect(schemaVersion(m)).toBe(2);
     const t = openDb(join(dir, 'paper.db'), 'trading');
-    expect(schemaVersion(t)).toBe(1);
+    expect(schemaVersion(t)).toBe(2);
     expect((m.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
     m.close();
     t.close();
@@ -40,6 +40,18 @@ describe('migrations', () => {
     openDb(path, 'market', all.slice(0, 1)).close();
     const db = openDb(path, 'market', all);
     expect(schemaVersion(db)).toBe(2);
+    db.close();
+  });
+  it('apply trading 0002 on a copy of the 0001 schema', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'paper.db');
+    const all = loadMigrations('trading');
+    openDb(path, 'trading', all.slice(0, 1)).close();
+    const db = openDb(path, 'trading', all);
+    expect(schemaVersion(db)).toBe(2);
+    const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
+    expect(cols('family_versions')).toContain('analysis_version');
+    expect(cols('signals')).toContain('tf');
     db.close();
   });
   it('newer-DB guard refuses to start', () => {
