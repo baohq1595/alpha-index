@@ -1,0 +1,79 @@
+{
+  "name": "10-fee-effective-at-t",
+  "description": "Taker fee changed from 0.05% to 0.04% before t; a later change is not yet effective.",
+  "handComputation": [
+    "fee rows (taker): 0.0005 from 0, 0.0004 from now-1000, 0.0001 from now+1000 -> rate at now = 0.0004",
+    "0.1 @ 65000 = 6500; 0.1 @ 65001 = 6500.1; 0.05 @ 65010 = 3250.5 -> notional 16250.6 for qty 0.25",
+    "vwap = 16250.6 / 0.25 = 65002.4",
+    "fee = 16250.6 x 0.0004 = 6.50024",
+    "mid = (64999 + 65000) / 2 = 64999.5",
+    "slippage = 16250.6 - 64999.5 x 0.25 = 16250.6 - 16249.875 = 0.725"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0004",
+      "effectiveFrom": 1764547199000
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0001",
+      "effectiveFrom": 1764547201000
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "64999",
+        "1"
+      ]
+    ],
+    "asks": [
+      [
+        "65000",
+        "0.1"
+      ],
+      [
+        "65001",
+        "0.1"
+      ],
+      [
+        "65010",
+        "1"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "market",
+    "qty": "0.25"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "0.25",
+    "vwap": "65002.4",
+    "notional": "16250.6",
+    "feeRate": "0.0004",
+    "fee": "6.50024",
+    "midAtDecision": "64999.5",
+    "slippage": "0.725",
+    "levels": 3
+  }
+}

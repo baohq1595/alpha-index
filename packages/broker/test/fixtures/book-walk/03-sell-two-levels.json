@@ -1,0 +1,64 @@
+{
+  "name": "03-sell-two-levels",
+  "description": "Market sell walking two bid levels.",
+  "handComputation": [
+    "0.2 @ 50000 = 10000; 0.2 @ 49990 = 9998 -> notional 19998 for qty 0.4",
+    "vwap = 19998 / 0.4 = 49995",
+    "fee = 19998 x 0.0005 = 9.999",
+    "mid = (50000 + 50010) / 2 = 50005",
+    "slippage (sell) = (50005 - 49995) x 0.4 = 4"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "50000",
+        "0.2"
+      ],
+      [
+        "49990",
+        "0.5"
+      ]
+    ],
+    "asks": [
+      [
+        "50010",
+        "1"
+      ]
+    ]
+  },
+  "order": {
+    "side": "sell",
+    "type": "market",
+    "qty": "0.4"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "0.4",
+    "vwap": "49995",
+    "notional": "19998",
+    "feeRate": "0.0005",
+    "fee": "9.999",
+    "midAtDecision": "50005",
+    "slippage": "4",
+    "levels": 2
+  }
+}

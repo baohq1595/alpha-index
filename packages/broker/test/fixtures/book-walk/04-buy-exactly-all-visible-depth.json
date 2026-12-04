@@ -1,0 +1,64 @@
+{
+  "name": "04-buy-exactly-all-visible-depth",
+  "description": "Spot market buy for exactly the whole visible ask depth: filled, not rejected.",
+  "handComputation": [
+    "5 @ 10 = 50; 5 @ 10.5 = 52.5 -> notional 102.5 for qty 10",
+    "vwap = 102.5 / 10 = 10.25",
+    "fee (spot 0.1%) = 102.5 x 0.001 = 0.1025",
+    "mid = (9.9 + 10) / 2 = 9.95",
+    "slippage = 102.5 - 9.95 x 10 = 102.5 - 99.5 = 3"
+  ],
+  "instrument": {
+    "market": "spot",
+    "tickSize": "0.01",
+    "stepSize": "0.01",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.001",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.001",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "9.9",
+        "3"
+      ]
+    ],
+    "asks": [
+      [
+        "10",
+        "5"
+      ],
+      [
+        "10.5",
+        "5"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "market",
+    "qty": "10"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "10",
+    "vwap": "10.25",
+    "notional": "102.5",
+    "feeRate": "0.001",
+    "fee": "0.1025",
+    "midAtDecision": "9.95",
+    "slippage": "3",
+    "levels": 2
+  }
+}

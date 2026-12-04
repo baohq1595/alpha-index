@@ -1,0 +1,65 @@
+{
+  "name": "05-qty-floored-to-step",
+  "description": "Requested 1.259 with step 0.01: floored to 1.25 (never rounds up), then walked.",
+  "handComputation": [
+    "qty = floor(1.259 / 0.01) x 0.01 = 1.25",
+    "1 @ 200 = 200; 0.25 @ 201 = 50.25 -> notional 250.25",
+    "vwap = 250.25 / 1.25 = 200.2",
+    "fee = 250.25 x 0.0005 = 0.125125",
+    "mid = (199 + 200) / 2 = 199.5",
+    "slippage = 250.25 - 199.5 x 1.25 = 250.25 - 249.375 = 0.875"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.01",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "199",
+        "1"
+      ]
+    ],
+    "asks": [
+      [
+        "200",
+        "1"
+      ],
+      [
+        "201",
+        "1"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "market",
+    "qty": "1.259"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "1.25",
+    "vwap": "200.2",
+    "notional": "250.25",
+    "feeRate": "0.0005",
+    "fee": "0.125125",
+    "midAtDecision": "199.5",
+    "slippage": "0.875",
+    "levels": 2
+  }
+}

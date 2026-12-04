@@ -1,0 +1,59 @@
+{
+  "name": "12-reject-ioc-beyond-limit",
+  "description": "IOC sell limit 99 for 3: only 2 available at or above 99 although total depth is 12.",
+  "handComputation": [
+    "bids >= 99: 1 @ 100 + 1 @ 99 = 2 < 3 -> INSUFFICIENT_DEPTH"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "100",
+        "1"
+      ],
+      [
+        "99",
+        "1"
+      ],
+      [
+        "98",
+        "10"
+      ]
+    ],
+    "asks": [
+      [
+        "101",
+        "1"
+      ]
+    ]
+  },
+  "order": {
+    "side": "sell",
+    "type": "limit",
+    "tif": "IOC",
+    "price": "99",
+    "qty": "3"
+  },
+  "expected": {
+    "state": "rejected",
+    "reason": "INSUFFICIENT_DEPTH"
+  }
+}

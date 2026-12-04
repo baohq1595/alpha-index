@@ -1,0 +1,72 @@
+{
+  "name": "09-sell-three-of-four-levels",
+  "description": "Market sell of 50 against four bid levels; the third is taken partly.",
+  "handComputation": [
+    "10 @ 1.5 = 15; 20 @ 1.49 = 29.8; 20 @ 1.48 = 29.6 -> notional 74.4 for qty 50",
+    "vwap = 74.4 / 50 = 1.488",
+    "fee = 74.4 x 0.0005 = 0.0372",
+    "mid = (1.5 + 1.51) / 2 = 1.505",
+    "slippage (sell) = 1.505 x 50 - 74.4 = 75.25 - 74.4 = 0.85"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.01",
+    "stepSize": "1",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "1.5",
+        "10"
+      ],
+      [
+        "1.49",
+        "20"
+      ],
+      [
+        "1.48",
+        "30"
+      ],
+      [
+        "1.47",
+        "40"
+      ]
+    ],
+    "asks": [
+      [
+        "1.51",
+        "100"
+      ]
+    ]
+  },
+  "order": {
+    "side": "sell",
+    "type": "market",
+    "qty": "50"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "50",
+    "vwap": "1.488",
+    "notional": "74.4",
+    "feeRate": "0.0005",
+    "fee": "0.0372",
+    "midAtDecision": "1.505",
+    "slippage": "0.85",
+    "levels": 3
+  }
+}

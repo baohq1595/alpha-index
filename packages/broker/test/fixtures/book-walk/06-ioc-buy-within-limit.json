@@ -1,0 +1,71 @@
+{
+  "name": "06-ioc-buy-within-limit",
+  "description": "IOC limit buy at 30.1: walks only levels at or below the limit, and they cover the size.",
+  "handComputation": [
+    "levels <= 30.1: 1 @ 30, 1 @ 30.1 (30.2 not touched)",
+    "notional = 30 + 30.1 = 60.1 for qty 2",
+    "vwap = 60.1 / 2 = 30.05",
+    "fee = 60.1 x 0.0005 = 0.03005",
+    "mid = (29.9 + 30) / 2 = 29.95",
+    "slippage = 60.1 - 29.95 x 2 = 60.1 - 59.9 = 0.2"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "29.9",
+        "2"
+      ]
+    ],
+    "asks": [
+      [
+        "30",
+        "1"
+      ],
+      [
+        "30.1",
+        "1"
+      ],
+      [
+        "30.2",
+        "5"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "limit",
+    "tif": "IOC",
+    "price": "30.1",
+    "qty": "2"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "2",
+    "vwap": "30.05",
+    "notional": "60.1",
+    "feeRate": "0.0005",
+    "fee": "0.03005",
+    "midAtDecision": "29.95",
+    "slippage": "0.2",
+    "levels": 2
+  }
+}

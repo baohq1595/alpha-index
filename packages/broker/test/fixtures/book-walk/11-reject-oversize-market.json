@@ -1,0 +1,53 @@
+{
+  "name": "11-reject-oversize-market",
+  "description": "Market buy of 2.5 against 2 visible: rejected whole, never partially filled.",
+  "handComputation": [
+    "visible ask depth = 1 + 1 = 2 < 2.5 -> INSUFFICIENT_DEPTH"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "99",
+        "5"
+      ]
+    ],
+    "asks": [
+      [
+        "100",
+        "1"
+      ],
+      [
+        "101",
+        "1"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "market",
+    "qty": "2.5"
+  },
+  "expected": {
+    "state": "rejected",
+    "reason": "INSUFFICIENT_DEPTH"
+  }
+}

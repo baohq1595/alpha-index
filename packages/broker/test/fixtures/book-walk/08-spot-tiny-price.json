@@ -1,0 +1,64 @@
+{
+  "name": "08-spot-tiny-price",
+  "description": "Spot buy of a low-priced token: decimals stay exact.",
+  "handComputation": [
+    "1000 @ 0.012345 = 12.345; 1000 @ 0.01235 = 12.35 -> notional 24.695 for qty 2000",
+    "vwap = 24.695 / 2000 = 0.0123475",
+    "fee = 24.695 x 0.001 = 0.024695",
+    "mid = (0.01234 + 0.012345) / 2 = 0.0123425",
+    "slippage = (0.0123475 - 0.0123425) x 2000 = 0.000005 x 2000 = 0.01"
+  ],
+  "instrument": {
+    "market": "spot",
+    "tickSize": "0.000001",
+    "stepSize": "1",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.001",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.001",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "0.01234",
+        "5000"
+      ]
+    ],
+    "asks": [
+      [
+        "0.012345",
+        "1000"
+      ],
+      [
+        "0.01235",
+        "3000"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "market",
+    "qty": "2000"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "2000",
+    "vwap": "0.0123475",
+    "notional": "24.695",
+    "feeRate": "0.001",
+    "fee": "0.024695",
+    "midAtDecision": "0.0123425",
+    "slippage": "0.01",
+    "levels": 2
+  }
+}

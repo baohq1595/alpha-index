@@ -1,0 +1,68 @@
+{
+  "name": "01-buy-inside-best-level",
+  "description": "Market buy filled entirely inside the best ask level.",
+  "handComputation": [
+    "take 1.5 @ 100.5 -> notional 150.75",
+    "vwap = 150.75 / 1.5 = 100.5",
+    "fee = 150.75 x 0.0005 = 0.075375",
+    "mid = (100.4 + 100.5) / 2 = 100.45",
+    "slippage (buy) = (100.5 - 100.45) x 1.5 = 0.075"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "100.4",
+        "1"
+      ],
+      [
+        "100.3",
+        "2"
+      ]
+    ],
+    "asks": [
+      [
+        "100.5",
+        "2"
+      ],
+      [
+        "100.6",
+        "3"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "market",
+    "qty": "1.5"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "1.5",
+    "vwap": "100.5",
+    "notional": "150.75",
+    "feeRate": "0.0005",
+    "fee": "0.075375",
+    "midAtDecision": "100.45",
+    "slippage": "0.075",
+    "levels": 1
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "name": "07-sell-with-decision-mid",
+  "description": "Market sell whose intent carries midAtDecision 3002 (decided before the book moved): slippage is measured against it.",
+  "handComputation": [
+    "0.5 @ 3000 = 1500; 1 @ 2999 = 2999; 0.5 @ 2998 = 1499 -> notional 5998 for qty 2",
+    "vwap = 5998 / 2 = 2999",
+    "fee = 5998 x 0.0005 = 2.999",
+    "midAtDecision = 3002 (from the intent, not the book mid 3000.5)",
+    "slippage (sell) = (3002 - 2999) x 2 = 6"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "3000",
+        "0.5"
+      ],
+      [
+        "2999",
+        "1"
+      ],
+      [
+        "2998",
+        "2"
+      ]
+    ],
+    "asks": [
+      [
+        "3001",
+        "1"
+      ]
+    ]
+  },
+  "order": {
+    "side": "sell",
+    "type": "market",
+    "qty": "2",
+    "midAtDecision": "3002"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "2",
+    "vwap": "2999",
+    "notional": "5998",
+    "feeRate": "0.0005",
+    "fee": "2.999",
+    "midAtDecision": "3002",
+    "slippage": "6",
+    "levels": 3
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "name": "02-buy-three-levels",
+  "description": "Market buy walking three ask levels, the last one partly.",
+  "handComputation": [
+    "1 @ 100 = 100; 2 @ 101 = 202; 1 @ 102 = 102 -> notional 404 for qty 4",
+    "vwap = 404 / 4 = 101",
+    "fee = 404 x 0.0005 = 0.202",
+    "mid = (99 + 100) / 2 = 99.5",
+    "slippage = 404 - 99.5 x 4 = 404 - 398 = 6"
+  ],
+  "instrument": {
+    "market": "perp",
+    "tickSize": "0.1",
+    "stepSize": "0.001",
+    "minNotional": "5"
+  },
+  "fees": [
+    {
+      "liquidity": "maker",
+      "rate": "0.0002",
+      "effectiveFrom": 0
+    },
+    {
+      "liquidity": "taker",
+      "rate": "0.0005",
+      "effectiveFrom": 0
+    }
+  ],
+  "now": 1764547200000,
+  "book": {
+    "bids": [
+      [
+        "99",
+        "5"
+      ]
+    ],
+    "asks": [
+      [
+        "100",
+        "1"
+      ],
+      [
+        "101",
+        "2"
+      ],
+      [
+        "102",
+        "3"
+      ]
+    ]
+  },
+  "order": {
+    "side": "buy",
+    "type": "market",
+    "qty": "4"
+  },
+  "expected": {
+    "state": "filled",
+    "qty": "4",
+    "vwap": "101",
+    "notional": "404",
+    "feeRate": "0.0005",
+    "fee": "0.202",
+    "midAtDecision": "99.5",
+    "slippage": "6",
+    "levels": 3
+  }
+}
