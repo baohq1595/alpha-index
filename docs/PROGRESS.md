@@ -179,6 +179,8 @@ Each of these is a choice made while building. Change the design doc, or the cod
 - On 4 Dec 2026 the archive had 29 such USDT perps plus `…SETTLED` contracts (old contracts renamed when a pair
   was re-listed, e.g. `ICPUSDT_SETTLED`). Settlement stubs (one flat zero-volume bar, e.g. `CVXUSDTSETTLED`) are
   skipped. Renamed pairs (MATIC→POL, RNDR→RENDER, EOS) are separate instruments with their own listing dates.
+- "Missing" means absent from the whole exchangeInfo, not just from the instruments we keep: the first full run
+  took the 250 TradFi perps (XAUUSDT, TSLAUSDT…) that the mapper drops on purpose for delisted crypto perps.
 - Delisted instruments have no exchangeInfo filters left: tick and step come from the precision the archive pads
   prices and quantities to; min notional 5 and max leverage 20 are nominal. Archive funding times carry a few ms of
   jitter and are rounded to the hour.

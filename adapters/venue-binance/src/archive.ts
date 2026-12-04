@@ -11,7 +11,7 @@ import {
   AppError, D, TF_MS, type Candle, type Clock, type FundingRow, type Instrument, type InstrumentId, type Logger, type Tf,
   type VenueArchive,
 } from '@alpha/core';
-import { VENUE_ID } from './config.ts';
+import { endpoints, PATHS, VENUE_ID } from './config.ts';
 import type { FetchFn } from './http.ts';
 import { canonicalAsset, mapKline, type RawKline } from './map.ts';
 
@@ -27,6 +27,8 @@ export interface BinanceArchiveOptions {
   fetch?: FetchFn;
   listBase?: string;
   fileBase?: string;
+  /** REST base for exchangeInfo (default: production USDT-M) */
+  restBase?: string;
   retries?: number; // 3
   timeoutMs?: number; // 30 s
   sleep?: (ms: number) => Promise<void>;
@@ -73,10 +75,13 @@ export class BinanceArchive implements VenueArchive {
 
   async missingInstruments(known: ReadonlySet<string>, quote: string, since: number): Promise<Instrument[]> {
     const syms = (await this.list(KLINES, true)).map((p) => p.slice(KLINES.length).replace(/\/$/, ''));
+    // `known` holds the instruments the backfill keeps; the venue also lists contracts it filters out on purpose
+    // (TradFi perps such as XAUUSDT, delivery contracts). Those are not delisted, so compare with every listed symbol.
+    const listed = await this.listedSymbols();
     const out: Instrument[] = [];
     for (const sym of syms) {
       const parsed = parseArchiveSymbol(sym);
-      if (!parsed || parsed.quote !== quote || known.has(sym)) continue;
+      if (!parsed || parsed.quote !== quote || known.has(sym) || listed.has(sym)) continue;
       const months = await this.months(sym, '1d');
       if (!months.length || nextMonth(months.at(-1)!) <= since) continue;
       // settlement stubs (a `…SETTLED` name with one flat zero-volume bar) never traded: not an instrument.
@@ -131,6 +136,14 @@ export class BinanceArchive implements VenueArchive {
   }
 
   // ---- internals ----
+
+  /** Every symbol the live venue lists, whatever its contract type or status. */
+  private async listedSymbols(): Promise<Set<string>> {
+    const url = `${this.o.restBase ?? endpoints('usdm', false).rest}${PATHS.usdm.exchangeInfo}`;
+    const ei = (await (await this.get(url)).json()) as { symbols?: Array<{ symbol: string }> };
+    if (!ei.symbols?.length) throw new AppError('VENUE_ERROR', 'exchangeInfo returned no symbols');
+    return new Set(ei.symbols.map((x) => x.symbol));
+  }
 
   private get fileBase(): string {
     return this.o.fileBase ?? ARCHIVE_FILE_BASE;

@@ -7,6 +7,7 @@ import { silent } from './fake-fetch.ts';
 
 const LIST = 'https://list.test/bucket';
 const FILES = 'https://files.test';
+const REST = 'https://rest.test';
 const K = 'data/futures/um/monthly/klines/';
 const F = 'data/futures/um/monthly/fundingRate/';
 const HEADER = 'open_time,open,high,low,close,volume,close_time,quote_volume,count,taker_buy_volume,taker_buy_quote_volume,ignore';
@@ -29,6 +30,7 @@ function fakeArchive(files: Record<string, string>, pageSize = 2, corrupt = new 
   const calls: string[] = [];
   const fetchFn: FetchFn = async (url) => {
     calls.push(url);
+    if (url.startsWith(REST)) return new Response(JSON.stringify({ symbols: [{ symbol: 'BTCUSDT' }, { symbol: 'XAUUSDT' }] }));
     if (url.startsWith(LIST)) {
       const q = new URL(url).searchParams;
       const prefix = q.get('prefix')!;
@@ -56,7 +58,7 @@ function fakeArchive(files: Record<string, string>, pageSize = 2, corrupt = new 
 const kl = (sym: string, tf: string, ym: string) => `${K}${sym}/${tf}/${sym}-${tf}-${ym}.zip`;
 const NOW = Date.UTC(2026, 11, 4);
 const archive = (fetchFn: FetchFn, now = NOW) =>
-  new BinanceArchive({ clock: new ManualClock(now), logger: silent, fetch: fetchFn, listBase: LIST, fileBase: FILES, retries: 0 });
+  new BinanceArchive({ clock: new ManualClock(now), logger: silent, fetch: fetchFn, listBase: LIST, fileBase: FILES, restBase: REST, retries: 0 });
 
 const FILESET = {
   // KEEP: listed 22 Jun 2021, last bar 15 Feb 2022; older files have no header row
@@ -69,6 +71,8 @@ const FILESET = {
   [kl('CVXUSDTSETTLED', '1d', '2023-01')]: dailyCsv('2023-01', 1, 10, true, '3.120'),
   // a settlement stub: one flat bar, never traded
   [kl('AIAUSDTSETTLED', '1d', '2025-07')]: `${HEADER}\n1753228800000,2.374000,2.374000,2.374000,2.374000,0,1753315199999,0,0,0,0,0\n`,
+  // a TradFi perp the venue still lists but the backfill filters out: not delisted
+  [kl('XAUUSDT', '1d', '2025-01')]: dailyCsv('2025-01', 1, 3, true),
   // still listed live, other quote, delivery contract, gone before the window
   [kl('BTCUSDT', '1d', '2025-01')]: dailyCsv('2025-01', 1, 3, true),
   [kl('BTCBUSD', '1d', '2022-01')]: dailyCsv('2022-01', 1, 3, true),
@@ -90,6 +94,7 @@ describe('archive symbols', () => {
 describe('BinanceArchive', () => {
   it('lists the delisted perps the live API does not know, across listing pages', async () => {
     const { fetchFn } = fakeArchive(FILESET);
+    // `known` lacks XAUUSDT (the backfill drops TradFi perps), but the venue still lists it
     const got = await archive(fetchFn).missingInstruments(new Set(['BTCUSDT']), 'USDT', Date.UTC(2021, 0, 1));
     expect(got.map((i) => i.venueSymbol)).toEqual(['CVXUSDTSETTLED', 'KEEPUSDT']);
     const keep = got.find((i) => i.venueSymbol === 'KEEPUSDT')!;
