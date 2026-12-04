@@ -20,6 +20,8 @@ const FALLBACK_WATCH = ['BTCUSDT', 'ETHUSDT'];
 const DEPTH_SAMPLE_MS = 60_000;
 const DEPTH_SAMPLE_LEVELS = 500;
 const LOOP_MS = 5_000;
+const NOTIFIER_RETRY_MS = 30_000;
+const NOTIFIER_RETRY_MAX_MS = 15 * 60_000;
 
 /** The analysis side as the runtime sees it; the TA worker wiring implements it. */
 export interface AnalysisHook {
@@ -63,6 +65,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   const venues = new Map<string, VenueRt>();
   let alerts: AlertQueue | undefined;
   let notifierStop: (() => Promise<void>) | undefined;
+  let notifierRetry: NodeJS.Timeout | undefined;
   let server: Server | undefined;
   let busy = false;
 
@@ -204,9 +207,23 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     };
     router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
     notifier.onCommand(router.handle);
-    await notifier.start();
-    alerts = new AlertQueue({ notifiers: [notifier], clock, log });
-    notifierStop = () => notifier.stop();
+    notifierStop = async () => { if (notifierRetry) clearTimeout(notifierRetry); await notifier.stop(); };
+    // A chat service that cannot be reached (blocked network, outage) must never stop the desk: log, show it in
+    // /api/health jobs, and retry with backoff. Only the message is logged; the nested error carries the request URL.
+    const tryStart = async (attempt: number): Promise<void> => {
+      try {
+        await notifier.start();
+        alerts = new AlertQueue({ notifiers: [notifier], clock, log });
+        trading.jobOk('notifier', clock.now());
+      } catch (err) {
+        const delay = Math.min(NOTIFIER_RETRY_MAX_MS, NOTIFIER_RETRY_MS * 2 ** attempt);
+        trading.jobError('notifier', (err as Error).message, clock.now());
+        log.warn({ err: (err as Error).message, retryInMs: delay }, 'notifier: cannot reach the chat service; server keeps running');
+        notifierRetry = setTimeout(() => void tryStart(attempt + 1), delay);
+        notifierRetry.unref();
+      }
+    };
+    await tryStart(0);
   }
 
   return {

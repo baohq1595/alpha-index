@@ -26,10 +26,18 @@ const rt = createRuntime(cfg, {
   ...(existsSync(webDist) ? { webDist } : {}),
 });
 
+// Anything that escapes reaches the logger, which scrubs registered secrets; Node's default crash print would not.
+const fatal = (kind: string) => (err: unknown) => {
+  log.fatal({ err }, kind);
+  process.exit(1);
+};
+process.on('uncaughtException', fatal('uncaught exception'));
+process.on('unhandledRejection', fatal('unhandled rejection'));
+
 const shutdown = (sig: string) => {
   log.info({ sig }, 'shutting down');
   void rt.stop().then(() => process.exit(0), (err) => { log.error({ err }, 'shutdown failed'); process.exit(1); });
 };
 process.once('SIGINT', () => shutdown('SIGINT'));
 process.once('SIGTERM', () => shutdown('SIGTERM'));
-await rt.start();
+await rt.start().catch(fatal('startup failed'));
