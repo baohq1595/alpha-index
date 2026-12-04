@@ -1,0 +1,72 @@
+import type { AnalysisFrame, Block, Decimal, InstrumentId, Level, Market, Side, StructureEvent, Tf, VenueId } from '@alpha/core';
+
+export type { Block };
+export const MTF_TFS = ['15m', '1h', '4h', '1d'] as const satisfies readonly Tf[];
+export type MtfTf = (typeof MTF_TFS)[number];
+export type TradingStateName = 'ACTIVE' | 'REDUCING' | 'HALTED';
+
+/** One row per timeframe, every field from the AnalysisFrame of the last closed bar (null until warm). */
+export interface MtfRow {
+  tf: MtfTf;
+  chgPct: number | null;
+  rsi14: number | null;
+  ema20DistAtr: number | null;
+  ema50SlopePct: number | null;
+  adx14: number | null;
+  atrPct: number | null;
+  atrPctile180: number | null;
+  bbWidthPctile: number | null;
+  donchPos20: number | null;
+  volXAvg: number | null;
+  structure: AnalysisFrame['structure'];
+  warm: boolean;
+  closeTime: number;
+}
+
+export interface RiskView {
+  state: TradingStateName;
+  heatPct: number;
+  heatCapPct: number;
+  newEntry: 'ALLOWED' | { blocked: string[] };
+}
+
+export interface PositionView {
+  id: string;
+  side: Side;
+  entry: Decimal;
+  stopLevelId: string;
+  targetLevelIds: string[];
+  rOpen: number;
+  liqDistPct: number | null;
+  riskPct: number;
+}
+
+export interface PlanView {
+  invalidation: string;
+  levelId: string;
+}
+
+export interface Snapshot {
+  instrument: InstrumentId;
+  venue: VenueId;
+  market: Market;
+  canonical: string;
+  t: number;
+  tickSize: Decimal;
+  stepSize: Decimal;
+  pxRef: Decimal;
+  pxRefAt: number;
+  src: string;
+  analysisVersion: string;
+  mtf: Block<{ rows: MtfRow[] }>;
+  levels: Block<{ items: Level[] }>;
+  structure: Block<{ recent: StructureEvent[] }>;
+  deriv?: Block<{ funding8h: Decimal; fundingPctile30d: number; oiChg24hPct: number | null; basisPct: number | null }>;
+  liquidity: Block<{ spreadBps: number; depth1PctUsd: Decimal; depth2PctUsd: Decimal }>;
+  events: Block<{ listingAgeDays: number | null; delistNotice: boolean; nextUnlock?: { at: number; pctSupply: number; kind: 'team' | 'investor' | 'other' } }>;
+  risk: RiskView;
+  position?: PositionView;
+  plan?: PlanView;
+}
+
+export type View = 'plan' | 'triage' | 'brief';

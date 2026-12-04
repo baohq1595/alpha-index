@@ -1,0 +1,124 @@
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { D, lastClosedBarClose, pctFrom, TF_MS, type Instrument, type Level, type StructureEvent, type Tf } from '@alpha/core';
+import { MarketRepo, openDb } from '@alpha/db';
+import { render, renderBrief, snapshot, snapshotHash, type LevelInput, type SnapshotSources } from '../src/index.ts';
+
+const V = 'analysis@1.0.0';
+const T = Date.UTC(2026, 11, 3, 8, 15, 4); // 08:15:04Z
+const inst: Instrument = {
+  id: 'v1:XYZUSDT', venue: 'v1', venueSymbol: 'XYZUSDT', market: 'perp', canonical: 'XYZ', base: 'XYZ', quote: 'USDT', settle: 'USDT',
+  status: 'trading', tickSize: D('0.0000001'), stepSize: D('1'), minNotional: D('5'), maxLeverage: 20, onboardAt: T - 12 * 86_400_000 - 3_600_000,
+};
+const ROWS: Record<string, Record<string, number>> = {
+  '15m': { chgPct: 0.4, rsi14: 58, ema20DistAtr: 0.5, ema50SlopePct: 0.02, adx14: 18, atrPct: 0.6, atrPctile180: 41, bbWidthPctile: 30, donchPos20: 0.6, volXAvg: 1.3 },
+  '1h': { chgPct: 1.8, rsi14: 63, ema20DistAtr: 0.9, ema50SlopePct: 0.05, adx14: 24, atrPct: 1.1, atrPctile180: 55, bbWidthPctile: 44, donchPos20: 0.8, volXAvg: 1.8 },
+  '4h': { chgPct: 5.2, rsi14: 66, ema20DistAtr: 1.4, ema50SlopePct: 0.2, adx14: 31, atrPct: 2.3, atrPctile180: 72, bbWidthPctile: 70, donchPos20: 0.9, volXAvg: 2.4 },
+  '1d': { chgPct: -3.1, rsi14: 49, ema20DistAtr: -0.3, ema50SlopePct: -0.1, adx14: 17, atrPct: 6.8, atrPctile180: 64, bbWidthPctile: 50, donchPos20: 0.4, volXAvg: 1.1 },
+};
+const STRUCT = { '15m': 'range', '1h': 'up', '4h': 'up', '1d': 'down' } as const;
+const PX = D('0.0012345');
+
+const ev = (tf: Tf, kind: StructureEvent['kind'], barsBack: number, price: string, id: string, lagBars = 1): StructureEvent => {
+  const close = lastClosedBarClose(tf, T);
+  const drawnAt = close - barsBack * TF_MS[tf];
+  return { id, instrument: inst.id, tf, kind, drawnAt, finalAt: Math.min(close, drawnAt + lagBars * TF_MS[tf]), price: D(price) };
+};
+
+function seed(extra?: (m: MarketRepo) => void): MarketRepo {
+  const m = new MarketRepo(openDb(':memory:', 'market'));
+  m.upsertVenue('v1', 'test', {}, 0);
+  m.upsertInstruments([inst], 0);
+  m.putAnalysisVersion(V, {}, {}, 0);
+  for (const tf of ['15m', '1h', '4h', '1d'] as const) {
+    m.putFrame({ instrument: inst.id, tf, closeTime: lastClosedBarClose(tf, T), version: V, values: ROWS[tf]!, structure: STRUCT[tf], warm: true }, T);
+  }
+  m.appendEvents([
+    ev('1h', 'bos_up', 2, '0.0012200', 'E7'),
+    ev('15m', 'sweep_low', 1, '0.0012110', 'E9', 0),
+    ev('1d', 'choch_down', 6, '0.0013000', 'E3'),
+    ev('1h', 'swing_low', 8, '0.0012110', 'E2'),
+    ev('4h', 'swing_high', 10, '0.0012641', 'E1'),
+  ], V);
+  m.insertFunding([{ instrument: inst.id, fundingTime: T - 15 * 60_000, rate: D('0.00031'), intervalH: 8 },
+    { instrument: inst.id, fundingTime: T - 8 * 3_600_000 - 15 * 60_000, rate: D('0.0001'), intervalH: 8 }], T);
+  m.insertOi([{ instrument: inst.id, ts: T - 6_000, oiContracts: D('1000'), oiUsd: D('1140000') },
+    { instrument: inst.id, ts: T - 86_400_000 - 6_000, oiContracts: D('900'), oiUsd: D('1000000') }]);
+  m.insertDepthSample(inst.id, T - 4_000, '0.0012345', 6, '41000', '95000');
+  extra?.(m);
+  return m;
+}
+
+/** Stand-in for @alpha/analysis buildLevels: one level per swing/sweep event. */
+function levels(i: LevelInput): Level[] {
+  return i.events.filter((e) => e.kind.startsWith('swing') || e.kind.startsWith('choch')).map((e) => ({
+    id: `L${e.id.slice(1)}`, kind: e.price.gt(i.pxRef) ? 'res' : 'sup', price: e.price,
+    distPct: pctFrom(e.price, i.pxRef), distAtr: 0, tf: e.tf, touches: e.tf === '4h' ? 3 : 1, sourceEventId: e.id,
+  }));
+}
+
+const sources = (m: MarketRepo): SnapshotSources => ({
+  market: m, analysisVersion: V, levels,
+  pxRef: () => ({ price: PX, ts: T - 4_000, src: 'v1.mark' }),
+  risk: () => ({ state: 'ACTIVE', heatPct: 1.8, heatCapPct: 3, newEntry: { blocked: ['listing_age<30d'] } }),
+  position: () => ({
+    position: { id: 'P-0412', side: 'long', entry: D('0.0012209'), stopLevelId: 'L2', targetLevelIds: ['L1'], rOpen: 0.6, liqDistPct: -14.5, riskPct: 0.25 },
+    plan: { invalidation: '1h close below L2', levelId: 'L2' },
+  }),
+});
+
+const GOLDEN = join(import.meta.dirname, 'golden');
+function golden(name: string, text: string): void {
+  const p = join(GOLDEN, name);
+  if (process.env.UPDATE_GOLDEN || !existsSync(p)) writeFileSync(p, `${text}\n`);
+  expect(text).toBe(readFileSync(p, 'utf8').replace(/\n$/, ''));
+}
+
+describe('snapshot()', () => {
+  it('same inputs give the same hash', () => {
+    const a = snapshot(sources(seed()), inst.id, T);
+    const b = snapshot(sources(seed()), inst.id, T);
+    expect(snapshotHash(a)).toBe(snapshotHash(b));
+    expect(render(a, 'plan').hash).toBe(render(b, 'plan').hash);
+  });
+
+  it('ignores anything not known at t (events finalised later, later corrections)', () => {
+    const base = snapshotHash(snapshot(sources(seed()), inst.id, T));
+    const later = seed((m) => {
+      m.appendEvents([{ ...ev('1h', 'bos_down', 0, '0.0012', 'E99'), finalAt: T + 3_600_000 }], V);
+      m.putFrame({ instrument: inst.id, tf: '1h', closeTime: lastClosedBarClose('1h', T) + TF_MS['1h'], version: V, values: { rsi14: 99 }, structure: 'down', warm: false }, T + TF_MS['1h']);
+      m.insertDepthSample(inst.id, T + 1_000, '1', 1, '1', '1');
+    });
+    expect(snapshotHash(snapshot(sources(later), inst.id, T))).toBe(base);
+  });
+
+  it('sorts levels by distance from pxRef and fills every block', () => {
+    const s = snapshot(sources(seed()), inst.id, T);
+    const d = s.levels.items.map((l) => Math.abs(l.distPct));
+    expect(d).toEqual([...d].sort((x, y) => x - y));
+    expect(s.mtf.rows.map((r) => r.tf)).toEqual(['15m', '1h', '4h', '1d']);
+    expect(s.mtf.stale).toBe(false);
+    expect(s.deriv?.funding8h.toString()).toBe('0.00031');
+    expect(s.deriv?.oiChg24hPct).toBe(14);
+    expect(s.events.listingAgeDays).toBe(12);
+    expect(s.liquidity.stale).toBe(false);
+  });
+
+  it('marks blocks stale when the frame of the last closed bar is missing', () => {
+    const s = snapshot(sources(seed()), inst.id, T + TF_MS['1h'] + 120_000);
+    expect(s.mtf.stale).toBe(true);
+    expect(render(s, 'plan').text).toContain('[STALE');
+  });
+
+  it('rejects unknown instruments', () => {
+    expect(() => snapshot(sources(seed()), 'v1:NOPE', T)).toThrow(/unknown instrument/);
+  });
+});
+
+describe('renderer v1 golden files', () => {
+  const s = snapshot(sources(seed()), inst.id, T);
+  it('plan', () => golden('plan.txt', render(s, 'plan').text));
+  it('triage', () => golden('triage.txt', render(s, 'triage').text));
+  it('brief', () => golden('brief.txt', renderBrief({ t: T, risk: s.risk, openTrades: 1, equity: '10000', snapshots: [s] }).text));
+});

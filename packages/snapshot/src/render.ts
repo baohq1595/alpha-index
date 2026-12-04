@@ -1,0 +1,149 @@
+import type { Level, StructureEvent } from '@alpha/core';
+import { barsAgo } from './build.ts';
+import { sha256 } from './canonical.ts';
+import { canon, fixed, hms, iso, money, pct, pricePct } from './format.ts';
+import type { Block, MtfRow, Snapshot, View } from './types.ts';
+
+/** Bump on any change to the rendered text: the memo key includes it. */
+export const RENDER_VERSION = 1;
+const PLAN_LEVELS = 8;
+
+export interface Rendered { text: string; hash: string; renderVersion: number; view: View }
+
+const done = (lines: string[], view: View): Rendered => {
+  const text = lines.join('\n');
+  return { text, hash: sha256(`${RENDER_VERSION}\n${text}`), renderVersion: RENDER_VERSION, view };
+};
+
+export function render(s: Snapshot, view: View): Rendered {
+  return done(view === 'plan' ? planLines(s) : view === 'triage' ? triageLines(s) : [briefLine(s)], view);
+}
+
+export interface BriefInput {
+  t: number;
+  risk: Snapshot['risk'];
+  equity?: string;
+  openTrades: number;
+  snapshots: Snapshot[];
+}
+
+/** Portfolio roll-up plus one line per instrument (R0: no ledger yet). */
+export function renderBrief(b: BriefInput): Rendered {
+  return done([
+    `## BRIEF | render_v=${RENDER_VERSION} | as_of=${iso(b.t)}`,
+    `risk_engine: ${riskText(b.risk)} | open_trades=${b.openTrades}${b.equity ? ` | equity=$${b.equity}` : ''}`,
+    'watch (sym,px_ref,chg_1d,chg_4h,struct_1d/4h,atr_1d,funding_8h,flags)',
+    ...b.snapshots.slice().sort((x, y) => x.instrument.localeCompare(y.instrument)).map(briefLine),
+  ], 'brief');
+}
+
+function header(s: Snapshot): string[] {
+  const age = Math.max(0, Math.round((s.t - s.pxRefAt) / 1000));
+  return [
+    `## SNAPSHOT ${s.instrument} ${s.market} | render_v=${RENDER_VERSION} | analysis=${s.analysisVersion.replace(/^analysis@/, '')} | as_of=${iso(s.t)} | age_s=${age} | src=${s.src}`,
+    `px_ref=${canon(s.pxRef)} ; all prices below are % from px_ref, + = above; computed by the analysis engine, do not recompute`,
+  ];
+}
+
+const stamp = (s: Snapshot, b: Block<object>): string =>
+  b.stale ? `[STALE age_s=${b.asOf ? Math.round((s.t - b.asOf) / 1000) : 'n/a'}]` : `[as_of ${hms(b.asOf)}]`;
+
+function mtfLines(s: Snapshot): string[] {
+  return [
+    `mtf (rows oldest->newest timeframe; chg%,rsi14,ema20_dist_atr,adx14,atr%,atr_pctile,vol_x_avg,structure) ${stamp(s, s.mtf)}`,
+    'tf,chg,rsi,ema20,adx,atr,atr_p,vol,struct',
+    ...s.mtf.rows.map(mtfCsv),
+  ];
+}
+
+function mtfCsv(r: MtfRow): string {
+  const vol = r.volXAvg === null ? '-' : `${r.volXAvg.toFixed(1)}x`;
+  const row = [r.tf, fixed(r.chgPct, 1, true), fixed(r.rsi14, 0), fixed(r.ema20DistAtr, 1, true), fixed(r.adx14, 0),
+    fixed(r.atrPct, 1), fixed(r.atrPctile180, 0), vol, r.structure];
+  return row.join(',') + (r.warm ? '' : ',cold');
+}
+
+function levelText(l: Level, s: Snapshot): string {
+  const extra = l.touches > 1 ? `${l.tf},${l.touches} touches` : l.tf;
+  return `${l.id} ${l.kind} ${pricePct(l.price, s.pxRef)} (${extra})`;
+}
+const levelsLine = (s: Snapshot, items: Level[]): string =>
+  `levels: ${items.length ? items.map((l) => levelText(l, s)).join(' | ') : 'none'} ${stamp(s, s.levels)}`;
+
+function eventText(e: StructureEvent, s: Snapshot): string {
+  const n = barsAgo(e, s.t);
+  return `${e.id} ${e.kind} ${e.tf} ${pricePct(e.price, s.pxRef)} (${n} bar${n === 1 ? '' : 's'} ago)`;
+}
+const structureLine = (s: Snapshot, evs: StructureEvent[]): string =>
+  `structure: ${evs.length ? evs.map((e) => eventText(e, s)).join(' | ') : 'none'} ${stamp(s, s.structure)}`;
+
+function derivLines(s: Snapshot): string[] {
+  const d = s.deriv;
+  if (!d) return [];
+  const oi = d.oiChg24hPct === null ? 'n/a' : pct(d.oiChg24hPct);
+  const basis = d.basisPct === null ? 'n/a' : pct(d.basisPct);
+  return [`deriv: funding_8h=${pct(d.funding8h.mul(100).toNumber())} pctile_30d=${d.fundingPctile30d} | oi_chg_24h=${oi} | basis=${basis} ${stamp(s, d)}`];
+}
+
+const liqLine = (s: Snapshot): string =>
+  `liq: spread=${s.liquidity.spreadBps.toFixed(1)}bps depth_1pct=${money(s.liquidity.depth1PctUsd)} depth_2pct=${money(s.liquidity.depth2PctUsd)} ${stamp(s, s.liquidity)}`;
+
+function eventsLine(s: Snapshot): string {
+  const e = s.events;
+  const unlock = e.nextUnlock ? `${iso(e.nextUnlock.at).slice(0, 10)} ${e.nextUnlock.pctSupply}% ${e.nextUnlock.kind}` : 'none';
+  return `events: listing_age_d=${e.listingAgeDays ?? 'n/a'} delist_notice=${e.delistNotice ? 'yes' : 'no'} unlock_30d=${unlock}`;
+}
+
+function riskText(r: Snapshot['risk']): string {
+  const ne = r.newEntry === 'ALLOWED' ? 'ALLOWED' : `BLOCKED(${r.newEntry.blocked.join(',')})`;
+  return `state=${r.state} heat=${r.heatPct.toFixed(1)}%/${r.heatCapPct.toFixed(1)}% new_entry=${ne}`;
+}
+
+/** Decisive state goes last, next to the question. */
+function decisive(s: Snapshot): string[] {
+  const out: string[] = [];
+  const p = s.position;
+  if (p) {
+    const liq = p.liqDistPct === null ? 'n/a' : pct(p.liqDistPct);
+    const tgts = p.targetLevelIds.map((id, i) => ` tgt${i + 1}=${id}`).join('');
+    out.push(`position: ${p.id} ${p.side} entry=${pricePct(p.entry, s.pxRef)} stop=${p.stopLevelId}${tgts} R_open=${fixed(p.rOpen, 2, true)} liq_dist=${liq} risk=${p.riskPct.toFixed(2)}%`);
+  }
+  if (s.plan) out.push(`invalidation: ${JSON.stringify(s.plan.invalidation)} (${s.plan.levelId})`);
+  return out;
+}
+
+function planLines(s: Snapshot): string[] {
+  return [
+    ...header(s), ...mtfLines(s),
+    levelsLine(s, s.levels.items.slice(0, PLAN_LEVELS)),
+    structureLine(s, s.structure.recent),
+    ...derivLines(s), liqLine(s), eventsLine(s), `risk_engine: ${riskText(s.risk)}`,
+    ...decisive(s),
+  ];
+}
+
+/** Guardian view: only the levels and events that touch the plan, plus the nearest level each side. */
+function triageLines(s: Snapshot): string[] {
+  const ref = new Set<string>([...(s.position ? [s.position.stopLevelId, ...s.position.targetLevelIds] : []), ...(s.plan ? [s.plan.levelId] : [])]);
+  const items = s.levels.items;
+  const above = items.find((l) => l.price.gt(s.pxRef));
+  const below = items.find((l) => l.price.lte(s.pxRef));
+  const pick = items.filter((l) => ref.has(l.id) || l === above || l === below);
+  const touching = s.structure.recent.filter((e) => (e.levelId !== undefined && ref.has(e.levelId)) || barsAgo(e, s.t) <= 3);
+  return [
+    ...header(s), ...mtfLines(s),
+    levelsLine(s, pick), structureLine(s, touching),
+    ...derivLines(s), liqLine(s), eventsLine(s), `risk_engine: ${riskText(s.risk)}`,
+    ...decisive(s),
+  ];
+}
+
+function briefLine(s: Snapshot): string {
+  const r = (tf: string) => s.mtf.rows.find((x) => x.tf === tf);
+  const d1 = r('1d');
+  const h4 = r('4h');
+  const flags = [s.mtf.stale ? 'stale' : '', s.events.delistNotice ? 'delist' : '', s.liquidity.stale ? 'liq_stale' : ''].filter(Boolean).join('+') || '-';
+  const funding = s.deriv ? pct(s.deriv.funding8h.mul(100).toNumber()) : '-';
+  return [s.instrument, canon(s.pxRef), fixed(d1?.chgPct ?? null, 1, true), fixed(h4?.chgPct ?? null, 1, true),
+    `${d1?.structure ?? 'unknown'}/${h4?.structure ?? 'unknown'}`, fixed(d1?.atrPct ?? null, 1), funding, flags].join(',');
+}

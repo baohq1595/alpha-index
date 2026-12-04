@@ -1,0 +1,149 @@
+import { D, DAY_MS, lastClosedBarClose, TF_MS, type AnalysisFrame, type Decimal, type InstrumentId, type Level, type StructureEvent, type Tf } from '@alpha/core';
+import type { MarketRepo } from '@alpha/db';
+import { canonicalJson, sha256 } from './canonical.ts';
+import { MTF_TFS, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
+
+export interface LevelInput {
+  instrument: InstrumentId;
+  t: number;
+  pxRef: Decimal;
+  frames: Partial<Record<Tf, AnalysisFrame>>;
+  events: StructureEvent[];
+}
+
+export interface MaxAges {
+  /** grace after a bar closes before its frame counts as late */
+  barGraceMs: number;
+  oiMs: number;
+  depthMs: number;
+}
+export const DEFAULT_MAX_AGES: MaxAges = { barGraceMs: 60_000, oiMs: 10 * 60_000, depthMs: 5 * 60_000 };
+
+/** Everything snapshot() reads. All lookups are point-in-time at t, so the result is pure given the stores. */
+export interface SnapshotSources {
+  market: MarketRepo;
+  analysisVersion: string;
+  /** mark price (perp) or last trade (spot) known at t; when absent the last closed 15m close is used */
+  pxRef?(instrument: InstrumentId, t: number): { price: Decimal; ts: number; src: string } | undefined;
+  levels(input: LevelInput): Level[];
+  risk(instrument: InstrumentId, t: number): RiskView;
+  position?(instrument: InstrumentId, t: number): { position?: PositionView; plan?: PlanView };
+  maxAges?: Partial<MaxAges>;
+}
+
+const STRUCTURE_PER_TF = 3;
+const LEVEL_EVENTS_PER_TF = 200;
+
+export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: number): Snapshot {
+  const m = src.market;
+  const ages = { ...DEFAULT_MAX_AGES, ...src.maxAges };
+  const inst = m.instrument(instrument);
+  if (!inst) throw new Error(`unknown instrument ${instrument}`);
+  const px = src.pxRef?.(instrument, t) ?? lastClose(m, instrument, t);
+  if (!px) throw new Error(`no reference price for ${instrument} at ${t}`);
+  const v = src.analysisVersion;
+
+  // mtf: the frame of the last closed bar per timeframe
+  const frames: Partial<Record<Tf, AnalysisFrame>> = {};
+  const rows: MtfRow[] = [];
+  let mtfStale = false;
+  let mtfAsOf = 0;
+  for (const tf of MTF_TFS) {
+    const f = m.frameAt(instrument, tf, v, t);
+    const due = lastClosedBarClose(tf, t - ages.barGraceMs);
+    if (!f || f.closeTime < due) mtfStale = true;
+    if (!f) continue;
+    frames[tf] = f;
+    mtfAsOf = Math.max(mtfAsOf, f.closeTime); // newest close; lateness per row sets stale
+    rows.push(mtfRow(tf, f));
+  }
+
+  const events: StructureEvent[] = [];
+  const recent: StructureEvent[] = [];
+  for (const tf of MTF_TFS) {
+    const evs = m.eventsAsOf(instrument, tf, v, t, LEVEL_EVENTS_PER_TF);
+    events.push(...evs);
+    recent.push(...evs.slice(0, STRUCTURE_PER_TF));
+  }
+  const levels = src.levels({ instrument, t, pxRef: px.price, frames, events })
+    .slice()
+    .sort((a, b) => Math.abs(a.distPct) - Math.abs(b.distPct) || a.id.localeCompare(b.id));
+
+  const ab = { asOf: mtfAsOf, src: v, stale: mtfStale };
+  const snap: Snapshot = {
+    instrument, venue: inst.venue, market: inst.market, canonical: inst.canonical, t,
+    tickSize: inst.tickSize, stepSize: inst.stepSize,
+    pxRef: px.price, pxRefAt: px.ts, src: px.src, analysisVersion: v,
+    mtf: { ...ab, rows },
+    levels: { ...ab, items: levels },
+    structure: { ...ab, recent },
+    liquidity: liquidity(m, instrument, t, ages.depthMs, inst.venue),
+    events: listingBlock(m, instrument, t, inst.onboardAt),
+    risk: src.risk(instrument, t),
+  };
+  const deriv = derivBlock(m, instrument, t, ages.oiMs, inst.venue);
+  if (deriv) snap.deriv = deriv;
+  const pos = src.position?.(instrument, t);
+  if (pos?.position) snap.position = pos.position;
+  if (pos?.plan) snap.plan = pos.plan;
+  return snap;
+}
+
+/** sha256 of the canonical JSON: the same inputs always give the same hash. */
+export const snapshotHash = (s: Snapshot): string => sha256(canonicalJson(s));
+
+function lastClose(m: MarketRepo, instrument: InstrumentId, t: number): { price: Decimal; ts: number; src: string } | undefined {
+  const c = m.lastCandles(instrument, '15m', 1, t)[0] ?? m.lastCandles(instrument, '1h', 1, t)[0];
+  return c && { price: c.close, ts: c.closeTime, src: `candle_${c.tf}` };
+}
+
+const num = (f: AnalysisFrame, k: string): number | null => {
+  const x = f.values[k];
+  return typeof x === 'number' && Number.isFinite(x) ? x : null;
+};
+
+function mtfRow(tf: MtfRow['tf'], f: AnalysisFrame): MtfRow {
+  return {
+    tf, chgPct: num(f, 'chgPct'), rsi14: num(f, 'rsi14'), ema20DistAtr: num(f, 'ema20DistAtr'), ema50SlopePct: num(f, 'ema50SlopePct'),
+    adx14: num(f, 'adx14'), atrPct: num(f, 'atrPct'), atrPctile180: num(f, 'atrPctile180'), bbWidthPctile: num(f, 'bbWidthPctile'),
+    donchPos20: num(f, 'donchPos20'), volXAvg: num(f, 'volXAvg'), structure: f.structure, warm: f.warm, closeTime: f.closeTime,
+  };
+}
+
+function liquidity(m: MarketRepo, instrument: InstrumentId, t: number, maxAge: number, venue: string): Snapshot['liquidity'] {
+  const d = m.depthAt(instrument, t);
+  if (!d) return { asOf: 0, src: venue, stale: true, spreadBps: 0, depth1PctUsd: D(0), depth2PctUsd: D(0) };
+  return { asOf: d.ts, src: venue, stale: t - d.ts > maxAge, spreadBps: d.spreadBps, depth1PctUsd: D(d.depth1PctUsd), depth2PctUsd: D(d.depth2PctUsd) };
+}
+
+function derivBlock(m: MarketRepo, instrument: InstrumentId, t: number, maxAge: number, venue: string): Snapshot['deriv'] {
+  const rows = m.funding(instrument, t - 30 * DAY_MS, t);
+  const last = rows.at(-1);
+  if (!last) return undefined;
+  const per8h = (r: (typeof rows)[number]) => r.rate.mul(8).div(r.intervalH);
+  const cur = per8h(last);
+  const below = rows.filter((r) => per8h(r).lte(cur)).length;
+  const oi = m.oiAt(instrument, t);
+  const oiPrev = m.oiAt(instrument, t - DAY_MS);
+  const oiChg = oi && oiPrev && !oiPrev.oiUsd.isZero() ? round(oi.oiUsd.div(oiPrev.oiUsd).minus(1).mul(100).toNumber(), 2) : null;
+  const asOf = Math.max(last.fundingTime, oi?.ts ?? 0);
+  return {
+    asOf, src: venue, stale: !oi || t - oi.ts > maxAge,
+    funding8h: cur, fundingPctile30d: Math.round((below / rows.length) * 100), oiChg24hPct: oiChg, basisPct: null,
+  };
+}
+
+function listingBlock(m: MarketRepo, instrument: InstrumentId, t: number, onboardAt?: number): Snapshot['events'] {
+  const evs = m.listingEvents(instrument, t);
+  const listedAt = evs.find((e) => e.event === 'listed')?.eventAt ?? onboardAt;
+  return {
+    asOf: t, src: 'listings', stale: false,
+    listingAgeDays: listedAt !== undefined && listedAt <= t ? Math.floor((t - listedAt) / DAY_MS) : null,
+    delistNotice: evs.some((e) => e.event === 'delist_notice' || e.event === 'delisted'),
+  };
+}
+
+const round = (x: number, dp: number): number => Math.round(x * 10 ** dp) / 10 ** dp;
+
+/** Bars between an event's drawnAt and t on its timeframe (used by renderers). */
+export const barsAgo = (e: StructureEvent, t: number): number => Math.max(0, Math.floor((t - e.drawnAt) / TF_MS[e.tf]));

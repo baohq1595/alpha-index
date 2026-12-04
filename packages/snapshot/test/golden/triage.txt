@@ -1,0 +1,16 @@
+## SNAPSHOT v1:XYZUSDT perp | render_v=1 | analysis=1.0.0 | as_of=2026-12-03T08:15:04Z | age_s=4 | src=v1.mark
+px_ref=0.0012345 ; all prices below are % from px_ref, + = above; computed by the analysis engine, do not recompute
+mtf (rows oldest->newest timeframe; chg%,rsi14,ema20_dist_atr,adx14,atr%,atr_pctile,vol_x_avg,structure) [as_of 08:14:59Z]
+tf,chg,rsi,ema20,adx,atr,atr_p,vol,struct
+15m,+0.4,58,+0.5,18,0.6,41,1.3x,range
+1h,+1.8,63,+0.9,24,1.1,55,1.8x,up
+4h,+5.2,66,+1.4,31,2.3,72,2.4x,up
+1d,-3.1,49,-0.3,17,6.8,64,1.1x,down
+levels: L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches) [as_of 08:14:59Z]
+structure: E9 sweep_low 15m -1.90% (1 bar ago) | E7 bos_up 1h -1.17% (2 bars ago) [as_of 08:14:59Z]
+deriv: funding_8h=+0.0310% pctile_30d=100 | oi_chg_24h=+14.0% | basis=n/a [as_of 08:14:58Z]
+liq: spread=6.0bps depth_1pct=$41k depth_2pct=$95k [as_of 08:15:00Z]
+events: listing_age_d=12 delist_notice=no unlock_30d=none
+risk_engine: state=ACTIVE heat=1.8%/3.0% new_entry=BLOCKED(listing_age<30d)
+position: P-0412 long entry=-1.10% stop=L2 tgt1=L1 R_open=+0.60 liq_dist=-14.5% risk=0.25%
+invalidation: "1h close below L2" (L2)
