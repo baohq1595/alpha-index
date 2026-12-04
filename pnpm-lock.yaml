@@ -261,6 +261,18 @@ importers:
         specifier: workspace:*
         version: link:../db
 
+  packages/risk:
+    dependencies:
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../db
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/signals:
     dependencies:
       '@alpha/core':

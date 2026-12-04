@@ -17,6 +17,10 @@ export const DEFAULT_RISK_CONFIG = {
   baseRiskPct: 0.5, maxRiskPct: 1, heatCapPct: 3, dailyLossR: 3, weeklyLossR: 6, maxNewEntriesPerDay: 6,
   maxCostR: 0.15, minStopTicks: 3, minStopPct: 0.3, maxBookShare: 0.1, maxLeverageAlt: 5, maxLeverageMajor: 10,
   cardTtlMs: 600_000, maxDriftR: 0.25, startingEquityUsd: '10000', maxEntrySlippagePct: 0.5,
+  // WP-14 (risk engine): multipliers, event-risk and state limits; older stored versions get these defaults
+  venueMult: 0.5, familyHalfMult: 0.5, drawdownMult: 0.5, drawdownMultPct: 5, reducingDrawdownPct: 10,
+  volTargetPct: 25, minListingAgeDays: 30, maxUnlockPct: 1, liqStopMultiple: 2, unknownBeta: 1.5,
+  reconMismatchHaltMs: 300_000, majors: ['BTC', 'ETH'],
 };
 export type RiskConfig = typeof DEFAULT_RISK_CONFIG;
 

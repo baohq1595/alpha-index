@@ -13,14 +13,14 @@ a decision changes, or an open item is closed.
 ## Where things stand
 
 R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) and
-WP-12 code (`trend@1.0.0` + backtest runner) and the core of WP-18 (family statistics and the promotion gate in every
-backtest report) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
+WP-12 code (`trend@1.0.0` + backtest runner), the core of WP-18 (family statistics and the promotion gate in every
+backtest report) and WP-14 (risk engine, not yet wired: the plan builder in WP-16 calls it) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
 perp_core backtest waits for the full backfill run. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at the WP-18 (core stats) commit:
+Checks at the WP-14 commit:
 
-- `pnpm check` (typecheck, lint with import boundaries, tests): 38 files, 279 tests pass.
+- `pnpm check` (typecheck, lint with import boundaries, tests): 41 files, 321 tests pass.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
 - Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
 - Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
@@ -47,6 +47,7 @@ Checks at the WP-18 (core stats) commit:
 | 11 | Signal family framework: `SignalFamily`, registry with frozen versions and `n_trials`, lifecycle, scanner, lookahead check | Done | WP-11 | a deliberately leaky family fails `checkNoLookahead`; a changed definition under an old version is refused |
 | 12 | `trend@1.0.0`, backtest runner on the paper broker with a simulated clock, `analysis-backfill` and `backtest` tools | Built; full perp_core run pending the backfill | WP-12 | trend signals equal an independent count over 5 years of ETH; lookahead check on real signals; runner: hand-checked fills and costs, a later bar never changes an earlier trade, delisting exit; 5-coin smoke run 58 s |
 | 18 (core) | `packages/ledger`: describe stats, block bootstrap CI, 2× costs, daily MTM returns, Sharpe, DSR, beta-adjusted alpha vs BTC (Newey–West), placebo, promotion gate; in every backtest report | Core built; gate/kill jobs, Ledger screen, `/scorecard` later | WP-18 | DSR = 0.900 on the paper's worked example; alpha, HAC errors, skew, kurtosis match statsmodels/scipy; 20 trades hand-checked in `describe`; the placebo simulator replays every runner trade (same exit, time, price; net R within 0.001) |
+| 14 | Risk engine: `checkDraft` (13 checks in the design order, 24 rejection codes, multipliers), trading-state machine and store, `risk_config` keys and validation | Done (not wired; WP-16 calls it) | WP-14 | every code has a unit case; one card hand-checked; fast-check: an approved card never breaks a limit (≈8% of 2,000 random drafts approved), HALTED/REDUCING approve nothing, HALTED leaves only by a clean /resume |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -207,6 +208,38 @@ Each of these is a choice made while building. Change the design doc, or the cod
 - 5-coin smoke run (BTC, ETH, SRM, BZRX, KEEP; 2021–Dec 2026): 89 trades in 58 s. Adding the delisted coins turned
   2021 from +1.4 R to −1.2 R: the survivorship effect the archive loader exists for. Not a result; the perp_core run is.
 
+### Risk engine (WP-14)
+
+- `packages/risk`: `checkDraft({ draft, market, account, config, configVersion })` is pure; the caller (WP-16's plan
+  builder) gathers everything as data. It runs every check and collects every failure (the design's "all failures are
+  collected for the message"); the size, liquidity, heat and leverage checks are skipped when the stop is unusable.
+  Returns a sized `PlanCard` or the rejections plus whatever was computed (`partial`) for the card.
+- 24 codes in `REJECT_CODES` (`STATE_*`, `FAMILY_STATUS`, `EVENT_*`, `STALE_FEED`, `STOP_*`, `VOL_UNKNOWN`,
+  `CROWDING_BRAKE`, `COST_TOO_HIGH`, `SIZE_*`, `LIQ_*`, `RISK_HEAT_CAP`, `LEV_*`, `LOSS_LIMIT_*`, `TURNOVER_CAP`,
+  `ACCOUNT_MODE`), each with a readable detail.
+- Choices where the design is silent or reads two ways:
+  - **Leverage:** "the lowest L whose liquidation distance is ≥ 2× the stop" is always 1x on its own. The free margin is
+    what forces leverage up, so L = max(1, ceil(notional ÷ free margin)), refused above the cap (10x BTC/ETH, 5x alts,
+    and the instrument and bracket maximums) or when (1/L − mmr) < 2× the stop distance. mmr from the bracket that
+    covers the notional.
+  - **Unknowns are refused or priced conservatively:** unknown listing date blocks longs; no 90-day vol blocks a
+    vol-multiplier family (`VOL_UNKNOWN`); unknown beta counts 1.5 in heat (`unknownBeta`); no depth figure is
+    `LIQ_NO_BOOK`; a funding credit does not lower the expected cost.
+  - Owner-drafted cards (no family) skip the family-status check. Turnover and account mode apply to the live broker
+    only. Base risk is min(baseRiskPct, maxRiskPct) before the multipliers; `validateRiskConfig` refuses a maxRiskPct
+    above 1%.
+- Trading states: `transition(state, event, config)` follows the design table, keeping why REDUCING was entered: a
+  loss-limit REDUCING lifts only when its period ends (`/resume` is refused with a reason); HALTED lifts only on
+  `/resume` after a clean reconciliation. `allows(state, action)`: new entries and loosening a stop only when ACTIVE.
+  `RiskStateStore` writes `risk_state_log` (reason code first) and audits every event, refused ones too.
+- New `risk_config` keys (multipliers, event limits, drawdown levels, `liqStopMultiple`, `unknownBeta`, `majors`) are in
+  `DEFAULT_RISK_CONFIG`; stored versions without them read the defaults.
+- The fast-check generator first produced no approvals at all, which made the main property vacuous; it is now
+  weighted towards valid drafts and a test asserts approvals and almost every code occur.
+- Not yet: the server still shows heat 0 and does not run the state jobs (drawdown, loss limits, reconciliation); the
+  backtest runner sizes on its own (0.5% of equity). Both move to the engine with WP-16. Crowding (funding and OI top
+  1%), 60-day beta, 90-day vol, depth within 1% and leverage brackets need their feeds; the engine takes them as data.
+
 ### Family statistics (WP-18 core)
 
 - `packages/ledger` holds the statistics as pure functions (`stats.ts`), the daily series (`daily.ts`), the placebo
@@ -296,7 +329,7 @@ Work to pick up, roughly in order of importance.
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → then WP-14, WP-16, WP-50
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → then WP-16, WP-50
 and the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
@@ -312,6 +345,8 @@ decided early: Telegram and the 72 h stream run need that host.
 - `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.
 - `packages/backtest`: `runBacktest`, `summarize`; `tools/backtest` is its CLI; `tools/backfill/src/analysis-cli.ts`
   is the analysis backfill.
+- `packages/risk`: `checkDraft`, `REJECT_CODES`, `chooseLeverage`, trading states (`transition`, `allows`,
+  `RiskStateStore`), `validateRiskConfig`.
 - `packages/ledger`: family statistics (`describe`, `blockBootstrapCi`, `deflatedSharpe`, `betaAlpha`,
   `promotionGate`), `dailySeries`, `runPlacebo`/`simulateTrade`, `familyReport`.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.

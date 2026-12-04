@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest';
+import { D } from '@alpha/core';
+import { DEFAULT_RISK_CONFIG } from '@alpha/db';
+import { checkDraft, chooseLeverage, REJECT_CODES, validateRiskConfig, type RejectCode, type RiskResult } from '../src/index.ts';
+import { ALT, input } from './helpers.ts';
+
+const codes = (r: RiskResult) => (r.verdict === 'rejected' ? r.rejections.map((x) => x.code) : []);
+
+describe('checkDraft', () => {
+  it('sizes a clean BTC long, checked by hand', () => {
+    const r = checkDraft(input());
+    if (r.verdict !== 'ok') throw new Error(JSON.stringify(r.rejections));
+    const c = r.card;
+    // 0.5% of 10,000 = 50 at risk over a 3,000 stop → 0.01666 BTC, floored to the 0.001 step
+    expect(c.riskPct).toBe(0.5);
+    expect(c.multipliers).toEqual([]);
+    expect(c.qty.toString()).toBe('0.016');
+    expect(c.notional.toString()).toBe('1600');
+    expect(c.riskAmount.toString()).toBe('48');
+    expect(c.stopDistPct).toBeCloseTo(3, 12);
+    // fees 2 × 5 bps + slippage 2 × 7 bps + funding 1 bp × 72 h / 8 h = 33 bps of notional, over a 3% stop
+    expect(c.expCostR).toBeCloseTo(0.0033 / 0.03, 12);
+    expect(c.heatPct).toBeCloseTo(0.48, 12);
+    // 1,600 notional fits 10,000 free margin at 1x; liquidation ≈ 1 − 0.4% away
+    expect(c.leverage).toBe(1);
+    expect(c.liqDistPct).toBeCloseTo(99.6, 12);
+    expect(c.riskConfigVersion).toBe(1);
+  });
+
+  it('applies the multipliers from the design table and caps base risk at 1%', () => {
+    const one = (o: Parameters<typeof input>[0]) => {
+      const r = checkDraft(input(o));
+      return r.verdict === 'ok' ? r.card.riskPct : r.partial.riskPct;
+    };
+    expect(one({ market: { inPerpCore: false } })).toBe(0.25);
+    expect(one({ market: { isAlpha: true } })).toBe(0.25);
+    expect(one({ draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live_half', volMultiplier: false } } })).toBe(0.25);
+    expect(one({ account: { equity: D(9_500), peakEquity: D(10_000) } })).toBe(0.25); // exactly −5%
+    expect(one({ account: { equity: D(9_501), peakEquity: D(10_000) } })).toBe(0.5);
+    // trend opts in to the volatility multiplier: min(1, 25% / 50%)
+    expect(one({ draft: { family: { id: 'trend', versionId: 'trend@1.0.0', status: 'paper', volMultiplier: true } } })).toBe(0.25);
+    expect(one({ draft: { family: { id: 'trend', versionId: 'trend@1.0.0', status: 'paper', volMultiplier: true } }, market: { realisedVol90dPct: 20 } })).toBe(0.5);
+    // all at once multiply
+    expect(one({ market: { inPerpCore: false }, account: { equity: D(9_000), peakEquity: D(10_000) } })).toBe(0.125);
+    expect(one({ config: { baseRiskPct: 3 } })).toBe(1);
+  });
+
+  // one draft per code, each failing for exactly the reason named
+  const cases: Array<[RejectCode, Parameters<typeof input>[0]]> = [
+    ['STATE_HALTED', { account: { state: 'HALTED' } }],
+    ['STATE_REDUCING', { account: { state: 'REDUCING' } }],
+    ['FAMILY_STATUS', { draft: { family: { id: 'trend', versionId: 'trend@1.0.0', status: 'research', volMultiplier: false } } }],
+    ['EVENT_LISTING_AGE', { market: { listingAgeDays: 12 } }],
+    ['EVENT_DELIST_NOTICE', { market: { delistNotice: true } }],
+    ['EVENT_UNLOCK', { market: { unlockPct30d: 2.5 } }],
+    ['STALE_FEED', { market: { staleFeeds: ['book'] } }],
+    ['STOP_WRONG_SIDE', { draft: { stop: D(101_000) } }],
+    ['STOP_TOO_CLOSE', { draft: { stop: D(99_800) } }],
+    ['VOL_UNKNOWN', { draft: { family: { id: 'trend', versionId: 'trend@1.0.0', status: 'paper', volMultiplier: true } }, market: { realisedVol90dPct: null } }],
+    ['CROWDING_BRAKE', { market: { crowded: true } }],
+    ['COST_TOO_HIGH', { draft: { stop: D(99_500) } }],
+    ['SIZE_ZERO', { account: { equity: D(1), peakEquity: D(1), availableMargin: D(1) } }],
+    ['SIZE_BELOW_MIN_NOTIONAL', { draft: { instrument: ALT, entry: D(1), stop: D('0.95') }, account: { equity: D(10), peakEquity: D(10), availableMargin: D(10) }, market: { listingAgeDays: 900 } }],
+    ['LIQ_NO_BOOK', { market: { depth1Pct: null } }],
+    ['LIQ_BOOK_SHARE', { market: { depth1Pct: { bids: D(1e9), asks: D(10_000) } } }],
+    ['RISK_HEAT_CAP', { account: { open: [{ instrument: 'binance-usdm:ETHUSDT', side: 'long', riskAmount: D(280), beta60d: 0.8 }] } }],
+    ['LEV_NO_BRACKET', { market: { brackets: [] } }],
+    ['LEV_CAP', { account: { availableMargin: D(100) } }],
+    ['LEV_LIQ_TOO_CLOSE', { draft: { stop: D(70_000) }, account: { availableMargin: D(60) } }],
+    ['LOSS_LIMIT_DAILY', { account: { lossTodayR: 3 } }],
+    ['LOSS_LIMIT_WEEKLY', { account: { lossWeekR: 6.2 } }],
+    ['TURNOVER_CAP', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { newLiveEntriesToday: 6 } }],
+    ['ACCOUNT_MODE', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { mode: { margin: 'cross', positionMode: 'one_way', multiAssets: false } } }],
+  ];
+  it.each(cases)('rejects with %s', (code, o) => {
+    const r = checkDraft(input(o));
+    expect(r.verdict).toBe('rejected');
+    expect(codes(r)).toEqual([code]);
+    if (r.verdict === 'rejected') expect(r.rejections[0]!.detail.length).toBeGreaterThan(5);
+  });
+  it('has a case for every code', () => {
+    expect(new Set(cases.map((c) => c[0]))).toEqual(new Set(REJECT_CODES));
+  });
+
+  it('collects every failure, and skips the size checks once the stop is bad', () => {
+    const r = checkDraft(input({ account: { state: 'REDUCING', lossTodayR: 4 }, market: { delistNotice: true }, draft: { stop: D(100_500) } }));
+    expect(codes(r)).toEqual(['STATE_REDUCING', 'EVENT_DELIST_NOTICE', 'STOP_WRONG_SIDE', 'LOSS_LIMIT_DAILY']);
+    if (r.verdict === 'rejected') expect(r.partial.qty).toBeUndefined();
+  });
+
+  it('treats shorts by their own rules: no listing-age, unlock or crowding block; funding paid by longs is a credit', () => {
+    const r = checkDraft(input({ draft: { side: 'short', stop: D(103_000) }, market: { listingAgeDays: 3, unlockPct30d: 5, crowded: true, fundingRate8h: 0.001 } }));
+    if (r.verdict !== 'ok') throw new Error(JSON.stringify(r.rejections));
+    expect(r.card.expCostR).toBeCloseTo(0.0024 / 0.03, 12); // fees and slippage only: the funding credit is not counted on
+  });
+
+  it('weights heat by beta floored at 1, an unknown beta at 1.5, and never nets opposite sides', () => {
+    const open = [
+      { instrument: 'a', side: 'long' as const, riskAmount: D(50), beta60d: 2 }, // counts 100
+      { instrument: 'b', side: 'long' as const, riskAmount: D(50), beta60d: 0.3 }, // counts 50
+      { instrument: 'c', side: 'long' as const, riskAmount: D(20), beta60d: null }, // counts 30
+      { instrument: 'd', side: 'short' as const, riskAmount: D(200), beta60d: 1 }, // other side: ignored, not netted
+    ];
+    const r = checkDraft(input({ account: { open } }));
+    if (r.verdict !== 'ok') throw new Error(JSON.stringify(r.rejections));
+    expect(r.card.heatPct).toBeCloseTo((100 + 50 + 30 + 48) / 100, 12);
+  });
+
+  it('caps leverage at 10x on majors and 5x on alts', () => {
+    const alt = (margin: number) => checkDraft(input({ draft: { instrument: ALT, entry: D(150), stop: D(145) }, account: { availableMargin: D(margin) } }));
+    // 0.5% of 10,000 over a 5 stop = 10 SOL = 1,500 notional
+    const ok = alt(300);
+    expect(ok.verdict === 'ok' && ok.card.leverage).toBe(5);
+    expect(codes(alt(299))).toEqual(['LEV_CAP']);
+    const btc = checkDraft(input({ account: { availableMargin: D(160) } }));
+    expect(btc.verdict === 'ok' && btc.card.leverage).toBe(10);
+  });
+
+  it('picks the bracket by notional and the lowest leverage the free margin allows', () => {
+    const brackets = [{ notionalCap: 1_000, maxLeverage: 20, mmr: 0.01 }, { notionalCap: 5_000, maxLeverage: 10, mmr: 0.025 }];
+    expect(chooseLeverage(800, 1_000, 0.02, 10, brackets, 2)).toEqual({ leverage: 1, liqDistFrac: 0.99, mmr: 0.01 });
+    expect(chooseLeverage(3_000, 1_000, 0.02, 10, brackets, 2)).toMatchObject({ leverage: 3, mmr: 0.025 });
+    expect(chooseLeverage(3_000, 1_000, 0.2, 10, brackets, 2)).toMatchObject({ error: 'LEV_LIQ_TOO_CLOSE' }); // 1/3 − 2.5% < 40%
+    expect(chooseLeverage(6_000, 1_000, 0.02, 10, brackets, 2)).toMatchObject({ error: 'LEV_NO_BRACKET' });
+    expect(chooseLeverage(3_000, 0, 0.02, 10, brackets, 2)).toMatchObject({ error: 'LEV_CAP' });
+  });
+
+  it('only checks account mode and turnover on the live broker, and spot has no leverage', () => {
+    const paper = checkDraft(input({ account: { mode: null, newLiveEntriesToday: 50 } }));
+    expect(paper.verdict).toBe('ok');
+    const spot = checkDraft(input({ draft: { instrument: { ...ALT, market: 'spot' }, entry: D(150), stop: D(145) }, market: { brackets: [] } }));
+    expect(spot.verdict === 'ok' && spot.card.leverage).toBeNull();
+  });
+});
+
+describe('risk_config', () => {
+  it('accepts the defaults and refuses inconsistent or unknown keys', () => {
+    expect(validateRiskConfig(DEFAULT_RISK_CONFIG)).toEqual(DEFAULT_RISK_CONFIG);
+    expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, baseRiskPct: 0.8, maxRiskPct: 0.6 })).toThrow(/baseRiskPct/);
+    expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, maxRiskPct: 2, baseRiskPct: 2 })).toThrow(/hard cap/);
+    expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, venueMult: 1.5 })).toThrow(/venueMult/);
+    expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, typo: 1 })).toThrow();
+  });
+});
