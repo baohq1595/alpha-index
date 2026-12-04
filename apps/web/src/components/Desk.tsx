@@ -10,6 +10,8 @@ import { ictClock } from './format';
 import { HealthStrip } from './HealthStrip';
 import { LevelsTable } from './LevelsTable';
 
+const CHART_LEVELS = 8;
+
 const HISTORY_BARS = 500;
 const HEALTH_POLL_MS = 10_000;
 const SNAPSHOT_POLL_MS = 60_000;
@@ -145,7 +147,11 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   });
 
   const levelItems = useMemo(() => snap?.levels.items ?? [], [snap]);
-  const levels = useMemo(() => levelItems.map(toLevelLine), [levelItems]);
+  // The chart shows the nearest levels only, the same 8 the plan view gives the copilot; the table lists all of them.
+  const levels = useMemo(
+    () => [...levelItems].sort((x, y) => Math.abs(x.distPct) - Math.abs(y.distPct)).slice(0, CHART_LEVELS).map(toLevelLine),
+    [levelItems],
+  );
 
   return (
     <div className="flex h-full flex-col">

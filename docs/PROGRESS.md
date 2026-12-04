@@ -69,7 +69,8 @@ node --import tsx apps/server/src/main.ts   # API on HTTP_BIND, default 127.0.0.
 
 - Without Telegram set up, put `NOTIFIERS=` (empty) in `.env`.
 - Every `/api` and `/stream` request needs `Authorization: Bearer $ADMIN_TOKEN`; the web desk asks for it once.
-- Until the backfill has built `perp_core@binance-usdm`, the server watches only BTCUSDT and ETHUSDT.
+- Until the backfill has built `perp_core@binance-usdm`, the server watches only BTCUSDT and ETHUSDT. What it
+  watches is published as the universe `watch@<venue>`, which the web picker lists.
 - Web dev server: `pnpm --filter @alpha/web dev` (proxies to 127.0.0.1:8790). `VITE_CHART=lightweight` swaps
   the chart library.
 
@@ -87,6 +88,10 @@ Each of these is a choice made while building. Change the design doc, or the cod
   stream. On BTC and ETH even 500 levels do not reach 1% from mid, so those values are a lower bound there.
 - `basisPct` in the snapshot is `null` (no index price fetched yet). `oiChg24hPct` is `null` until 24 h of
   open interest has been collected live (the public API keeps only 30 days, so there is no backfill for it).
+- Freshness counts only watched instruments (spot sends prices for every symbol that traded, so quiet ones
+  would show as stale). `/api/health` jobs list only the jobs this run performs, not rows left by an earlier config.
+- The web chart draws the 8 nearest levels (the plan view's count); the levels table lists all of them.
+  `index.html` is served `no-cache` so a rebuilt web app reaches the browser.
 - A notifier that cannot connect never stops the server: it retries from 30 s up to 15 min, and the error shows
   in `/api/health` jobs.
 
@@ -146,12 +151,11 @@ Work to pick up, roughly in order of importance.
    403 block page). Do not work around it; run Telegram from a personal machine or the VPS (spike S10).
 3. **Full backfill not run** (R0 exit). Perps delisted before mid-2022 are missing from exchangeInfo; they need a
    loader for the public dumps at data.binance.vision (steps in the header of `tools/backfill/src/backfill.ts`).
-4. **Spot venue not run live** end to end (it loads instruments and streams, but no live smoke check was done).
-5. **Candlestick patterns are not stored.** `ta_frames` has no `patterns_json`; add it (migration 0003)
+4. **Candlestick patterns are not stored.** `ta_frames` has no `patterns_json`; add it (migration 0003)
    before the snapshot's `candles` block (R4) or WP-13 families need them.
-6. **Notifier port has no edit-message call.** R1 approval cards need one (`editMessage?` on `Notifier`, or
+5. **Notifier port has no edit-message call.** R1 approval cards need one (`editMessage?` on `Notifier`, or
    `editOriginal` on `CommandReply`).
-7. **Small shared-file clean-ups the agents asked for:**
+6. **Small shared-file clean-ups the agents asked for:**
    - `Instrument.delistAt?` filled from the delivery date (more exact than the last traded bar).
    - `MarketRepo` helpers so the backfill stops using raw SQL: `lastFundingTime`, `countCandles`,
      `resetUniverseFrom`, `lastTradedClose`.
@@ -159,7 +163,7 @@ Work to pick up, roughly in order of importance.
      `adapters/analysis-talib-py` (its no-future test imports them by relative path).
    - `@alpha/notify` as a dependency of `adapters/notify-telegram` (its smoke script imports by path).
    - Trades table columns for stop and target levels (removes the audit-row lookup).
-8. **Vela chart**: level lines outside the visible price range stay off-screen until you scroll
+7. **Vela chart**: level lines outside the visible price range stay off-screen until you scroll
    (lightweight-charts rescales).
 
 ## Next work (R1, from the build plan)

@@ -19,6 +19,8 @@ export interface ServerDeps {
   feeds(): FeedHealth[];
   analysisHealthy(): boolean;
   openTrades?(): number;
+  /** job rows to show; default every row in the trading DB */
+  jobs?(): Array<{ job: string; lastOkAt: number | null; lastError: string | null }>;
   /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
   webDist?: string;
 }
@@ -68,7 +70,7 @@ export function createApp(d: ServerDeps): express.Express {
     res.json({
       ok: analysis.healthy && feeds.every((f) => f.connected && f.stale.length === 0),
       mode: d.mode, tradingState, now: d.clock.now(), feeds,
-      jobs: d.trading.jobs().map(({ job, lastOkAt, lastError }) => ({ job, lastOkAt, lastError })),
+      jobs: (d.jobs?.() ?? d.trading.jobs()).map(({ job, lastOkAt, lastError }) => ({ job, lastOkAt, lastError })),
       analysis,
     });
   });
@@ -108,8 +110,13 @@ export function createApp(d: ServerDeps): express.Express {
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'NOT_FOUND', 'no such endpoint')));
 
   if (d.webDist) {
-    app.use(express.static(d.webDist, { index: 'index.html', maxAge: '1h' }));
-    app.get(/^\/(?!api\/|stream).*/, (_req, res) => res.sendFile('index.html', { root: d.webDist }));
+    // hashed assets are immutable; index.html must never be cached or a rebuild does not reach the browser
+    const noCache = (res: Response) => res.set('Cache-Control', 'no-cache');
+    app.use(express.static(d.webDist, {
+      index: 'index.html', maxAge: '1h',
+      setHeaders: (res, path) => { if (path.endsWith('index.html')) noCache(res); },
+    }));
+    app.get(/^\/(?!api\/|stream).*/, (_req, res) => { noCache(res); res.sendFile('index.html', { root: d.webDist }); });
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

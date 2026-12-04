@@ -17,6 +17,8 @@ import { depthStats } from './depth.ts';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
 const FALLBACK_WATCH = ['BTCUSDT', 'ETHUSDT'];
+/** what the server streams and analyses on a venue; the web picker lists it */
+export const watchUniverse = (venue: string): string => `watch@${venue}`;
 const DEPTH_SAMPLE_MS = 60_000;
 const DEPTH_SAMPLE_LEVELS = 500;
 const LOOP_MS = 5_000;
@@ -68,6 +70,9 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   let notifierRetry: NodeJS.Timeout | undefined;
   let server: Server | undefined;
   let busy = false;
+  /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
+  const activeJobs = new Set<string>();
+  const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
 
   for (const id of cfg.VENUES) {
     const kind = VENUE_KINDS[id];
@@ -81,6 +86,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   }
 
   const job = async (name: string, fn: () => Promise<void>) => {
+    activeJobs.add(name);
     try {
       await fn();
       trading.jobOk(name, clock.now());
@@ -113,7 +119,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     } else {
       v.lastEventAt = now;
     }
-    freshness.ingest(e);
+    if (e.kind !== 'markPrice' || v.watch.includes(e.instrument)) freshness.ingest(e);
     if (e.kind === 'markPrice') {
       marks.set(e.instrument, { price: e.price, ts: e.ts });
       if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
@@ -202,7 +208,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       status: async (): Promise<StatusSnapshot> => ({
         tradingState: trading.tradingState(), mode: cfg.MODE, openTrades: 0,
         feeds: feeds().map((f) => ({ venue: f.venue, connected: f.connected, staleFeeds: f.stale })),
-        jobs: trading.jobs(),
+        jobs: currentJobs(),
       }),
     };
     router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
@@ -211,6 +217,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     // A chat service that cannot be reached (blocked network, outage) must never stop the desk: log, show it in
     // /api/health jobs, and retry with backoff. Only the message is logged; the nested error carries the request URL.
     const tryStart = async (attempt: number): Promise<void> => {
+      activeJobs.add('notifier');
       try {
         await notifier.start();
         alerts = new AlertQueue({ notifiers: [notifier], clock, log });
@@ -232,6 +239,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       for (const [id, v] of venues) {
         await loadInstruments(id, v);
         v.watch = watchList(id);
+        market.setUniverse(watchUniverse(id), v.watch, clock.now());
         log.info({ venue: id, watch: v.watch.length }, 'watch list');
         subscribe(id, v);
         timers.push(setInterval(() => void job(`instruments:${id}`, () => loadInstruments(id, v)), v.data.schedule.exchangeInfoSyncMs));
@@ -244,7 +252,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       await startNotifier();
       const app = createApp({
         mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds,
-        analysisHealthy: () => analysis.healthy(),
+        analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources: {
           market, analysisVersion: cfg.ANALYSIS_VERSION, levels: (i) => analysis.levels(i), risk: riskView,
           pxRef: (i) => { const m = marks.get(i); return m && { price: m.price, ts: m.ts, src: `${splitInstrumentId(i).venue}.mark` }; },
