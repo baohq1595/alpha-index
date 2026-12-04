@@ -12,7 +12,9 @@
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "server": "tsx apps/server/src/main.ts",
-    "backfill": "tsx tools/backfill/src/cli.ts"
+    "backfill": "tsx tools/backfill/src/cli.ts",
+    "analysis-backfill": "tsx tools/backfill/src/analysis-cli.ts",
+    "backtest": "tsx tools/backtest/src/cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

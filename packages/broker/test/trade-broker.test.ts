@@ -147,6 +147,18 @@ describe('TradeBroker on paper', () => {
     expect(sls.map((o) => [o.clientId.slice(-4), o.state, c(o.triggerPrice!)])).toEqual([['sl-1', 'cancelled', '95'], ['sl-2', 'working', '97']]);
   });
 
+  it('moveStop: 150 moves keep client ids unique and within 36 characters (a long daily trail)', async () => {
+    const { store, broker } = setup();
+    const id = await broker.openTrade(card());
+    for (let k = 1; k <= 150; k++) await broker.moveStop(id, D(95).plus(D(k).div(100)));
+    const sls = store.orders(id).filter((o) => o.role === 'sl');
+    expect(sls).toHaveLength(151);
+    expect(new Set(sls.map((o) => o.clientId)).size).toBe(151);
+    expect(Math.max(...sls.map((o) => o.clientId.length))).toBeLessThanOrEqual(36);
+    expect(sls.filter((o) => o.state === 'working').map((o) => c(o.triggerPrice!))).toEqual(['96.5']);
+    expect(sls.some((o) => o.clientId.endsWith('-sl-47'))).toBe(true); // seq 151 in base 36
+  });
+
   it('moveStop: modifies in place when capabilities.modifyTrigger', async () => {
     const { store, broker } = setup({ caps: { modifyTrigger: true } });
     const id = await broker.openTrade(card());

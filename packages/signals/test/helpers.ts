@@ -10,10 +10,12 @@ export const VERSION = 'analysis@1.0.0';
 
 export const signalRepo = (): SignalRepo => new SignalRepo(openDb(':memory:', 'trading'));
 
-/** Resample 1h bars into a longer timeframe (complete bars only). Test-data preparation, not a feature. */
+/** Resample bars into a longer timeframe (complete bars only). Test-data preparation, not a feature. */
 export function resample(bars: Candle[], tf: Tf): Candle[] {
-  if (tf === '1h') return bars;
-  const per = TF_MS[tf] / TF_MS['1h'];
+  const base = bars[0]!.tf;
+  if (tf === base) return bars;
+  const per = TF_MS[tf] / TF_MS[base];
+  if (per < 1) throw new Error(`cannot resample ${base} bars into ${tf}`);
   const groups = new Map<number, Candle[]>();
   for (const b of bars) {
     const k = barOpen(tf, b.openTime);
@@ -34,16 +36,17 @@ export function resample(bars: Candle[], tf: Tf): Candle[] {
   return out;
 }
 
-/** Candles, frames and events for the given timeframes, computed by the causal FakeEngine through AnalysisService. */
-export async function analysedHistory(bars1h: Candle[], tfs: Tf[], window = 100): Promise<HistoryStore> {
-  const inst = bars1h[0]!.instrument;
+/** Candles, frames and events for the given timeframes (and the bars' own), computed by the causal FakeEngine through AnalysisService. */
+export async function analysedHistory(bars: Candle[], tfs: Tf[], window = 100): Promise<HistoryStore> {
+  const inst = bars[0]!.instrument;
+  const base = bars[0]!.tf;
   const repo = marketRepo(inst);
-  const candles = [...new Set<Tf>(['1h', ...tfs])].flatMap((tf) => resample(bars1h, tf));
+  const candles = [...new Set<Tf>([base, ...tfs])].flatMap((tf) => resample(bars, tf));
   for (const c of candles) repo.insertCandles([c], c.closeTime + 10_000);
   const svc = new AnalysisService({ repo, engine: new FakeEngine(), clock: new ManualClock(Number.MAX_SAFE_INTEGER - 1), window });
   const frames = [];
   const events = [];
-  for (const tf of new Set<Tf>(['1h', ...tfs])) {
+  for (const tf of new Set<Tf>([base, ...tfs])) {
     const own = candles.filter((c) => c.tf === tf);
     if (own.length < 2) continue;
     await backfillAnalysis(svc, repo, inst, tf, own[0]!.closeTime, own.at(-1)!.closeTime);

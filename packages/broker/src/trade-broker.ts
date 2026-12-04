@@ -458,8 +458,10 @@ export class TradeBroker {
     }
   }
 
+  /** `${tradeId}-${role}-${seq}` with seq in base 36: a daily-trailed stop reaches seq 100 in about 3 months, and the
+   *  decimal form would then pass the 36-character venue limit; base 36 fits 1,295 moves in the same 2 characters. */
   private clientId(tradeId: string, role: OrderRole, seq: number): string {
-    const id = `${tradeId}-${role}-${seq}`;
+    const id = `${tradeId}-${role}-${seq.toString(36)}`;
     const c = this.x.capabilities.clientId;
     if (id.length > c.maxLen || !new RegExp(c.pattern).test(id)) throw new AppError('BAD_CLIENT_ID', `${id} does not fit the venue client id rule`);
     return id;

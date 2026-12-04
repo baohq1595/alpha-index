@@ -532,7 +532,7 @@ interface Broker {                     // one class, TradeBroker, over any Venue
   flattenAll(reason: 'panic' | 'halt'): Promise<void>;
   reconcile(): Promise<ReconcileReport>;
 }
-// Our client IDs: `${tradeId}-${role}-${seq}`, role ∈ {en, sl, tp1, tp2, x}, ≤ 36 chars.
+// Our client IDs: `${tradeId}-${role}-${seq}` (seq in base 36), role ∈ {en, sl, tp1, tp2, x}, ≤ 36 chars.
 // The adapter maps them to the venue format and stores both (orders.client_id, orders.venue_client_id):
 // Binance uses ours as is; Hyperliquid cloid = '0x' + first 16 bytes of sha256(ours) in hex.
 ```

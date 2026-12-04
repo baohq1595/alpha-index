@@ -9,8 +9,8 @@ import { MarketRepo, openDb } from '@alpha/db';
 
 const FIXTURES = fileURLToPath(new URL('../../../tools/ta-fixtures/fixtures/', import.meta.url));
 
-export function loadBars(symbol: string): Candle[] {
-  const fx = JSON.parse(readFileSync(`${FIXTURES}bars/${symbol}-1h.json`, 'utf8')) as {
+export function loadBars(symbol: string, tf: '1h' | '1d' = '1h'): Candle[] {
+  const fx = JSON.parse(readFileSync(`${FIXTURES}bars/${symbol}-${tf}.json`, 'utf8')) as {
     instrument: string; tf: string;
     bars: Array<{ openTime: number; closeTime: number; open: string; high: string; low: string; close: string; volume: string; quoteVolume: string }>;
   };
@@ -45,6 +45,25 @@ const eid = (r: AnalysisRequest, kind: string, drawnAt: number) =>
  * A causal test double: a swing high/low is a bar whose high/low is the extreme of the 3 bars on each side, reported
  * once the 3 bars after it exist, in the newer half of the window. Frame values are a few plain numbers.
  */
+/**
+ * Plain-number stand-ins for the engine's donchHi50 / donchLo50 / atr20 (max high, min low and mean true range over
+ * the window's last bars, current bar included, as TA-Lib MAX/MIN/ATR do). Null until 50 / 21 bars exist.
+ */
+function trendKeys(b: Bar[]): Record<string, number | null> {
+  const last50 = b.slice(-50);
+  const tr = b.slice(-20).map((x, k, arr) => {
+    const prev = k === 0 ? b[b.length - 21] : arr[k - 1];
+    const hi = x.high.toNumber();
+    const lo = x.low.toNumber();
+    return prev ? Math.max(hi - lo, Math.abs(hi - prev.close.toNumber()), Math.abs(lo - prev.close.toNumber())) : hi - lo;
+  });
+  return {
+    donchHi50: b.length >= 50 ? Math.max(...last50.map((x) => x.high.toNumber())) : null,
+    donchLo50: b.length >= 50 ? Math.min(...last50.map((x) => x.low.toNumber())) : null,
+    atr20: b.length >= 21 ? tr.reduce((s, x) => s + x, 0) / tr.length : null,
+  };
+}
+
 export class FakeEngine implements AnalysisEngine {
   readonly id = 'fake';
   calls = 0;
@@ -66,7 +85,7 @@ export class FakeEngine implements AnalysisEngine {
     return {
       frame: {
         instrument: r.instrument, tf: r.tf, closeTime: last.closeTime, version: r.version,
-        values: { atr14: 100, bars: b.length, close: last.close.toNumber() }, structure: 'unknown', warm: b.length >= 20,
+        values: { atr14: 100, bars: b.length, close: last.close.toNumber(), ...trendKeys(b) }, structure: 'unknown', warm: b.length >= 20,
       },
       events, patterns: [],
     };

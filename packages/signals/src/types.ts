@@ -8,7 +8,10 @@ export type Universe = 'perp_core' | 'perp_all' | 'spot_watch' | 'alpha_watch';
 /** How the plan builder (WP-16) turns a signal into stop, targets and a time stop, from levels or ATR. */
 export interface ExitTemplate {
   stop: 'level' | { atrMult: number };
+  /** frame key of the ATR that atrMult stops and the trail use (default 'atr14') */
+  atrKey?: string;
   targets: Array<'level' | { r: number }>;
+  /** trailing stop: atrMult × the family's ATR (at each close) from the best close since entry */
   trail?: { atrMult: number };
   maxHoldBars?: number;
 }

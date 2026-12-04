@@ -52,7 +52,7 @@ export function evaluateFamily(
     if (!last || last.closeTime !== t) return { kind: 'skip', reason: 'stale_candles' };
     const frame = m.frameAt(instrument, tf, f.analysisVersion, t);
     if (!frame || frame.closeTime !== t) return { kind: 'skip', reason: 'analysis_stale' };
-    const snap = snapshot({ ...src, analysisVersion: f.analysisVersion }, instrument, t);
+    const snap = snapshot({ ...src, analysisVersion: f.analysisVersion }, instrument, t, asOf);
     const draft = f.evaluate(snap, closedBars(m, instrument, tf, t, f.analysisVersion, asOf));
     if (!draft) return { kind: 'none' };
     const bad = badDraft(draft);

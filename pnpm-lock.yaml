@@ -163,6 +163,25 @@ importers:
         specifier: workspace:*
         version: link:../db
 
+  packages/backtest:
+    dependencies:
+      '@alpha/broker':
+        specifier: workspace:*
+        version: link:../broker
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../db
+      '@alpha/signals':
+        specifier: workspace:*
+        version: link:../signals
+    devDependencies:
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../analysis
+
   packages/broker:
     dependencies:
       '@alpha/contract-tests':
@@ -241,9 +260,15 @@ importers:
 
   tools/backfill:
     dependencies:
+      '@alpha/adapter-analysis-talib-py':
+        specifier: workspace:*
+        version: link:../../adapters/analysis-talib-py
       '@alpha/adapter-venue-binance':
         specifier: workspace:*
         version: link:../../adapters/venue-binance
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../../packages/analysis
       '@alpha/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -253,6 +278,24 @@ importers:
       '@alpha/marketdata':
         specifier: workspace:*
         version: link:../../packages/marketdata
+
+  tools/backtest:
+    dependencies:
+      '@alpha/adapter-venue-binance':
+        specifier: workspace:*
+        version: link:../../adapters/venue-binance
+      '@alpha/backtest':
+        specifier: workspace:*
+        version: link:../../packages/backtest
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@alpha/signals':
+        specifier: workspace:*
+        version: link:../../packages/signals
 
   tools/contract-tests:
     dependencies:

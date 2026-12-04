@@ -1,0 +1,9 @@
+{
+  "name": "@alpha/backtest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/broker": "workspace:*", "@alpha/signals": "workspace:*" },
+  "devDependencies": { "@alpha/analysis": "workspace:*" }
+}

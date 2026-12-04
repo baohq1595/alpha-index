@@ -12,13 +12,14 @@ a decision changes, or an open item is closed.
 
 ## Where things stand
 
-R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) from R1,
-and the archive loader for old delisted perps (no survivorship bias in backtests). R0 is **not exited
+R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) and
+WP-12 code (`trend@1.0.0` + backtest runner) from R1, and the archive loader for old delisted perps (no survivorship
+bias in backtests). The full perp_core backtest waits for the full backfill run. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at the delisted-loader commit:
+Checks at the WP-12 commit:
 
-- `pnpm check` (typecheck, lint with import boundaries, tests): 34 files, 254 tests pass.
+- `pnpm check` (typecheck, lint with import boundaries, tests): 36 files, 261 tests pass.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
 - Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
 - Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
@@ -43,6 +44,7 @@ Checks at the delisted-loader commit:
 | 48 | `analysis-talib-py` adapter, `AnalysisService` | Done | `1af693b` | contract suite on the real worker; kill → restart |
 | 49 | Structure events, levels builder, no-future check | Done | `1af693b` | leaky engine fails `checkReplayEqualsLive` |
 | 11 | Signal family framework: `SignalFamily`, registry with frozen versions and `n_trials`, lifecycle, scanner, lookahead check | Done | WP-11 | a deliberately leaky family fails `checkNoLookahead`; a changed definition under an old version is refused |
+| 12 | `trend@1.0.0`, backtest runner on the paper broker with a simulated clock, `analysis-backfill` and `backtest` tools | Built; full perp_core run pending the backfill | WP-12 | trend signals equal an independent count over 5 years of ETH; lookahead check on real signals; runner: hand-checked fills and costs, a later bar never changes an earlier trade, delisting exit; 5-coin smoke run 58 s |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -76,6 +78,14 @@ node --import tsx apps/server/src/main.ts   # API on HTTP_BIND, default 127.0.0.
   watches is published as the universe `watch@<venue>`, which the web picker lists.
 - Web dev server: `pnpm --filter @alpha/web dev` (proxies to 127.0.0.1:8790). `VITE_CHART=lightweight` swaps
   the chart library.
+
+Backtest (stop the server first: these write to the same `data/market.db`):
+
+```bash
+pnpm backfill -- --venue binance-usdm --tf 1h,4h,1d --since 2021-01-01          # candles, funding, perp_core
+pnpm analysis-backfill -- --venue binance-usdm --tf 1d --universe perp_core   # frames for every member, resumable
+pnpm backtest -- --family trend@1.0.0 --from 2021-01-01                        # run folder under data/backtests/
+```
 
 ## Decisions and deviations from the design
 
@@ -169,6 +179,32 @@ Each of these is a choice made while building. Change the design doc, or the cod
 - AlertQueue extras: a higher severity than the last one sent for a key goes out at once; the suppressed count
   is appended to the next message; alerts without a key are deduplicated on their text.
 
+### trend@1.0.0 and the backtest runner (WP-12)
+
+- **Breakout on highs and lows, not closes.** The design text says "close breaks the highest close of the last 50
+  days" but also pins analysis@1.0.0's Donchian 50, which is TA-Lib MAX(high)/MIN(low) over the bar itself.
+  Families never compute indicators, so trend reads the previous bar's `donchHi50`/`donchLo50` (the prior 50 days'
+  high and low) and the current `atr20`. No new analysis version needed.
+- **Sizing until WP-14:** risk = 0.5% of current equity, size floored to the step. The volatility multiplier needs a
+  90-day realised vol that frames do not carry yet; it comes with the risk engine. Results in R do not depend on it.
+- **The runner uses the live code paths:** `SignalScanner` → `evaluateFamily` → `snapshot`, and `TradeBroker` over
+  `PaperExecution`, on a manual clock. Only the market is simulated: one-level books at mid ± (2 bps half spread +
+  5 bps backtest extra on perp_core), so fills match `backtestFill`; taker fees from `fee_schedule`; stored funding.
+  Entry at the next open; a stop hit is placed on the 1h bars (gap → fill at that bar's open); the trail ratchets at
+  each close and exits at the close if it is already through it (a venue would refuse that stop); a symbol whose data
+  ends is closed at its last bar ('delisting'); open trades are closed at the end ('time'). Every symbol counts as
+  tradable while it has bars (paper otherwise refuses entries on today's delisted symbols).
+- `ExitTemplate.atrKey` names the frame ATR that atrMult stops and the trail use (trend: `atr20`).
+- `snapshot()` takes `asOf` (default t); scans pass their scan time. Backfilled rows were ingested today, so with
+  asOf = t the snapshot found no reference price; live scans now also get the bar that just closed (open item 8).
+  The reference price falls back to the finest stored timeframe (15m, then 1h, 4h, 1d).
+- **Broker fix:** stop client ids carry the sequence in base 36. A daily-trailed stop reaches move 100 in about three
+  months, and `trd_<26>-sl-100` is 37 characters, over Binance's 36. Base 36 fits 1,295 moves.
+- `pnpm analysis-backfill` runs frames for every member a universe ever had (from one bar before its first
+  membership to its last bar) through `AnalysisService` with N workers; resumable. About 90 frames/s with 4 workers.
+- 5-coin smoke run (BTC, ETH, SRM, BZRX, KEEP; 2021–Dec 2026): 89 trades in 58 s. Adding the delisted coins turned
+  2021 from +1.4 R to −1.2 R: the survivorship effect the archive loader exists for. Not a result; the perp_core run is.
+
 ### Delisted perps (archive loader)
 
 - exchangeInfo omits USDT-M perps delisted before mid-2022, so the live API alone gives a 2021–2022 universe of
@@ -212,16 +248,18 @@ Work to pick up, roughly in order of importance.
    - Trades table columns for stop and target levels (removes the audit-row lookup).
 7. **Vela chart**: level lines outside the visible price range stay off-screen until you scroll
    (lightweight-charts rescales).
-8. **Snapshot reference price at a bar close.** Without a mark price, `snapshot()` takes the last 15m close with
-   `asOf = t`, which excludes the bar closing at t (it is written 10 s later), so pxRef is one 15m bar old. Decide
-   before WP-16 whether to read it at the scan time instead.
+8. **Snapshot reference price at a bar close.** Scans now pass their scan time (WP-12). The API's `/snapshot`
+   still reads with `asOf = t`, so it shows the previous bar's close; switch it when WP-16 builds plan cards.
 9. **Signal tests import the analysis test helpers by relative path** (`FakeEngine`), like the other cross-package
    test imports in item 6.
+10. **Backtest runner limits:** no fixed targets or level stops yet (trend needs neither); no heat or position caps
+    until WP-14; the spread is a flat 2 bps half spread; funding marks use the settlement's mark price or the bar close.
 
 ## Next work
 
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
-~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner) →
+~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
+the perp_core run follows the backfill) →
 the core of WP-18 (net R per trade, bootstrap CI, 2× costs, beta-adjusted alpha vs BTC) → then WP-14, WP-16, WP-50
 and the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
@@ -236,6 +274,8 @@ decided early: Telegram and the 72 h stream run need that host.
 - `packages/signals`: `SignalFamily`, `registerFamilies`, `changeFamilyStatus`, `evaluateFamily`, `SignalScanner`,
   `checkNoLookahead`, `ALL_FAMILIES` (`src/families/`). `packages/db` `SignalRepo` holds families, versions and signals.
 - `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.
+- `packages/backtest`: `runBacktest`, `summarize`; `tools/backtest` is its CLI; `tools/backfill/src/analysis-cli.ts`
+  is the analysis backfill.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
 - `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`: the only places SDKs,
   child processes and venue names may appear (lint enforces it).

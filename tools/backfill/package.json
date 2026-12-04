@@ -3,6 +3,15 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/marketdata": "workspace:*", "@alpha/adapter-venue-binance": "workspace:*" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alpha/core": "workspace:*",
+    "@alpha/db": "workspace:*",
+    "@alpha/marketdata": "workspace:*",
+    "@alpha/adapter-venue-binance": "workspace:*",
+    "@alpha/analysis": "workspace:*",
+    "@alpha/adapter-analysis-talib-py": "workspace:*"
+  }
 }

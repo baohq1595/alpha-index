@@ -13,7 +13,8 @@ beforeAll(async () => {
 });
 
 const range = (hist: HistoryStore, skip: number, tail: number) => {
-  const closes = hist.candles.filter((c) => c.tf === '1h').map((c) => c.closeTime);
+  const base = hist.candles[0]!.tf;
+  const closes = hist.candles.filter((c) => c.tf === base).map((c) => c.closeTime);
   return { from: closes[skip]!, to: closes.at(-1 - tail)! };
 };
 
@@ -49,9 +50,11 @@ describe('every family in ALL_FAMILIES', () => {
   for (const f of ALL_FAMILIES) {
     it(`${f.version} passes the lookahead check`, async () => {
       expect(f.analysisVersion).toBe(VERSION);
-      const hist = await analysedHistory(BARS, f.timeframes);
+      // daily families get five years of daily bars; the rest the 1h recording
+      const hist = await analysedHistory(f.timeframes.includes('1d') ? loadBars('ETHUSDT', '1d') : BARS, f.timeframes);
       const r = checkNoLookahead({ family: f, openRepo: () => marketRepo(instOf(hist)), history: hist, ...range(hist, 400, 48), levels: buildLevels });
       expect(r.diffs).toEqual([]);
+      expect(r.signals).toBeGreaterThan(10); // the check must see real signals to prove anything
     }, 120_000);
   }
 });

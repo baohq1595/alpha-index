@@ -23,7 +23,7 @@ export const DEFAULT_MAX_AGES: MaxAges = { barGraceMs: 60_000, oiMs: 10 * 60_000
 export interface SnapshotSources {
   market: MarketRepo;
   analysisVersion: string;
-  /** mark price (perp) or last trade (spot) known at t; when absent the last closed 15m close is used */
+  /** mark price (perp) or last trade (spot) known at t; when absent the close of the finest stored timeframe is used */
   pxRef?(instrument: InstrumentId, t: number): { price: Decimal; ts: number; src: string } | undefined;
   levels(input: LevelInput): Level[];
   risk(instrument: InstrumentId, t: number): RiskView;
@@ -34,12 +34,16 @@ export interface SnapshotSources {
 const STRUCTURE_PER_TF = 3;
 const LEVEL_EVENTS_PER_TF = 200;
 
-export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: number): Snapshot {
+/**
+ * `asOf` is when the reader runs (default t): candle rows ingested after it are invisible. A scan passes its scan time
+ * (bar close + lag), so the reference price is the close of the bar that just closed, not the one before.
+ */
+export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: number, asOf = t): Snapshot {
   const m = src.market;
   const ages = { ...DEFAULT_MAX_AGES, ...src.maxAges };
   const inst = m.instrument(instrument);
   if (!inst) throw new Error(`unknown instrument ${instrument}`);
-  const px = src.pxRef?.(instrument, t) ?? lastClose(m, instrument, t);
+  const px = src.pxRef?.(instrument, t) ?? lastClose(m, instrument, t, asOf);
   if (!px) throw new Error(`no reference price for ${instrument} at ${t}`);
   const v = src.analysisVersion;
 
@@ -92,9 +96,13 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
 /** sha256 of the canonical JSON: the same inputs always give the same hash. */
 export const snapshotHash = (s: Snapshot): string => sha256(canonicalJson(s));
 
-function lastClose(m: MarketRepo, instrument: InstrumentId, t: number): { price: Decimal; ts: number; src: string } | undefined {
-  const c = m.lastCandles(instrument, '15m', 1, t)[0] ?? m.lastCandles(instrument, '1h', 1, t)[0];
-  return c && { price: c.close, ts: c.closeTime, src: `candle_${c.tf}` };
+/** The close of the finest timeframe stored (15m live; 1h, 4h or 1d in backfilled history). */
+function lastClose(m: MarketRepo, instrument: InstrumentId, t: number, asOf: number): { price: Decimal; ts: number; src: string } | undefined {
+  for (const tf of ['15m', '1h', '4h', '1d'] as const) {
+    const c = m.lastCandles(instrument, tf, 1, t, asOf)[0];
+    if (c) return { price: c.close, ts: c.closeTime, src: `candle_${c.tf}` };
+  }
+  return undefined;
 }
 
 const num = (f: AnalysisFrame, k: string): number | null => {
