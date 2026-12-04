@@ -7,7 +7,7 @@ import {
 } from '@alpha/core';
 import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, type FeedKind } from '@alpha/marketdata';
-import type { LevelInput } from '@alpha/snapshot';
+import { snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
@@ -229,6 +229,11 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     }));
   }
 
+  const snapshotSources: SnapshotSources = {
+    market, analysisVersion: cfg.ANALYSIS_VERSION, levels: (i) => analysis.levels(i), risk: () => riskView(),
+    pxRef: (i) => { const m = marks.get(i); return m && { price: m.price, ts: m.ts, src: `${splitInstrumentId(i).venue}.mark` }; },
+  };
+
   const riskView = () => {
     const state = trading.tradingState();
     return { state, heatPct: 0, heatCapPct: trading.riskConfig().config.heatCapPct, newEntry: state === 'ACTIVE' ? ('ALLOWED' as const) : { blocked: [`state=${state}`] } };
@@ -251,6 +256,8 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       sources: {
         market, trading, store, mark: (i) => marks.get(i),
         staleFeeds: (i, now) => freshness.staleFeeds(now).filter((s) => s.instrument === i).map((s) => s.feed),
+        // level exits read the same levels the snapshot (and so the render and the chart) shows
+        levels: (i, t) => snapshot(snapshotSources, i, t).levels.items,
       },
       cards: new CardRepo(trading.db), signals, families, broker, clock, log,
       notify: async (m) => { await alerts?.push(m); },
@@ -317,10 +324,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       const app = createApp({
         mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
-        snapshotSources: {
-          market, analysisVersion: cfg.ANALYSIS_VERSION, levels: (i) => analysis.levels(i), risk: riskView,
-          pxRef: (i) => { const m = marks.get(i); return m && { price: m.price, ts: m.ts, src: `${splitInstrumentId(i).venue}.mark` }; },
-        },
+        snapshotSources,
         ...(deps.webDist ? { webDist: deps.webDist } : {}),
       });
       const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];

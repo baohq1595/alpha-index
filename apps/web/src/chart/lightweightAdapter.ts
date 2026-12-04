@@ -2,14 +2,17 @@ import {
   CandlestickSeries,
   ColorType,
   createChart,
+  createSeriesMarkers,
   LineStyle,
+  type ISeriesMarkersPluginApi,
+  type Time,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { applyTick } from './bars';
-import type { ChartAdapter, ChartBar, LevelLine } from './types';
+import type { ChartAdapter, ChartBar, EventMarker, LevelLine } from './types';
 
 const toLwc = (b: ChartBar) => ({ time: (b.time / 1000) as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close });
 
@@ -26,6 +29,7 @@ export class LightweightAdapter implements ChartAdapter {
   private readonly chart: IChartApi;
   private readonly series: ISeriesApi<'Candlestick'>;
   private lines: IPriceLine[] = [];
+  private readonly markers: ISeriesMarkersPluginApi<Time>;
   private last: ChartBar | undefined;
   private tfMs = 0;
 
@@ -44,6 +48,7 @@ export class LightweightAdapter implements ChartAdapter {
       wickDownColor: '#f23645',
       borderVisible: false,
     });
+    this.markers = createSeriesMarkers(this.series, []);
   }
 
   async setCandles(_instrument: string, tfMs: number, bars: ChartBar[]): Promise<void> {
@@ -66,6 +71,20 @@ export class LightweightAdapter implements ChartAdapter {
           title: l.label,
         }),
       );
+  }
+
+  setMarkers(markers: EventMarker[]): void {
+    this.markers.setMarkers(
+      [...markers]
+        .sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
+        .map((m) => ({
+          time: (m.time / 1000) as UTCTimestamp,
+          position: m.position === 'above' ? ('aboveBar' as const) : ('belowBar' as const),
+          shape: m.position === 'above' ? ('arrowDown' as const) : ('arrowUp' as const),
+          color: m.color,
+          text: m.label,
+        })),
+    );
   }
 
   updatePrice(price: number, ts: number): void {

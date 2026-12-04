@@ -16,11 +16,23 @@ export interface LevelLine {
   color: string;
 }
 
+/** A structure event drawn on the chart, labelled with the same E id the render prints. */
+export interface EventMarker {
+  id: string;
+  time: number; // open time of the displayed bar that holds the event's bar close, epoch ms
+  price: number;
+  label: string; // e.g. "E7 bos_up 1h"
+  color: string;
+  position: 'above' | 'below';
+}
+
 export interface ChartAdapter {
   /** Replace the series. Same instrument + tf as before means a refresh (gap fill), not a switch. */
   setCandles(instrument: string, tfMs: number, bars: ChartBar[]): Promise<void>;
   /** Replace all level lines. */
   setLevels(levels: LevelLine[]): void;
+  /** Replace all structure-event markers. */
+  setMarkers(markers: EventMarker[]): void;
   /** Apply a live price to the forming bar (rolls a new bar when ts crosses the bar boundary). */
   updatePrice(price: number, ts: number): void;
   destroy(): void;

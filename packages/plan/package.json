@@ -8,5 +8,5 @@
     "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/broker": "workspace:*", "@alpha/risk": "workspace:*",
     "@alpha/signals": "workspace:*", "@alpha/notify": "workspace:*"
   },
-  "devDependencies": { "@alpha/analysis": "workspace:*" }
+  "devDependencies": { "@alpha/analysis": "workspace:*", "@alpha/snapshot": "workspace:*" }
 }

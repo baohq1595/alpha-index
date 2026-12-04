@@ -1,5 +1,5 @@
 // What the risk engine needs, read from the stores at decision time (design: Risk engine; the engine itself is pure).
-import { D, TF_MS, ZERO, instrumentId, splitInstrumentId, type Decimal, type Instrument, type InstrumentId } from '@alpha/core';
+import { D, TF_MS, ZERO, instrumentId, splitInstrumentId, type Decimal, type Instrument, type InstrumentId, type Level } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { backtestExtraBps, type BrokerStore, type Universe } from '@alpha/broker';
 import type { LeverageBracket, OpenPosition, RiskAccount, RiskMarket } from '@alpha/risk';
@@ -22,6 +22,8 @@ export interface ContextSources {
    * instrument's max leverage and 1% maintenance margin (paper only, deliberately harsher than BTC's 0.4%).
    */
   brackets?(i: Instrument): LeverageBracket[];
+  /** the snapshot's levels at t (nearest first), for level stops and targets */
+  levels?(i: InstrumentId, t: number): Level[];
   /** BTC on the venue, for beta */
   benchmark?(venue: string): InstrumentId;
 }

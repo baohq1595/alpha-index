@@ -2,15 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { readStored, writeStored } from '../api/storage';
 import { TIMEFRAMES, type Health, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
-import { TF_MS, toChartBar, toLevelLine } from '../chart/bars';
+import { TF_MS, toChartBar, toEventMarker, toLevelLine } from '../chart/bars';
 import { CHART_LIB, ChartView, type ChartTick } from '../chart/ChartView';
 import type { ChartBar } from '../chart/types';
 import { useStream } from '../stream/useStream';
 import { ictClock } from './format';
 import { HealthStrip } from './HealthStrip';
 import { LevelsTable } from './LevelsTable';
-
-const CHART_LEVELS = 8;
 
 const HISTORY_BARS = 500;
 const HEALTH_POLL_MS = 10_000;
@@ -45,7 +43,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   // Fetched data is tagged with the market it belongs to, so a switch never shows old data under the new name.
   const [series, setSeries] = useState<{ key: string; bars: ChartBar[] } | null>(null);
   const [barsError, setBarsError] = useState<string | null>(null);
-  const [snapState, setSnapState] = useState<{ instrument: string; snapshot: SnapshotResponse['snapshot'] } | null>(null);
+  const [snapState, setSnapState] = useState<{ instrument: string; snapshot: SnapshotResponse['snapshot']; overlay: SnapshotResponse['overlay'] } | null>(null);
   const [snapError, setSnapError] = useState<string | null>(null);
   const [tick, setTick] = useState<ChartTick | null>(null);
   const [lastPrice, setLastPrice] = useState<string | null>(null);
@@ -112,7 +110,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       if (!instrument) return;
       try {
         const res = await api.snapshot(instrument, signal);
-        setSnapState({ instrument, snapshot: res.snapshot });
+        setSnapState({ instrument, snapshot: res.snapshot, overlay: res.overlay });
         setSnapError(null);
       } catch (e) {
         if (!isAbort(e)) setSnapError(`snapshot: ${errMsg(e)}`);
@@ -147,11 +145,11 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   });
 
   const levelItems = useMemo(() => snap?.levels.items ?? [], [snap]);
-  // The chart shows the nearest levels only, the same 8 the plan view gives the copilot; the table lists all of them.
-  const levels = useMemo(
-    () => [...levelItems].sort((x, y) => Math.abs(x.distPct) - Math.abs(y.distPct)).slice(0, CHART_LEVELS).map(toLevelLine),
-    [levelItems],
-  );
+  // The chart draws exactly the levels and events the plan view prints (the server's overlay), so the owner sees the
+  // L and E ids the rules and the copilot saw; the table lists every level.
+  const overlay = snapState?.instrument === instrument ? snapState.overlay : null;
+  const levels = useMemo(() => (overlay?.levels ?? []).map(toLevelLine), [overlay]);
+  const markers = useMemo(() => (overlay?.events ?? []).map((e) => toEventMarker(e, TF_MS[tf])), [overlay, tf]);
 
   return (
     <div className="flex h-full flex-col">
@@ -195,7 +193,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       <main className="flex min-h-0 flex-1">
         <section className="relative min-w-0 flex-1">
           {instrument ? (
-            <ChartView instrument={instrument} tfMs={TF_MS[tf]} bars={bars} levels={levels} tick={tick} />
+            <ChartView instrument={instrument} tfMs={TF_MS[tf]} bars={bars} levels={levels} markers={markers} tick={tick} />
           ) : (
             <div className="p-4 text-sm text-zinc-500">No instrument in the universe.</div>
           )}

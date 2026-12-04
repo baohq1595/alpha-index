@@ -2,7 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { D, floorToStep, ManualClock, type Book, type Instrument, type InstrumentId, type OutboundMessage } from '@alpha/core';
 import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { registerFamilies, SignalScanner, storeHistory, trend, type HistoryStore } from '@alpha/signals';
+import { registerFamilies, SignalScanner, storeHistory, trend, type HistoryStore, type SignalFamily } from '@alpha/signals';
+import { buildLevels } from '@alpha/analysis';
+import { snapshot } from '@alpha/snapshot';
 import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
 import { capabilities } from '../../broker/test/helpers.ts';
 import { deskCommands, manageExits, parseCardButton, PlanDesk } from '../src/index.ts';
@@ -21,7 +23,7 @@ const INST: Instrument = {
 };
 
 /** A paper desk over the BTC daily fixture with trend in `paper`; the market is whatever `mark` says. */
-function setup(o: { status?: 'paper' | 'research' } = {}) {
+function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean } = {}) {
   const market = new MarketRepo(openDb(':memory:', 'market'));
   market.upsertVenue(VENUE, 'test', {}, 0);
   market.upsertInstruments([INST], 0);
@@ -44,8 +46,12 @@ function setup(o: { status?: 'paper' | 'research' } = {}) {
   const sent: OutboundMessage[] = [];
   const cards = new CardRepo(db);
   const desk = new PlanDesk({
-    sources: { market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [] },
-    cards, signals, families: [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 },
+    sources: {
+      market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [],
+      // the snapshot's levels, from the real levels builder over the fixture's frames and events
+      ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
+    },
+    cards, signals, families: o.families ?? [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 },
   });
   /** move time and the market: mark, a fresh depth sample, and paper's view of the price */
   const at = async (t: number, px: number | ReturnType<typeof D>) => {
@@ -121,6 +127,36 @@ describe('PlanDesk', () => {
     const out = await s.desk.onSignal({ id: 'sig_x', familyVersion: 'trend@1.0.0', instrument: BTC_ID, side: 'long', tf: '1d', barCloseTime: BARS[200]!.closeTime });
     expect(out).toMatchObject({ card: null, skipped: expect.stringMatching(/research/) });
   });
+});
+
+describe('level exits through the desk', () => {
+  const risk = () => ({ state: 'ACTIVE' as const, heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' as const });
+  const withTemplate = (exitTemplate: unknown) => ({ ...trend, exitTemplate }) as SignalFamily<unknown>;
+
+  it('a level stop comes from the snapshot levels and the card keeps the level id', async () => {
+    // trend's signal with a level exit template on the desk's copy of the family (the registered definition is untouched)
+    const s = setup({ families: [withTemplate({ stop: 'level', atrKey: 'atr20', targets: [{ r: 2 }] })], levels: true });
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const out = await s.desk.onSignal(sig);
+    expect(out.skipped).toBeUndefined();
+    const c = out.card!;
+    expect(c.stopRef).toMatch(/^level:L[0-9a-f]{10}$/);
+    // the id is a level the snapshot shows at that moment; the stop sits a buffer under it
+    const levels = snapshot({ market: s.market, analysisVersion: VERSION, levels: buildLevels, risk, pxRef: () => ({ price: next.open, ts: s.clock.now(), src: 'mark' }) }, BTC_ID, s.clock.now()).levels.items;
+    const stopLv = levels.find((l) => `level:${l.id}` === c.stopRef)!;
+    expect(stopLv.price.lt(c.entryPrice)).toBe(true);
+    expect(Number(c.stopPrice)).toBeLessThan(stopLv.price.toNumber());
+    if (c.verdict === 'ok') expect(s.store.orders(out.tradeId!).find((x) => x.role === 'sl')!.triggerPrice!.toFixed()).toBe(c.stopPrice);
+  }, 60_000);
+
+  it('a level target on a 50-day breakout is refused: nothing stands above a new high', async () => {
+    const s = setup({ families: [withTemplate({ stop: { atrMult: 3 }, atrKey: 'atr20', targets: ['level'] })], levels: true });
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const out = await s.desk.onSignal(sig);
+    expect(out).toMatchObject({ card: null, skipped: expect.stringMatching(/^NO_LEVEL: 1 level target\(s\) wanted, 0/) });
+  }, 60_000);
 });
 
 describe('Telegram paper approvals', () => {

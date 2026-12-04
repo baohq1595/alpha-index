@@ -14,14 +14,16 @@ a decision changes, or an open item is closed.
 
 R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) and
 WP-12 code (`trend@1.0.0` + backtest runner), the core of WP-18 (family statistics and the promotion gate in every
-backtest report), WP-14 (risk engine) and WP-16 (plan builder, plan cards, paper auto-execution, Telegram paper
-approvals) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
+backtest report), WP-14 (risk engine), WP-16 (plan builder, plan cards, paper auto-execution, Telegram paper
+approvals) and WP-50 (render 4, level exits, chart overlays with the render's ids, token cost measured) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
 perp_core backtest waits for the full backfill run. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at the WP-16 commit:
+Checks at the WP-50 commit:
 
-- `pnpm check` (typecheck, lint with import boundaries, tests): 42 files, 332 tests pass.
+- `pnpm check` (typecheck, lint with import boundaries, tests): 43 files, 343 tests pass.
+- Web: 14 tests pass; `pnpm --filter @alpha/web build` succeeds. Browser check on a scratch server with real data:
+  the Vela chart's level and event labels are the ids the plan view prints (lightweight adapter not looked at).
 - Server smoke run (scratch data dir, no notifier): `paper desk ready` with 567 trading instruments, clean shutdown.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
 - Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
@@ -51,6 +53,7 @@ Checks at the WP-16 commit:
 | 18 (core) | `packages/ledger`: describe stats, block bootstrap CI, 2× costs, daily MTM returns, Sharpe, DSR, beta-adjusted alpha vs BTC (Newey–West), placebo, promotion gate; in every backtest report | Core built; gate/kill jobs, Ledger screen, `/scorecard` later | WP-18 | DSR = 0.900 on the paper's worked example; alpha, HAC errors, skew, kurtosis match statsmodels/scipy; 20 trades hand-checked in `describe`; the placebo simulator replays every runner trade (same exit, time, price; net R within 0.001) |
 | 14 | Risk engine: `checkDraft` (13 checks in the design order, 24 rejection codes, multipliers), trading-state machine and store, `risk_config` keys and validation | Done (wired by WP-16) | WP-14 | every code has a unit case; one card hand-checked; fast-check: an approved card never breaks a limit (≈8% of 2,000 random drafts approved), HALTED/REDUCING approve nothing, HALTED leaves only by a clean /resume |
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
+| 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -275,6 +278,33 @@ Each of these is a choice made while building. Change the design doc, or the cod
     (`tradeInstrument`). Without it the trail, open-loss and margin numbers and `POSITION_OPEN` silently saw nothing.
   - The approvals channel name comes from the composition root (packages name no provider).
 
+### Snapshot, render and chart on the engine (WP-50)
+
+- Most of the design's snapshot (`MtfRow`, `levels`, the `structure` block) was already built in R0 on the engine;
+  WP-50 finished the rest.
+- **Render 4.** The design numbers renders 1–3 before the engine, so the engine render is `render_v=4`. One change in
+  the text: the structure line carries state changes only (breaks, changes of character, gaps). Confirmed swings
+  reach the reader as levels (`swing_h`, `swing_l`, clusters), so printing them again as events was duplication.
+- **One rule for what a view shows.** `overlay(snapshot, 'plan' | 'triage')` returns the levels and events a view
+  prints; the renderer prints exactly those and `/api/snapshot` returns them as `overlay`, which the chart draws
+  (dashed level lines labelled `L… kind`, event markers labelled `E… kind tf` on the bar that holds the event, green
+  under the bar for bullish, red over it for bearish). The plan view's 8 nearest levels are the chart's 8.
+- **Level exits.** `ExitTemplate` `'level'` now resolves from the snapshot's levels at decision time (the desk asks
+  `ContextSources.levels`, which the server answers with `snapshot(...).levels`). Choices, since the design gives
+  none:
+  - stop: the nearest market level on the loss side whose stop, 0.1 ATR beyond the level, is at least the risk
+    engine's minimum stop distance (0.3% and 3 ticks); nearer levels are skipped for the next one out;
+  - target: the nearest market levels on the profit side at least 1 R from the entry, a tick toward the entry;
+  - plan-layer kinds (`entry`, `stop`, `target`) never anchor an exit; the card keeps `level:<id>` as the reference;
+  - no qualifying level → `NO_LEVEL` and no card. A level target on a 50-day breakout always fails this way
+    (nothing stands above a new high), which the desk test shows on real BTC data.
+- **Token cost, measured** (`pnpm render-cost`; o200k tokenizer as a stand-in, there is no Gemini key on this laptop):
+  plan view 752 tokens mean (697–795) over 10 real perps, triage 571, a 10-coin brief 480. The analysis-engine lines
+  are 539 of the plan view's 752, not the design's estimated +60: the design's example used short ids (`L1`, `E7`),
+  real ids are hashes at about 7.6 tokens each (112 tokens per plan view). In money it stays small: about $0.0002 of
+  input per plan view on Gemini 3.1 Flash-Lite ($0.25 per 1M input tokens). The first draft of render 4 also printed
+  each level's source event id; that cost ~50 tokens per plan view and was dropped.
+
 ### Family statistics (WP-18 core)
 
 - `packages/ledger` holds the statistics as pure functions (`stats.ts`), the daily series (`daily.ts`), the placebo
@@ -362,14 +392,19 @@ Work to pick up, roughly in order of importance.
     server still shows heat 0 on `/status` snapshots and runs no state jobs (drawdown, loss-limit REDUCING,
     reconciliation); the backtest runner still sizes on its own (0.5% of equity), not through `checkDraft`; the desk
     has not run against live signals yet (Telegram is blocked here, so `/plan` is tested with fakes only).
+13. **Depth bands are capped by the book size.** The depth sample reads a 500-level book, which for BTC reaches only
+    about 0.1% from mid, so `depth_1pct` = `depth_2pct` (both $10.8M on 4 Dec). Thin coins are fine; majors are
+    understated, which only makes the liquidity check stricter. Fix: a 1,000-level book or the band capped and flagged.
+14. **Render ids cost tokens (WP-50).** 112 of 752 plan-view tokens are L/E hashes. Shorter stable ids (6 hex
+    characters is plenty per instrument) would save ~40 tokens per view; change it before the LLM layer (R2) starts
+    storing ids, since cards and memos keep them.
 
 ## Next work
 
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → then WP-50
-and the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → then the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
 ## Repository map
@@ -378,7 +413,8 @@ decided early: Telegram and the 72 h stream run need that host.
 - `packages/db`: migrations (`migrations/market`, `migrations/trading`), `MarketRepo`, `TradingRepo`.
 - `packages/marketdata`: `CandleSync`, `FreshnessTracker`, universe builders.
 - `packages/analysis`: `AnalysisService`, `buildLevels`, `checkReplayEqualsLive`.
-- `packages/snapshot`: `snapshot()`, `render()`, `renderBrief()`, golden files in `test/golden`.
+- `packages/snapshot`: `snapshot()`, `render()`, `renderBrief()`, `overlay()` (what a view prints = what the chart
+  draws), golden files in `test/golden`. `tools/render-cost` (`pnpm render-cost`) measures view tokens on real data.
 - `packages/signals`: `SignalFamily`, `registerFamilies`, `changeFamilyStatus`, `evaluateFamily`, `SignalScanner`,
   `checkNoLookahead`, `ALL_FAMILIES` (`src/families/`). `packages/db` `SignalRepo` holds families, versions and signals.
 - `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.
@@ -386,6 +422,8 @@ decided early: Telegram and the 72 h stream run need that host.
   is the analysis backfill.
 - `packages/risk`: `checkDraft`, `REJECT_CODES`, `chooseLeverage`, trading states (`transition`, `allows`,
   `RiskStateStore`), `validateRiskConfig`.
+- `packages/plan`: `buildDraft` (exit templates, ATR and level), `marketContext`/`accountContext`, `PlanDesk`,
+  `manageExits`, `deskCommands`; `packages/db` `CardRepo` holds plan cards and approvals.
 - `packages/ledger`: family statistics (`describe`, `blockBootstrapCi`, `deflatedSharpe`, `betaAlpha`,
   `promotionGate`), `dailySeries`, `runPlacebo`/`simulateTrade`, `familyReport`.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.

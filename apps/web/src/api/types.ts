@@ -60,6 +60,21 @@ export interface Level {
   touches: number;
 }
 
+export interface StructureEvent {
+  id: string;
+  kind: string;
+  tf: Timeframe;
+  drawnAt: number; // close time of the bar the event is drawn at
+  finalAt: number;
+  price: string;
+}
+
+/** What the rendered view printed: the chart draws exactly these levels and events. */
+export interface Overlay {
+  levels: Level[];
+  events: StructureEvent[];
+}
+
 export interface SnapshotResponse {
   snapshot: {
     instrument: string;
@@ -70,6 +85,8 @@ export interface SnapshotResponse {
   };
   rendered: string;
   hash: string;
+  renderVersion: number;
+  overlay: Overlay;
 }
 
 // /stream event payloads

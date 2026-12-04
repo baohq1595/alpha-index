@@ -1,6 +1,6 @@
 import { Vela, type DataProvider, type OHLCV } from '@luxalgo/vela';
 import { applyTick } from './bars';
-import type { ChartAdapter, ChartBar, LevelLine } from './types';
+import type { ChartAdapter, ChartBar, EventMarker, LevelLine } from './types';
 
 // Vela draws from a data provider. Ours serves the bars the desk already fetched from
 // /api/candles and pushes live bars built from /stream through `subscribe`, so the chart
@@ -21,7 +21,9 @@ export class VelaAdapter implements ChartAdapter {
   private tfMs = 0;
   private bars: ChartBar[] = [];
   private levels: LevelLine[] = [];
+  private markers: EventMarker[] = [];
   private drawingIds: string[] = [];
+  private markerIds: string[] = [];
   private loaded = false;
   private destroyed = false;
   private readonly subs = new Map<string, Set<(bar: OHLCV) => void>>();
@@ -84,11 +86,17 @@ export class VelaAdapter implements ChartAdapter {
     if (this.destroyed || ticker !== this.ticker || tfMs !== this.tfMs) return; // superseded by a newer switch
     this.loaded = true;
     this.drawLevels();
+    this.drawMarkers();
   }
 
   setLevels(levels: LevelLine[]): void {
     this.levels = levels;
     if (this.loaded) this.drawLevels();
+  }
+
+  setMarkers(markers: EventMarker[]): void {
+    this.markers = markers;
+    if (this.loaded) this.drawMarkers();
   }
 
   updatePrice(price: number, ts: number): void {
@@ -128,6 +136,25 @@ export class VelaAdapter implements ChartAdapter {
       if (!d) continue;
       chart.drawings.lock(d.id);
       this.drawingIds.push(d.id);
+    }
+  }
+
+  /** Structure events as locked text labels at the event's bar and price, with the E id the render prints. */
+  private drawMarkers(): void {
+    const chart = this.chart;
+    if (!chart) return;
+    chart.drawings.removeMany(this.markerIds);
+    this.markerIds = [];
+    for (const m of this.markers) {
+      if (!Number.isFinite(m.price)) continue;
+      const d = chart.drawings.add('text', {
+        paneId: 'price',
+        anchors: [{ time: m.time, price: m.price }],
+        text: { value: `${m.position === 'above' ? '▼' : '▲'} ${m.label}`, color: m.color, size: 'small', hAlign: 'center', vAlign: m.position === 'above' ? 'bottom' : 'top' },
+      });
+      if (!d) continue;
+      chart.drawings.lock(d.id);
+      this.markerIds.push(d.id);
     }
   }
 }

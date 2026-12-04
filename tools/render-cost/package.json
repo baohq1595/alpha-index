@@ -1,0 +1,18 @@
+{
+  "name": "@alpha/render-cost",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@alpha/adapter-analysis-talib-py": "workspace:*",
+    "@alpha/adapter-venue-binance": "workspace:*",
+    "@alpha/analysis": "workspace:*",
+    "@alpha/core": "workspace:*",
+    "@alpha/db": "workspace:*",
+    "@alpha/marketdata": "workspace:*",
+    "@alpha/snapshot": "workspace:*"
+  },
+  "devDependencies": {
+    "gpt-tokenizer": "^4.1.2"
+  }
+}

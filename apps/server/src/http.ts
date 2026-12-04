@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { isTf, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
-import { canonicalJson, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
+import { canonicalJson, overlay, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { SseHub } from './sse.ts';
 
 export interface FeedHealth { venue: string; connected: boolean; lastEventAgeMs: number | null; stale: string[] }
@@ -102,7 +102,12 @@ export function createApp(d: ServerDeps): express.Express {
     const t = d.clock.now();
     const s = snapshot(d.snapshotSources, id, t);
     const r = view === 'brief' ? renderBrief({ t, risk: s.risk, openTrades: d.openTrades?.() ?? 0, snapshots: [s] }) : render(s, view);
-    res.json({ snapshot: JSON.parse(canonicalJson(s)), rendered: r.text, hash: r.hash, renderVersion: r.renderVersion });
+    // the chart draws exactly what the view prints (the plan view's for brief, which prints no levels)
+    const o = overlay(s, view === 'triage' ? 'triage' : 'plan');
+    res.json({
+      snapshot: JSON.parse(canonicalJson(s)), rendered: r.text, hash: r.hash, renderVersion: r.renderVersion,
+      overlay: JSON.parse(canonicalJson({ levels: o.levels, events: o.events })),
+    });
   });
 
   app.get('/stream', guard, (_req, res) => d.hub.attach(res));

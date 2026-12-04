@@ -87,10 +87,18 @@ export class PlanDesk {
     const inst = this.instrument(sig.instrument);
     const ver = this.o.signals.version(sig.familyVersion);
     if (!fam || !inst || !ver) return { skipped: `unknown ${!fam ? 'family' : !inst ? 'instrument' : 'family version'} for signal ${sig.id}` };
-    const mid = this.o.sources.mark(inst.id)?.price;
+    const mid = this.o.sources.mark(inst.id)?.price ?? ZERO;
+    const tpl = fam.exitTemplate;
+    const usesLevels = tpl.stop === 'level' || tpl.targets.some((t) => t === 'level');
+    const levels = usesLevels ? this.o.sources.levels?.(inst.id, now) : undefined;
+    // the risk engine's minimum stop distance at this entry: a level stop nearer than that is skipped for the next level
+    const rc = this.o.sources.trading.riskConfig().config;
+    const pctDist = mid.mul(rc.minStopPct).div(100);
+    const tickDist = inst.tickSize.mul(rc.minStopTicks);
+    const minStopDist = pctDist.gt(tickDist) ? pctDist : tickDist;
     const built = buildDraft({
       market: this.o.sources.market, instrument: inst, family: fam, status: ver.status, side: sig.side, signalAt: sig.barCloseTime, tf: sig.tf,
-      mid: mid ?? ZERO, broker: 'paper', draftedBy, medianHoldHours: this.hold(fam),
+      mid, broker: 'paper', draftedBy, medianHoldHours: this.hold(fam), minStopDist, ...(levels ? { levels } : {}),
     });
     if ('error' in built) return { skipped: `${built.error}: ${built.detail}` };
     const input = this.riskInput(built.draft, inst, now);

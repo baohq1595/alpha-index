@@ -4,9 +4,39 @@ import { sha256 } from './canonical.ts';
 import { canon, fixed, hms, iso, money, pct, pricePct } from './format.ts';
 import type { Block, MtfRow, Snapshot, View } from './types.ts';
 
-/** Bump on any change to the rendered text: the memo key includes it. */
-export const RENDER_VERSION = 1;
-const PLAN_LEVELS = 8;
+/**
+ * Bump on any change to the rendered text: the memo key includes it. 4 (WP-50): the structure line carries state
+ * changes only (breaks, changes of character, gaps); confirmed swings reach the reader as levels. The design numbers
+ * renders from 1 to 3 before the analysis engine, so the engine render is 4.
+ */
+export const RENDER_VERSION = 4;
+export const PLAN_LEVELS = 8;
+const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
+
+export interface Overlay {
+  /** the levels the view prints, in print order */
+  levels: Level[];
+  /** the structure events the view prints, in print order */
+  events: StructureEvent[];
+}
+
+/**
+ * The levels and events a view shows. The renderer prints exactly these and the chart draws exactly these, so the
+ * owner sees the L and E IDs the rules and the LLM saw.
+ */
+export function overlay(s: Snapshot, view: 'plan' | 'triage'): Overlay {
+  const states = s.structure.recent.filter((e) => !SWING_KINDS.has(e.kind));
+  if (view === 'plan') return { levels: s.levels.items.slice(0, PLAN_LEVELS), events: states };
+  // guardian view: only the levels and events that touch the plan, plus the nearest level each side
+  const ref = new Set<string>([...(s.position ? [s.position.stopLevelId, ...s.position.targetLevelIds] : []), ...(s.plan ? [s.plan.levelId] : [])]);
+  const items = s.levels.items;
+  const above = items.find((l) => l.price.gt(s.pxRef));
+  const below = items.find((l) => l.price.lte(s.pxRef));
+  return {
+    levels: items.filter((l) => ref.has(l.id) || l === above || l === below),
+    events: states.filter((e) => (e.levelId !== undefined && ref.has(e.levelId)) || barsAgo(e, s.t) <= 3),
+  };
+}
 
 export interface Rendered { text: string; hash: string; renderVersion: number; view: View }
 
@@ -64,6 +94,7 @@ function mtfCsv(r: MtfRow): string {
 }
 
 function levelText(l: Level, s: Snapshot): string {
+  // the source event id stays in the snapshot, not the text: at ~8 tokens an id it cost ~40 tokens per plan view (WP-50 measurement)
   const extra = l.touches > 1 ? `${l.tf},${l.touches} touches` : l.tf;
   return `${l.id} ${l.kind} ${pricePct(l.price, s.pxRef)} (${extra})`;
 }
@@ -113,10 +144,11 @@ function decisive(s: Snapshot): string[] {
 }
 
 function planLines(s: Snapshot): string[] {
+  const o = overlay(s, 'plan');
   return [
     ...header(s), ...mtfLines(s),
-    levelsLine(s, s.levels.items.slice(0, PLAN_LEVELS)),
-    structureLine(s, s.structure.recent),
+    levelsLine(s, o.levels),
+    structureLine(s, o.events),
     ...derivLines(s), liqLine(s), eventsLine(s), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
@@ -124,15 +156,10 @@ function planLines(s: Snapshot): string[] {
 
 /** Guardian view: only the levels and events that touch the plan, plus the nearest level each side. */
 function triageLines(s: Snapshot): string[] {
-  const ref = new Set<string>([...(s.position ? [s.position.stopLevelId, ...s.position.targetLevelIds] : []), ...(s.plan ? [s.plan.levelId] : [])]);
-  const items = s.levels.items;
-  const above = items.find((l) => l.price.gt(s.pxRef));
-  const below = items.find((l) => l.price.lte(s.pxRef));
-  const pick = items.filter((l) => ref.has(l.id) || l === above || l === below);
-  const touching = s.structure.recent.filter((e) => (e.levelId !== undefined && ref.has(e.levelId)) || barsAgo(e, s.t) <= 3);
+  const o = overlay(s, 'triage');
   return [
     ...header(s), ...mtfLines(s),
-    levelsLine(s, pick), structureLine(s, touching),
+    levelsLine(s, o.levels), structureLine(s, o.events),
     ...derivLines(s), liqLine(s), eventsLine(s), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];

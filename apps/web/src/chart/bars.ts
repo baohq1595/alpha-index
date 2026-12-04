@@ -1,5 +1,5 @@
-import type { Candle, Level, Timeframe } from '../api/types';
-import type { ChartBar, LevelLine } from './types';
+import type { Candle, Level, StructureEvent, Timeframe } from '../api/types';
+import type { ChartBar, EventMarker, LevelLine } from './types';
 
 const MIN = 60_000;
 export const TF_MS: Record<Timeframe, number> = { '15m': 15 * MIN, '1h': 60 * MIN, '4h': 240 * MIN, '1d': 1440 * MIN };
@@ -30,6 +30,17 @@ export function levelColor(kind: string): string {
   if (RES.has(kind)) return '#f87171';
   if (SUP.has(kind)) return '#4ade80';
   return '#fbbf24'; // poc, sess_open, fvg, ...
+}
+
+/** Bullish breaks and gaps sit under the bar, bearish ones over it. */
+const BULLISH = /_up$|_low$/;
+export function toEventMarker(e: StructureEvent, tfMs: number): EventMarker {
+  const up = BULLISH.test(e.kind);
+  const color = e.kind === 'fvg_filled' ? '#a1a1aa' : up ? '#22c55e' : '#ef4444';
+  return {
+    id: e.id, time: Math.floor(e.drawnAt / tfMs) * tfMs, price: Number(e.price),
+    label: `${e.id} ${e.kind} ${e.tf}`, color, position: up ? 'below' : 'above',
+  };
 }
 
 export function toLevelLine(l: Level): LevelLine {

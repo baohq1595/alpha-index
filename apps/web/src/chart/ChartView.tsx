@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChartAdapter, ChartAdapterFactory, ChartBar, ChartLib, LevelLine } from './types';
+import type { ChartAdapter, ChartAdapterFactory, ChartBar, ChartLib, EventMarker, LevelLine } from './types';
 
 // The chart library is picked at build time with VITE_CHART ('vela' | 'lightweight').
 // Each adapter is a lazy chunk, so only the chosen library is downloaded.
@@ -26,10 +26,11 @@ interface Props {
   tfMs: number;
   bars: ChartBar[] | null;
   levels: LevelLine[];
+  markers: EventMarker[];
   tick: ChartTick | null;
 }
 
-export function ChartView({ instrument, tfMs, bars, levels, tick }: Props) {
+export function ChartView({ instrument, tfMs, bars, levels, markers, tick }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [adapter, setAdapter] = useState<ChartAdapter | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +60,10 @@ export function ChartView({ instrument, tfMs, bars, levels, tick }: Props) {
   useEffect(() => {
     adapter?.setLevels(levels);
   }, [adapter, levels]);
+
+  useEffect(() => {
+    adapter?.setMarkers(markers);
+  }, [adapter, markers]);
 
   useEffect(() => {
     if (adapter && tick) adapter.updatePrice(tick.price, tick.ts);
