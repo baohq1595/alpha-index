@@ -1,0 +1,177 @@
+{
+ "from": 1736611199999,
+ "initialEventsSkipped": 279,
+ "kinds": {
+  "bos_down": {
+   "final_absent": 22,
+   "lag_bars": {
+    "max": 37,
+    "min": 7,
+    "p10": 8,
+    "p50": 12,
+    "p90": 19,
+    "p99": 31
+   },
+   "n": 397,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 22
+  },
+  "bos_up": {
+   "final_absent": 27,
+   "lag_bars": {
+    "max": 48,
+    "min": 7,
+    "p10": 8,
+    "p50": 12,
+    "p90": 19,
+    "p99": 29
+   },
+   "n": 416,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 27
+  },
+  "choch_down": {
+   "final_absent": 20,
+   "lag_bars": {
+    "max": 41,
+    "min": 7,
+    "p10": 10,
+    "p50": 16,
+    "p90": 25,
+    "p99": 32
+   },
+   "n": 194,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 20
+  },
+  "choch_up": {
+   "final_absent": 20,
+   "lag_bars": {
+    "max": 48,
+    "min": 7,
+    "p10": 9,
+    "p50": 14,
+    "p90": 24,
+    "p99": 33
+   },
+   "n": 208,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 20
+  },
+  "fvg_down": {
+   "final_absent": 0,
+   "lag_bars": {
+    "max": 1,
+    "min": 1,
+    "p10": 1,
+    "p50": 1,
+    "p90": 1,
+    "p99": 1
+   },
+   "n": 1443,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 0
+  },
+  "fvg_filled": {
+   "final_absent": 0,
+   "lag_bars": {
+    "max": 494,
+    "min": 2,
+    "p10": 2,
+    "p50": 3,
+    "p90": 29,
+    "p99": 278
+   },
+   "n": 2807,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 0
+  },
+  "fvg_up": {
+   "final_absent": 0,
+   "lag_bars": {
+    "max": 1,
+    "min": 1,
+    "p10": 1,
+    "p50": 1,
+    "p90": 1,
+    "p99": 1
+   },
+   "n": 1492,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 0
+  },
+  "sweep_high": {
+   "final_absent": 46,
+   "lag_bars": {
+    "max": 497,
+    "min": 8,
+    "p10": 15,
+    "p50": 67,
+    "p90": 360,
+    "p99": 459
+   },
+   "n": 134,
+   "reappeared": 13,
+   "repriced": 16,
+   "vanished": 54
+  },
+  "sweep_low": {
+   "final_absent": 49,
+   "lag_bars": {
+    "max": 495,
+    "min": 8,
+    "p10": 19,
+    "p50": 113,
+    "p90": 382,
+    "p99": 483
+   },
+   "n": 133,
+   "reappeared": 9,
+   "repriced": 18,
+   "vanished": 53
+  },
+  "swing_high": {
+   "final_absent": 144,
+   "lag_bars": {
+    "max": 3,
+    "min": 3,
+    "p10": 3,
+    "p50": 3,
+    "p90": 3,
+    "p99": 3
+   },
+   "n": 1733,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 144
+  },
+  "swing_low": {
+   "final_absent": 91,
+   "lag_bars": {
+    "max": 3,
+    "min": 3,
+    "p10": 3,
+    "p50": 3,
+    "p90": 3,
+    "p99": 3
+   },
+   "n": 1680,
+   "reappeared": 0,
+   "repriced": 0,
+   "vanished": 91
+  }
+ },
+ "seconds": 382.2,
+ "steps": 16521,
+ "swingLength": 3,
+ "symbol": "ETHUSDT",
+ "tf": "1h",
+ "to": 1796083199999
+}
