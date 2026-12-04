@@ -12,6 +12,7 @@ export const REJECT_CODES = [
   'EVENT_DELIST_NOTICE', // a delisting notice is out
   'EVENT_UNLOCK', // long with a team/investor unlock > 1% of supply within 30 days
   'STALE_FEED', // a block the card depends on is stale
+  'POSITION_OPEN', // a position on this instrument is already open (one per symbol, as in the backtest)
   'STOP_WRONG_SIDE', // stop not on the loss side of the entry
   'STOP_TOO_CLOSE', // stop distance < 3 ticks or < 0.3%
   'VOL_UNKNOWN', // the volatility multiplier applies but there is no 90-day realised vol
@@ -40,8 +41,10 @@ export interface RiskDraft {
   entry: Decimal;
   stop: Decimal;
   targets: Decimal[];
-  /** the family behind the draft; null for an owner-drafted card */
+  /** the family behind the draft (null when the owner drafted it from scratch) */
   family: { id: string; versionId: string; status: FamilyStatus; volMultiplier: boolean } | null;
+  /** 'owner': the owner asked for this card (/plan) and approves it, so the family's status does not gate it */
+  draftedBy?: 'rule' | 'owner';
   broker: 'paper' | 'live';
   /** the template's median hold, for expected funding */
   medianHoldHours: number;

@@ -2,15 +2,17 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
-  DAY_MS, lastClosedBarClose, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
+  DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
+import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, type FeedKind } from '@alpha/marketdata';
 import type { LevelInput } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
-import { BinanceVenueData, type BinanceKind } from '@alpha/adapter-venue-binance';
+import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
+import { deskCommands, manageExits, PlanDesk, tradeInstrument } from '@alpha/plan';
+import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { createApp, type FeedHealth } from './http.ts';
 import { SseHub } from './sse.ts';
@@ -75,6 +77,8 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   let notifierRetry: NodeJS.Timeout | undefined;
   let server: Server | undefined;
   let busy = false;
+  /** paper desk (MODE=paper only): one USDT-M venue, paper broker, plan cards; created at start, once instruments are loaded */
+  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore } | undefined;
   /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
   const activeJobs = new Set<string>();
   const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
@@ -132,6 +136,8 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     if (e.kind !== 'markPrice' || v.watch.includes(e.instrument)) freshness.ingest(e);
     if (e.kind === 'markPrice') {
       marks.set(e.instrument, { price: e.price, ts: e.ts });
+      // paper stops trigger on the mark, as the venue's MARK_PRICE working type does
+      if (desk?.venue === id) void desk.paper.onMarkPrice(e.instrument, e.price).catch((err) => log.warn({ err: (err as Error).message }, 'paper: mark price'));
       if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
     } else if (e.kind === 'kline' && e.closed) {
       v.sync.ingest(e);
@@ -164,11 +170,17 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
             for (const tf of due) {
               const r = v.scanner.scan(tf, lastClosedBarClose(tf, t));
               if (r.signals.length || Object.keys(r.skipped).length) log.info({ venue: id, tf, families: r.families.length, signals: r.signals.length, inserted: r.inserted, skipped: r.skipped }, 'signal scan');
+              if (desk?.venue === id) for (const sig of r.signals) await desk.plan.onSignal(sig);
             }
           });
         }
+        if (desk?.venue === id) {
+          const d = desk;
+          await job(`exits:${id}`, async () => { for (const tf of due) await manageExits({ market, store: d.store, broker: d.broker, families, log }, tf, lastClosedBarClose(tf, t)); });
+        }
       }
       freshness.check(clock.now());
+      desk?.plan.expire();
     } finally {
       busy = false;
     }
@@ -183,7 +195,11 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
           const oi = await v.data.openInterest(i);
           if (oi) market.insertOi([oi]);
           const last = market.funding(i, now - 3 * DAY_MS, now).at(-1)?.fundingTime ?? now - 31 * DAY_MS;
-          market.insertFunding(await v.data.funding(i, last + 1, now), now);
+          const rows = await v.data.funding(i, last + 1, now);
+          market.insertFunding(rows, now);
+          // paper positions pay or receive each settlement they were open for (idempotent per trade and settlement time)
+          const openedAt = desk?.venue === id ? desk.store.activeTrades().find((t) => tradeInstrument(t) === i)?.openedAt : null;
+          if (desk && openedAt) for (const f of rows) if (f.fundingTime >= openedAt) desk.paper.applyFunding(i, f.rate, f.markPrice ?? marks.get(i)?.price ?? ZERO, f.fundingTime);
           freshness.record(i, 'oi', now);
         }
       });
@@ -218,18 +234,47 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     return { state, heatPct: 0, heatCapPct: trading.riskConfig().config.heatCapPct, newEntry: state === 'ACTIVE' ? ('ALLOWED' as const) : { blocked: [`state=${state}`] } };
   };
 
+  /**
+   * The paper desk (WP-16): paper families' signals become cards that execute on the paper broker; /plan cards wait for
+   * Approve. Paper only, on the first USDT-M venue (perps are what the families trade). Instruments listed later reach
+   * the broker on the next restart.
+   */
+  function startDesk(): void {
+    const id = cfg.VENUES.find((v) => VENUE_KINDS[v] === 'usdm');
+    const v = id ? venues.get(id) : undefined;
+    if (cfg.MODE !== 'paper' || !id || !v) return;
+    const instruments = market.instruments(id).filter((i) => i.status === 'trading');
+    const paper = new PaperExecution({ venue: id, capabilities: binanceVenueCapabilities.usdm, instruments, fees: trading, clock, books: v.data });
+    const store = new BrokerStore(trading.db);
+    const broker = new TradeBroker({ mode: 'paper', execution: paper, store, clock, instruments });
+    const plan = new PlanDesk({
+      sources: {
+        market, trading, store, mark: (i) => marks.get(i),
+        staleFeeds: (i, now) => freshness.staleFeeds(now).filter((s) => s.instrument === i).map((s) => s.feed),
+      },
+      cards: new CardRepo(trading.db), signals, families, broker, clock, log,
+      notify: async (m) => { await alerts?.push(m); },
+    });
+    desk = { venue: id, plan, paper, broker, store };
+    log.info({ venue: id, instruments: instruments.length }, 'paper desk ready');
+  }
+
   async function startNotifier(): Promise<void> {
     if (!cfg.NOTIFIERS.includes('telegram') || !cfg.TELEGRAM_BOT_TOKEN || !cfg.OWNER_TELEGRAM_USER_ID) return;
     const notifier = createTelegramNotifier({ token: cfg.TELEGRAM_BOT_TOKEN, ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, allowedChatIds: cfg.TELEGRAM_ALLOWED_CHAT_IDS, clock, log });
     const router = new CommandRouter({ ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, log });
     const provider = {
       status: async (): Promise<StatusSnapshot> => ({
-        tradingState: trading.tradingState(), mode: cfg.MODE, openTrades: 0,
+        tradingState: trading.tradingState(), mode: cfg.MODE, openTrades: desk?.store.activeTrades().length ?? 0,
         feeds: feeds().map((f) => ({ venue: f.venue, connected: f.connected, staleFeeds: f.stale })),
         jobs: currentJobs(),
       }),
     };
     router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
+    if (desk) {
+      const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
+      router.on('plan', c.plan, 'plan card for a symbol, sent with Approve / Reject (paper)').on('callback', c.callback);
+    }
     notifier.onCommand(router.handle);
     notifierStop = async () => { if (notifierRetry) clearTimeout(notifierRetry); await notifier.stop(); };
     // A chat service that cannot be reached (blocked network, outage) must never stop the desk: log, show it in
@@ -262,6 +307,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
         subscribe(id, v);
         timers.push(setInterval(() => void job(`instruments:${id}`, () => loadInstruments(id, v)), v.data.schedule.exchangeInfoSyncMs));
       }
+      startDesk();
       hub.start();
       await loop();
       void derivSync();
@@ -284,6 +330,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     },
     async stop() {
       for (const t of timers) clearInterval(t);
+      desk?.broker.close();
       for (const v of venues.values()) { v.unsub?.(); v.data.close(); }
       hub.stop();
       await new Promise<void>((r) => (server ? server.close(() => r()) : r()));

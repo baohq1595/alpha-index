@@ -1,0 +1,232 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { D, floorToStep, ManualClock, type Book, type Instrument, type InstrumentId, type OutboundMessage } from '@alpha/core';
+import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
+import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
+import { registerFamilies, SignalScanner, storeHistory, trend, type HistoryStore } from '@alpha/signals';
+import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
+import { capabilities } from '../../broker/test/helpers.ts';
+import { deskCommands, manageExits, parseCardButton, PlanDesk } from '../src/index.ts';
+
+const VENUE = 'binance-usdm';
+const BTC_ID = 'binance-usdm:BTCUSDT' as InstrumentId;
+const BARS = loadBars('BTCUSDT', '1d');
+let hist: HistoryStore;
+beforeAll(async () => {
+  hist = await analysedHistory(BARS, ['1d']);
+}, 120_000);
+
+const INST: Instrument = {
+  id: BTC_ID, venue: VENUE, venueSymbol: 'BTCUSDT', market: 'perp', canonical: 'BTC', base: 'BTC', quote: 'USDT', settle: 'USDT',
+  status: 'trading', tickSize: D('0.1'), stepSize: D('0.001'), minNotional: D('5'), maxLeverage: 125, onboardAt: Date.UTC(2019, 8, 8),
+};
+
+/** A paper desk over the BTC daily fixture with trend in `paper`; the market is whatever `mark` says. */
+function setup(o: { status?: 'paper' | 'research' } = {}) {
+  const market = new MarketRepo(openDb(':memory:', 'market'));
+  market.upsertVenue(VENUE, 'test', {}, 0);
+  market.upsertInstruments([INST], 0);
+  storeHistory(market, hist, VERSION);
+  market.setUniverse(`perp_core@${VENUE}`, [BTC_ID], 0);
+  const db = openDb(':memory:', 'trading');
+  const trading = new TradingRepo(db);
+  trading.seedDefaults(0);
+  const signals = new SignalRepo(db);
+  registerFamilies(signals, [trend], 0);
+  if ((o.status ?? 'paper') === 'paper') signals.setStatus('trend@1.0.0', 'paper', 'test', 'paper trading', 0);
+  const clock = new ManualClock(0);
+  const marks = new Map<InstrumentId, { price: ReturnType<typeof D>; ts: number }>();
+  const bookAt = (px: ReturnType<typeof D>): Book => ({
+    instrument: BTC_ID, ts: clock.now(), bids: [[px.mul(0.9999).toDecimalPlaces(1), D(50)]], asks: [[px.mul(1.0001).toDecimalPlaces(1), D(50)]],
+  });
+  const paper = new PaperExecution({ venue: VENUE, capabilities: capabilities(), instruments: [INST], fees: trading, clock, books: { book: async () => bookAt(marks.get(BTC_ID)!.price) } });
+  const store = new BrokerStore(db);
+  const broker = new TradeBroker({ mode: 'paper', execution: paper, store, clock, instruments: [INST], sleep: async (ms) => clock.advance(ms) });
+  const sent: OutboundMessage[] = [];
+  const cards = new CardRepo(db);
+  const desk = new PlanDesk({
+    sources: { market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [] },
+    cards, signals, families: [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 },
+  });
+  /** move time and the market: mark, a fresh depth sample, and paper's view of the price */
+  const at = async (t: number, px: number | ReturnType<typeof D>) => {
+    clock.set(Math.max(clock.now(), t));
+    const p = D(px);
+    marks.set(BTC_ID, { price: p, ts: clock.now() });
+    market.insertDepthSample(BTC_ID, clock.now(), p.toFixed(), 2, '80000000', '150000000');
+    await paper.onMarkPrice(BTC_ID, p);
+  };
+  const scanner = new SignalScanner({ sources: { market, levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }) }, signals, families: [trend], venues: [VENUE], clock });
+  return { market, trading, signals, clock, paper, store, broker, desk, cards, sent, at, scanner };
+}
+
+/** the first long trend signal in the fixture after 2021 warm-up, and the next day's open */
+function firstLong(s: ReturnType<typeof setup>, from = Date.UTC(2021, 3, 1)) {
+  for (const c of BARS) {
+    if (c.closeTime < from) continue;
+    s.clock.set(Math.max(s.clock.now(), c.closeTime + 15_000));
+    const r = s.scanner.scan('1d', c.closeTime);
+    const sig = r.signals.find((x) => x.side === 'long');
+    if (sig) return { sig, next: BARS.find((b) => b.openTime === c.closeTime + 1)! };
+  }
+  throw new Error('no long signal');
+}
+
+describe('PlanDesk', () => {
+  it('turns a paper-family signal into an open paper trade, end to end, once', async () => {
+    const s = setup();
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const out = await s.desk.onSignal({ ...sig, familyVersion: sig.familyVersion });
+    expect(out.card?.verdict).toBe('ok');
+    expect(out.card?.status).toBe('executed');
+    const t = s.store.trade(out.tradeId!)!;
+    expect(t.state).toBe('open');
+    expect(t.cardId).toBe(out.card!.id);
+    expect(t.familyVersionId).toBe('trend@1.0.0');
+    // the card's numbers: entry at the mark, stop 3 × ATR20 of the signal bar under it, risk 0.5% × the vol multiplier
+    const atr = hist.frames.find((f) => f.closeTime === sig.barCloseTime)!.values.atr20 as number;
+    const c = out.card!;
+    expect(c.entryPrice).toBe(floorToStep(next.open, INST.tickSize).toFixed()); // the mark floored to the tick
+    expect(Number(c.entryPrice) - Number(c.stopPrice)).toBeCloseTo(3 * atr, 0);
+    expect(s.store.orders(t.id).find((x) => x.role === 'en')!.qty!.toFixed()).toBe(c.qty);
+    const sl = s.store.orders(t.id).find((x) => x.role === 'sl')!;
+    expect(sl.triggerPrice!.toFixed()).toBe(c.stopPrice);
+    expect(c.riskPct).toBeGreaterThan(0);
+    expect(c.riskPct).toBeLessThanOrEqual(0.5);
+    expect(s.cards.approvals(c.id)).toEqual([{ decision: 'auto_paper', channel: 'auto', decidedAt: c.createdAt, latencyMs: 0, refusedReason: null }]);
+    // the same signal again (a re-scan of the bar) drafts nothing new
+    const again = await s.desk.onSignal(sig);
+    expect(again.skipped).toMatch(/already/);
+    expect(s.store.activeTrades()).toHaveLength(1);
+    // the open trade is in the account: an owner card on the same coin is refused, not doubled
+    const reply = await deskCommands(s.desk, VENUE, 'telegram').plan({ command: 'plan', args: 'BTCUSDT', userId: 1, chatId: 1, isGroup: false, messageId: 1 });
+    expect(reply?.html).toMatch(/POSITION_OPEN/);
+    expect(s.store.activeTrades()).toHaveLength(1);
+  }, 60_000);
+
+  it('stores a rejected card with its codes and trades nothing', async () => {
+    const s = setup();
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    s.trading.setTradingState('HALTED', 'panic', 'test', s.clock.now());
+    const out = await s.desk.onSignal(sig);
+    expect(out.card).toMatchObject({ verdict: 'rejected', status: 'rejected', rejectCodes: ['STATE_HALTED'] });
+    expect(out.tradeId).toBeUndefined();
+    expect(s.store.activeTrades()).toHaveLength(0);
+  }, 60_000);
+
+  it('drafts nothing for a family that is not in paper (no live broker before R3)', async () => {
+    const s = setup({ status: 'research' });
+    // research families are not scanned; feed the desk a signal row directly
+    const out = await s.desk.onSignal({ id: 'sig_x', familyVersion: 'trend@1.0.0', instrument: BTC_ID, side: 'long', tf: '1d', barCloseTime: BARS[200]!.closeTime });
+    expect(out).toMatchObject({ card: null, skipped: expect.stringMatching(/research/) });
+  });
+});
+
+describe('Telegram paper approvals', () => {
+  /** an owner card from /plan, sent with its buttons */
+  async function ownerCard(s: ReturnType<typeof setup>, o: { executeAuto?: boolean } = {}) {
+    // the scan writes the signal; the auto-paper path is switched off by pausing trend after the scan
+    const { sig, next } = firstLong(s);
+    if (!o.executeAuto) s.signals.setStatus('trend@1.0.0', 'paused', 'test', 'owner cards only', s.clock.now());
+    await s.at(sig.barCloseTime + 30_000, next.open);
+    const cmds = deskCommands(s.desk, VENUE, 'telegram');
+    const reply = await cmds.plan({ command: 'plan', args: 'btcusdt', userId: 1, chatId: 1, isGroup: false, messageId: 1 });
+    expect(reply).toBeNull();
+    const msg = s.sent.at(-1)!;
+    const approve = parseCardButton(msg.buttons![0]!.data)!;
+    const reject = parseCardButton(msg.buttons![1]!.data)!;
+    return { sig, next, cmds, msg, approve, reject, card: s.cards.get(approve.cardId)! };
+  }
+  const tap = (cmds: ReturnType<typeof deskCommands>, data: string) => cmds.callback({ command: 'callback', args: data, userId: 1, chatId: 1, isGroup: false, messageId: 2 });
+
+  it('sends the card with Approve/Reject; Approve re-checks and executes on paper, with the tap latency', async () => {
+    const s = setup();
+    const { cmds, msg, approve, card, next } = await ownerCard(s);
+    expect(card).toMatchObject({ draftedBy: 'owner', status: 'pending', verdict: 'ok' });
+    expect(msg.html).toContain('LONG BTCUSDT');
+    expect(msg.buttons!.map((b) => b.label)).toEqual(['Approve', 'Reject']);
+    expect(Buffer.byteLength(msg.buttons![0]!.data)).toBeLessThanOrEqual(64);
+    // a forged nonce does nothing
+    expect((await tap(cmds, `a:${card.id}:0000000000`)).html).toBe('Unknown card.');
+    await s.at(s.clock.now() + 42_000, next.open.mul(1.001));
+    const r = await tap(cmds, msg.buttons![0]!.data);
+    expect(r.html).toMatch(/Executed on paper/);
+    const after = s.cards.get(card.id)!;
+    expect(after.status).toBe('executed');
+    expect(s.store.trade(after.tradeId!)!.state).toBe('open');
+    expect(s.cards.approvals(card.id)).toEqual([expect.objectContaining({ decision: 'approve', channel: 'telegram', latencyMs: 42_000, refusedReason: null })]);
+    // a second tap cannot act twice
+    expect((await tap(cmds, msg.buttons![0]!.data)).html).toMatch(/already executed/);
+    expect(approve.action).toBe('a');
+  }, 60_000);
+
+  it('refuses an approval after the 10-minute TTL', async () => {
+    const s = setup();
+    const { cmds, msg, card, next } = await ownerCard(s);
+    await s.at(card.createdAt + 10 * 60_000 + 1, next.open);
+    expect((await tap(cmds, msg.buttons![0]!.data)).html).toMatch(/Refused: TTL passed/);
+    expect(s.cards.get(card.id)!.status).toBe('refused');
+    expect(s.store.activeTrades()).toHaveLength(0);
+    expect(s.cards.approvals(card.id)[0]).toMatchObject({ decision: 'approve', refusedReason: expect.stringMatching(/TTL/) });
+  }, 60_000);
+
+  it('refuses an approval when the price drifted more than 0.25 R, and accepts just inside it', async () => {
+    const s = setup();
+    const { cmds, msg, card } = await ownerCard(s);
+    const entry = Number(card.entryPrice);
+    const R = entry - Number(card.stopPrice);
+    await s.at(s.clock.now() + 5_000, entry + 0.26 * R);
+    expect((await tap(cmds, msg.buttons![0]!.data)).html).toMatch(/Refused: price moved 0\.26 R/);
+    expect(s.store.activeTrades()).toHaveLength(0);
+
+    const s2 = setup();
+    const o2 = await ownerCard(s2);
+    const e2 = Number(o2.card.entryPrice);
+    await s2.at(s2.clock.now() + 5_000, e2 - 0.24 * (e2 - Number(o2.card.stopPrice)));
+    expect((await tap(o2.cmds, o2.msg.buttons![0]!.data)).html).toMatch(/Executed on paper/);
+  }, 60_000);
+
+  it('records Reject, and expires cards nobody answered', async () => {
+    const s = setup();
+    const { cmds, msg, card } = await ownerCard(s);
+    expect((await tap(cmds, msg.buttons![1]!.data)).html).toBe('Card rejected.');
+    expect(s.cards.get(card.id)!.status).toBe('declined');
+    expect(s.cards.approvals(card.id)[0]).toMatchObject({ decision: 'reject' });
+
+    const s2 = setup();
+    const o2 = await ownerCard(s2);
+    s2.clock.set(o2.card.expiresAt + 1);
+    expect(s2.desk.expire()).toBe(1);
+    expect(s2.cards.get(o2.card.id)!.status).toBe('expired');
+    expect(s2.desk.expire()).toBe(0);
+  }, 60_000);
+});
+
+describe('exit management', () => {
+  it('trails an open paper trade at 3 ATR from the best close, ratcheting only, until the trail exits it', async () => {
+    const s = setup();
+    // the October 2023 breakout runs for months: the trail has room to work
+    const { sig, next } = firstLong(s, Date.UTC(2023, 9, 1));
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const { tradeId } = await s.desk.onSignal(sig);
+    expect(tradeId).toBeDefined();
+    const stops: number[] = [];
+    let closed = false;
+    for (const b of BARS.filter((x) => x.openTime >= next.openTime).slice(0, 120)) {
+      // the day's path for paper's stop: low (long stop check), then close
+      await s.at(b.openTime + 60_000, b.low);
+      if (s.store.trade(tradeId!)!.state === 'closed') { closed = true; break; }
+      await s.at(b.closeTime + 1_000, b.close);
+      const acts = await manageExits({ market: s.market, store: s.store, broker: s.broker, families: [trend] }, '1d', b.closeTime);
+      const sl = s.store.orders(tradeId!).filter((o) => o.role === 'sl').at(-1)!;
+      stops.push(sl.triggerPrice!.toNumber());
+      if (acts.some((a) => a.action === 'close') || s.store.trade(tradeId!)!.state === 'closed') { closed = true; break; }
+    }
+    expect(stops.length).toBeGreaterThan(3);
+    for (let k = 1; k < stops.length; k++) expect(stops[k]!).toBeGreaterThanOrEqual(stops[k - 1]!);
+    expect(new Set(stops).size).toBeGreaterThan(1); // it moved
+    expect(closed).toBe(true);
+    expect(['stop', 'trail']).toContain(s.store.trade(tradeId!)!.exitReason);
+  }, 60_000);
+});

@@ -2,3 +2,4 @@ export * from './sqlite.ts';
 export * from './market-repo.ts';
 export * from './trading-repo.ts';
 export * from './signal-repo.ts';
+export * from './card-repo.ts';

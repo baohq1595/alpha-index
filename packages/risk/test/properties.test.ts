@@ -111,7 +111,7 @@ describe('risk engine properties', () => {
     }
     expect(ok).toBeGreaterThan(200); // at least 5% of draws are approved (about 8% at this seed)
     // every code but the ones tied to fixed fixture parts (stale feeds, unlocks, brackets, live account mode, turnover)
-    const fixed = new Set(['STALE_FEED', 'EVENT_UNLOCK', 'LEV_NO_BRACKET', 'ACCOUNT_MODE', 'TURNOVER_CAP']);
+    const fixed = new Set(['STALE_FEED', 'EVENT_UNLOCK', 'LEV_NO_BRACKET', 'ACCOUNT_MODE', 'TURNOVER_CAP', 'POSITION_OPEN']);
     for (const code of REJECT_CODES.filter((x) => !fixed.has(x))) {
       expect(seen.get(code) ?? 0, code).toBeGreaterThan(10);
     }

@@ -14,13 +14,15 @@ a decision changes, or an open item is closed.
 
 R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) and
 WP-12 code (`trend@1.0.0` + backtest runner), the core of WP-18 (family statistics and the promotion gate in every
-backtest report) and WP-14 (risk engine, not yet wired: the plan builder in WP-16 calls it) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
+backtest report), WP-14 (risk engine) and WP-16 (plan builder, plan cards, paper auto-execution, Telegram paper
+approvals) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
 perp_core backtest waits for the full backfill run. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at the WP-14 commit:
+Checks at the WP-16 commit:
 
-- `pnpm check` (typecheck, lint with import boundaries, tests): 41 files, 321 tests pass.
+- `pnpm check` (typecheck, lint with import boundaries, tests): 42 files, 332 tests pass.
+- Server smoke run (scratch data dir, no notifier): `paper desk ready` with 567 trading instruments, clean shutdown.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
 - Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
 - Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
@@ -47,7 +49,8 @@ Checks at the WP-14 commit:
 | 11 | Signal family framework: `SignalFamily`, registry with frozen versions and `n_trials`, lifecycle, scanner, lookahead check | Done | WP-11 | a deliberately leaky family fails `checkNoLookahead`; a changed definition under an old version is refused |
 | 12 | `trend@1.0.0`, backtest runner on the paper broker with a simulated clock, `analysis-backfill` and `backtest` tools | Built; full perp_core run pending the backfill | WP-12 | trend signals equal an independent count over 5 years of ETH; lookahead check on real signals; runner: hand-checked fills and costs, a later bar never changes an earlier trade, delisting exit; 5-coin smoke run 58 s |
 | 18 (core) | `packages/ledger`: describe stats, block bootstrap CI, 2× costs, daily MTM returns, Sharpe, DSR, beta-adjusted alpha vs BTC (Newey–West), placebo, promotion gate; in every backtest report | Core built; gate/kill jobs, Ledger screen, `/scorecard` later | WP-18 | DSR = 0.900 on the paper's worked example; alpha, HAC errors, skew, kurtosis match statsmodels/scipy; 20 trades hand-checked in `describe`; the placebo simulator replays every runner trade (same exit, time, price; net R within 0.001) |
-| 14 | Risk engine: `checkDraft` (13 checks in the design order, 24 rejection codes, multipliers), trading-state machine and store, `risk_config` keys and validation | Done (not wired; WP-16 calls it) | WP-14 | every code has a unit case; one card hand-checked; fast-check: an approved card never breaks a limit (≈8% of 2,000 random drafts approved), HALTED/REDUCING approve nothing, HALTED leaves only by a clean /resume |
+| 14 | Risk engine: `checkDraft` (13 checks in the design order, 24 rejection codes, multipliers), trading-state machine and store, `risk_config` keys and validation | Done (wired by WP-16) | WP-14 | every code has a unit case; one card hand-checked; fast-check: an approved card never breaks a limit (≈8% of 2,000 random drafts approved), HALTED/REDUCING approve nothing, HALTED leaves only by a clean /resume |
+| 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -240,6 +243,38 @@ Each of these is a choice made while building. Change the design doc, or the cod
   backtest runner sizes on its own (0.5% of equity). Both move to the engine with WP-16. Crowding (funding and OI top
   1%), 60-day beta, 90-day vol, depth within 1% and leverage brackets need their feeds; the engine takes them as data.
 
+### Plan desk (WP-16)
+
+- Flow: the scanner stores a signal → `PlanDesk.onSignal` → `buildDraft` (entry = mark floored to the tick; stop =
+  entry ∓ atrMult × the family's ATR at the signal close, rounded away from the entry; r-multiple targets) →
+  `checkDraft` on context read from the stores (`marketContext`, `accountContext`) → a `plan_cards` row (ok or
+  rejected, with codes and the computed numbers). A card of a family in `paper` executes at once on the paper broker
+  (market entry, stop placed and confirmed by `TradeBroker`) and writes an `auto_paper` approval row. One card per
+  signal (unique index), so a re-scan drafts nothing.
+- `/plan SYMBOL` drafts an owner card from the latest signal on that symbol (within 2 bars) and sends it with
+  Approve / Reject. `callback_data` = `a|r:<cardId>:<nonce>` (10 hex chars, unguessable). On Approve: refuse if the
+  TTL (10 min) has passed, if there is no mark, or if the mark moved more than 0.25 R from the planned entry; else
+  re-run `checkDraft` at the fresh mid with the card's stop, refuse on any rejection, else execute. Every tap writes
+  an `approvals` row with its latency and the refusal reason. A card can be settled once (only from `pending`).
+  Pending cards past their TTL are expired by the server loop.
+- Exits: `manageExits` runs at each closed bar of the family's timeframe and trails exactly as the backtest runner
+  does (best close since entry, atrMult × ATR; a tighter level moves the stop, a level through the close exits at
+  market as `trail`). Stops trigger on the mark price stream. Funding settlements from the deriv sync are applied
+  to open paper positions they were open for.
+- Choices where the design is silent or the pieces are not built yet:
+  - **Paper only.** The desk runs when `MODE=paper`, on the first USDT-M venue; there is no live broker before R3.
+    Families in `research`/`paused` get no automatic card; owner cards skip the family-status check (WP-14 rule).
+  - **Nominal leverage brackets:** one bracket at the instrument's max leverage with 1% maintenance margin (harsher
+    than BTC's real 0.4%) until the live adapter reads brackets in R3.
+  - **Volatility multiplier** applies to `trend` by id (families carry no opt-in flag; adding one would change
+    frozen definitions). Expected funding uses a median hold of 10 bars of the family's timeframe unless given.
+  - **Account:** equity = starting equity + closed net PnL; free margin from open notional ÷ card leverage; loss
+    today/week = realised R plus open loss R. Unlock size is unknown until WP-15; account mode is not checked on paper.
+  - **Reply, not edit:** the Notifier port has no edit-message call (open item 5), so a tap's result is a new message.
+  - **Bug found by the tests:** broker trades store the venue symbol, not the instrument id; the desk maps them back
+    (`tradeInstrument`). Without it the trail, open-loss and margin numbers and `POSITION_OPEN` silently saw nothing.
+  - The approvals channel name comes from the composition root (packages name no provider).
+
 ### Family statistics (WP-18 core)
 
 - `packages/ledger` holds the statistics as pure functions (`stats.ts`), the daily series (`daily.ts`), the placebo
@@ -301,8 +336,8 @@ Work to pick up, roughly in order of importance.
    contracts have no funding files (backtests need a funding estimate for them), KEEP 1h misses 3 bars.
 4. **Candlestick patterns are not stored.** `ta_frames` has no `patterns_json`; add it (migration 0003)
    before the snapshot's `candles` block (R4) or WP-13 families need them.
-5. **Notifier port has no edit-message call.** R1 approval cards need one (`editMessage?` on `Notifier`, or
-   `editOriginal` on `CommandReply`).
+5. **Notifier port has no edit-message call.** WP-16 replies to a tap with a new message; the card itself keeps its
+   buttons (a second tap is refused). Add `editMessage?` on `Notifier` or `editOriginal` on `CommandReply`.
 6. **Small shared-file clean-ups the agents asked for:**
    - `Instrument.delistAt?` filled from the delivery date (more exact than the last traded bar).
    - `MarketRepo` helpers so the backfill stops using raw SQL: `lastFundingTime`, `countCandles`,
@@ -318,18 +353,22 @@ Work to pick up, roughly in order of importance.
 9. **Signal tests import the analysis test helpers by relative path** (`FakeEngine`), like the other cross-package
    test imports in item 6.
 10. **Backtest runner limits:** no fixed targets or level stops yet (trend needs neither); no heat or position caps
-    until WP-14; the spread is a flat 2 bps half spread; funding marks use the settlement's mark price or the bar close.
+    (the runner does not size through WP-14 yet); the spread is a flat 2 bps half spread; funding marks use the settlement's mark price or the bar close.
 11. **WP-18 left to do:** gate and kill jobs on paper/live trades, the Ledger screen, `/api/ledger/families`,
     `/scorecard`; the kill rules' reshuffled-equity drawdown and implementation shortfall; V[SR] across trials once a
     family has several versions; the placebo handles daily families only. The gate is computed on the whole backtest;
     the design wants paper + out-of-sample trades, which needs a frozen in-sample/out-of-sample split first.
+12. **Paper desk limits (WP-16):** instruments listed after startup reach the paper broker on the next restart; the
+    server still shows heat 0 on `/status` snapshots and runs no state jobs (drawdown, loss-limit REDUCING,
+    reconciliation); the backtest runner still sizes on its own (0.5% of equity), not through `checkDraft`; the desk
+    has not run against live signals yet (Telegram is blocked here, so `/plan` is tested with fakes only).
 
 ## Next work
 
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → then WP-16, WP-50
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → then WP-50
 and the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 

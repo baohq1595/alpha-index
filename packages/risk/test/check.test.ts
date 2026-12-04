@@ -54,6 +54,7 @@ describe('checkDraft', () => {
     ['EVENT_DELIST_NOTICE', { market: { delistNotice: true } }],
     ['EVENT_UNLOCK', { market: { unlockPct30d: 2.5 } }],
     ['STALE_FEED', { market: { staleFeeds: ['book'] } }],
+    ['POSITION_OPEN', { account: { open: [{ instrument: 'binance-usdm:BTCUSDT', side: 'short', riskAmount: D(10), beta60d: 1 }] } }],
     ['STOP_WRONG_SIDE', { draft: { stop: D(101_000) } }],
     ['STOP_TOO_CLOSE', { draft: { stop: D(99_800) } }],
     ['VOL_UNKNOWN', { draft: { family: { id: 'trend', versionId: 'trend@1.0.0', status: 'paper', volMultiplier: true } }, market: { realisedVol90dPct: null } }],
@@ -80,6 +81,12 @@ describe('checkDraft', () => {
   });
   it('has a case for every code', () => {
     expect(new Set(cases.map((c) => c[0]))).toEqual(new Set(REJECT_CODES));
+  });
+
+  it('lets the owner draft a card on a family whatever its status', () => {
+    const fam = { id: 'trend', versionId: 'trend@1.0.0', status: 'research' as const, volMultiplier: false };
+    expect(codes(checkDraft(input({ draft: { family: fam } })))).toEqual(['FAMILY_STATUS']);
+    expect(checkDraft(input({ draft: { family: fam, draftedBy: 'owner' } })).verdict).toBe('ok');
   });
 
   it('collects every failure, and skips the size checks once the stop is bad', () => {

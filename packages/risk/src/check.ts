@@ -40,8 +40,8 @@ export function checkDraft(i: RiskInput): RiskResult {
   if (a.state === 'HALTED') fail('STATE_HALTED', 'trading is halted');
   else if (a.state === 'REDUCING') fail('STATE_REDUCING', 'trading is reducing: exits only');
 
-  // 2. family status vs broker (an owner card has no family)
-  if (d.family) {
+  // 2. family status vs broker (an owner-drafted card is approved by the owner, so the status does not gate it)
+  if (d.family && d.draftedBy !== 'owner') {
     const s = d.family.status;
     const ok = d.broker === 'paper' ? s === 'paper' : s === 'live_half' || s === 'live';
     if (!ok) fail('FAMILY_STATUS', `${d.family.versionId} is ${s}; the ${d.broker} broker needs ${d.broker === 'paper' ? 'paper' : 'live_half or live'}`);
@@ -56,6 +56,8 @@ export function checkDraft(i: RiskInput): RiskResult {
 
   // 4. freshness
   if (m.staleFeeds.length) fail('STALE_FEED', `stale: ${m.staleFeeds.join(', ')}`);
+  // one position per instrument (the backtest's rule; adding to a position is not a planned entry)
+  if (a.open.some((p) => p.instrument === inst.id)) fail('POSITION_OPEN', `a position on ${inst.venueSymbol} is already open`);
 
   // 5. stop sanity
   const dist = d.entry.minus(d.stop).abs();

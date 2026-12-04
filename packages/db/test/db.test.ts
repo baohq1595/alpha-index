@@ -28,7 +28,7 @@ describe('migrations', () => {
     const m = openDb(join(dir, 'market.db'), 'market');
     expect(schemaVersion(m)).toBe(2);
     const t = openDb(join(dir, 'paper.db'), 'trading');
-    expect(schemaVersion(t)).toBe(2);
+    expect(schemaVersion(t)).toBe(3);
     expect((m.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
     m.close();
     t.close();
@@ -48,10 +48,23 @@ describe('migrations', () => {
     const all = loadMigrations('trading');
     openDb(path, 'trading', all.slice(0, 1)).close();
     const db = openDb(path, 'trading', all);
-    expect(schemaVersion(db)).toBe(2);
+    expect(schemaVersion(db)).toBe(3);
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
     expect(cols('family_versions')).toContain('analysis_version');
     expect(cols('signals')).toContain('tf');
+    db.close();
+  });
+  it('apply trading 0003 on a copy of the 0002 schema, keeping existing cards', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'paper.db');
+    const all = loadMigrations('trading');
+    const old = openDb(path, 'trading', all.slice(0, 2));
+    old.prepare(`INSERT INTO plan_cards (id, symbol, venue, side, entry_ref, stop_ref, target_refs_json, entry_price, stop_price, target_prices_json,
+      verdict, drafted_by, snapshot_hash, risk_config_version, created_at, expires_at) VALUES ('c1','v1:BTCUSDT','v1','long','px','px','[]','100','95','[]','ok','owner','h',1,0,1)`).run();
+    old.close();
+    const db = openDb(path, 'trading', all);
+    expect(schemaVersion(db)).toBe(3);
+    expect(db.prepare("SELECT status, nonce FROM plan_cards WHERE id='c1'").get()).toEqual({ status: 'pending', nonce: null });
     db.close();
   });
   it('newer-DB guard refuses to start', () => {

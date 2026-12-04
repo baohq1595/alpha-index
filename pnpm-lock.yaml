@@ -107,6 +107,9 @@ importers:
       '@alpha/notify':
         specifier: workspace:*
         version: link:../../packages/notify
+      '@alpha/plan':
+        specifier: workspace:*
+        version: link:../../packages/plan
       '@alpha/signals':
         specifier: workspace:*
         version: link:../../packages/signals
@@ -260,6 +263,31 @@ importers:
       '@alpha/db':
         specifier: workspace:*
         version: link:../db
+
+  packages/plan:
+    dependencies:
+      '@alpha/broker':
+        specifier: workspace:*
+        version: link:../broker
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../db
+      '@alpha/notify':
+        specifier: workspace:*
+        version: link:../notify
+      '@alpha/risk':
+        specifier: workspace:*
+        version: link:../risk
+      '@alpha/signals':
+        specifier: workspace:*
+        version: link:../signals
+    devDependencies:
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../analysis
 
   packages/risk:
     dependencies:
