@@ -60,6 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
+| 17 | Setup guardian: `packages/guardian` (11 event kinds from F7 and the `guardian_events` schema), `GuardianRepo`, delisting close, per-symbol cooldown; server tick every 5 min and after each bar's exits | Done (Telegram delivery not tried: blocked here) | WP-17 | each kind fires once on a fixture (stop near, target touched, invalidation hit/near from `structure_events`, funding flip/extreme, vol anomaly, delisting, unlock, risk state, stale feed); a delisting closes the trade before the alert, with a notifier that never answers; cooldown: a funding alert held, a stop alert in the same window sent |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -311,6 +312,33 @@ Each of these is a choice made while building. Change the design doc, or the cod
   input per plan view on Gemini 3.1 Flash-Lite ($0.25 per 1M input tokens). The first draft of render 4 also printed
   each level's source event id; that cost ~50 tokens per plan view and was dropped.
 
+### Setup guardian (WP-17)
+
+- `Guardian.tick()` (`packages/guardian`) checks every open trade and writes typed events to `guardian_events`. Each
+  event has a once-key in `detail_json.key` (a structure event id, a funding settlement time, a stop price, a target,
+  a state-log id), so it fires once and a restart does not repeat it.
+- The rules, in plain words:
+  - `stop_near`: the mark is within 0.25 of the initial risk distance from the working stop (once per stop price,
+    so a trailed stop can fire again);
+  - `target_touched`: the mark reached a target, or a target order filled;
+  - `invalidation_hit`: a break of structure or change of character against the trade on its family's timeframe
+    or higher, final by now and drawn after the entry (`structure_events`, so the no-future rule holds);
+  - `invalidation_near`: a sweep against the trade on those timeframes, or a break against it one timeframe lower;
+  - `funding_flip` (the trade now pays) and `funding_extreme` (one settlement ≥ 0.1% against it);
+  - `vol_anomaly`: the last closed 1h bar had ≥ 3× its usual volume and a move ≥ 2 ATR. It reads the engine's
+    stored `volXAvg`, `chgPct` and `atrPct`; nothing is computed in TypeScript;
+  - `delist_notice`; `unlock_near` (a team or investor unlock ≥ 1% of supply within 7 days, longs);
+  - `risk_state` (a trading-state change since the entry); `stale_feed` (once per staleness episode).
+- **Protective action**: a delisting notice closes the trade at market (exit reason `delisting`) before any alert is
+  sent; the test uses a notifier that never answers. Invalidation events only alert: the families' exit templates
+  stay the only rule exits, so paper results stay comparable with the backtest.
+- **Alerts**: one message per symbol per tick. A 30-minute per-symbol cooldown (DB-backed, so restart-safe)
+  holds back everything except stop, invalidation and delisting events. Held events are stored with
+  `notified = 0` and are not re-sent. Events are marked notified before the send, so a slow notifier never repeats
+  them.
+- The server ticks every 5 minutes and right after each bar's exit pass. R2 adds the LLM annotation
+  (HOLD / TIGHTEN / TAKE_PARTIAL / INVALIDATED) on top; nothing here waits on it.
+
 ### Desk readability (owner feedback, 4 Dec)
 
 The chart printed raw ids and codes (`L0dc93b4c4c val`, `E7884d48745a2 fvg_filled 1h`) on top of each other, and
@@ -350,7 +378,7 @@ Changes, web only (the render and the copilot still use the ids and codes):
   schedule but nothing in 30 days shows `none`. Only `team` and `investor` count towards the 1%; `other` is shown.
 - Cards store the facts in `detail.events`; the Telegram card adds a line such as
   `Events: listed N d ago · no delisting notice · unlocks unknown (no schedule stored)`.
-- Not done here: closing an open trade before a delisting (guardian, WP-17). On the very first server start the
+- Closing an open trade on a delisting notice is done by the guardian (WP-17). On the very first server start the
   notices already in exchange info are recorded but not alerted (the notifier starts after the first sync).
 
 ### Family statistics (WP-18 core)
@@ -455,7 +483,7 @@ Work to pick up, roughly in order of importance.
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → then the rest of the R1 build plan (WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → then the rest of the R1 build plan ( WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
 ## Repository map
@@ -478,6 +506,7 @@ decided early: Telegram and the 72 h stream run need that host.
 - `packages/ledger`: family statistics (`describe`, `blockBootstrapCi`, `deflatedSharpe`, `betaAlpha`,
   `promotionGate`), `dailySeries`, `runPlacebo`/`simulateTrade`, `familyReport`.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
+- `packages/guardian`: `Guardian` (rules, events, protective close, cooldowns); `packages/db` `GuardianRepo`.
 - `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`: the only places SDKs,
   child processes and venue names may appear (lint enforces it).
 - `apps/server`: composition root (`src/runtime.ts`), HTTP + SSE (`src/http.ts`, `src/sse.ts`).

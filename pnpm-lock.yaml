@@ -101,6 +101,9 @@ importers:
       '@alpha/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@alpha/guardian':
+        specifier: workspace:*
+        version: link:../../packages/guardian
       '@alpha/marketdata':
         specifier: workspace:*
         version: link:../../packages/marketdata
@@ -217,6 +220,30 @@ importers:
       '@alpha/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/guardian:
+    dependencies:
+      '@alpha/broker':
+        specifier: workspace:*
+        version: link:../broker
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../db
+      '@alpha/notify':
+        specifier: workspace:*
+        version: link:../notify
+      '@alpha/plan':
+        specifier: workspace:*
+        version: link:../plan
+      '@alpha/signals':
+        specifier: workspace:*
+        version: link:../signals
+      '@alpha/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
 
   packages/ledger:
     dependencies:

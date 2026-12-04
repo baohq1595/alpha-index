@@ -5,7 +5,8 @@ import {
   DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
+import { CardRepo, GuardianRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
+import { Guardian } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
 import { snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
@@ -25,6 +26,7 @@ export const watchUniverse = (venue: string): string => `watch@${venue}`;
 const DEPTH_SAMPLE_MS = 60_000;
 const DEPTH_SAMPLE_LEVELS = 500;
 const LOOP_MS = 5_000;
+const GUARDIAN_MS = 5 * 60_000; // design: guardian tick every 5 minutes (and after each bar's exits)
 const NOTIFIER_RETRY_MS = 30_000;
 const NOTIFIER_RETRY_MAX_MS = 15 * 60_000;
 
@@ -78,7 +80,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
   let server: Server | undefined;
   let busy = false;
   /** paper desk (MODE=paper only): one USDT-M venue, paper broker, plan cards; created at start, once instruments are loaded */
-  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore } | undefined;
+  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore; guardian: Guardian } | undefined;
   /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
   const activeJobs = new Set<string>();
   const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
@@ -189,6 +191,8 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
         if (desk?.venue === id) {
           const d = desk;
           await job(`exits:${id}`, async () => { for (const tf of due) await manageExits({ market, store: d.store, broker: d.broker, families, log }, tf, lastClosedBarClose(tf, t)); });
+          // the guardian looks again after exits (a bar close is when structure events and trails change)
+          if (due.length) await job(`guardian:${id}`, async () => void (await d.guardian.tick()));
         }
       }
       freshness.check(clock.now());
@@ -274,7 +278,14 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       cards: new CardRepo(trading.db), signals, families, broker, clock, log,
       notify: async (m) => { await alerts?.push(m); },
     });
-    desk = { venue: id, plan, paper, broker, store };
+    // the setup guardian (WP-17): typed events on open trades, protective actions by rule, alerts with cooldowns
+    const guardian = new Guardian({
+      market, trading, events: new GuardianRepo(trading.db), store, broker, families, clock, log, analysisVersion: cfg.ANALYSIS_VERSION,
+      mark: (i) => marks.get(i),
+      staleFeeds: (i) => freshness.staleFeeds(clock.now()).filter((s) => s.instrument === i).map((s) => s.feed),
+      notify: async (m) => { await alerts?.push(m); },
+    });
+    desk = { venue: id, plan, paper, broker, store, guardian };
     log.info({ venue: id, instruments: instruments.length }, 'paper desk ready');
   }
 
@@ -331,6 +342,7 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
       await loop();
       void derivSync();
       void depthSync();
+      if (desk) { const d = desk; timers.push(setInterval(() => void job(`guardian:${d.venue}`, async () => void (await d.guardian.tick())), GUARDIAN_MS)); }
       timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
       await startNotifier();
       const app = createApp({
