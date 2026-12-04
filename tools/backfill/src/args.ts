@@ -11,11 +11,12 @@ export interface CliArgs {
   testnet: boolean;
   concurrency: number;
   universe: boolean;
+  archive: boolean;
   report: number;
 }
 
 export const USAGE = `usage: pnpm backfill -- --venue <venue id> --tf 1h,4h,1d --since 2021-01-01 [--symbols BTCUSDT,ETHUSDT]
-       [--quote USDT] [--data-dir ./data] [--testnet] [--concurrency 4] [--no-universe] [--report 50]`;
+       [--quote USDT] [--data-dir ./data] [--testnet] [--concurrency 4] [--no-universe] [--no-archive] [--report 50]`;
 
 export function parseCli(argv: string[]): CliArgs {
   const args = argv[0] === '--' ? argv.slice(1) : argv; // `pnpm backfill -- ...` may pass the separator through
@@ -31,6 +32,7 @@ export function parseCli(argv: string[]): CliArgs {
       testnet: { type: 'boolean', default: false },
       concurrency: { type: 'string', default: '4' },
       'no-universe': { type: 'boolean', default: false },
+      'no-archive': { type: 'boolean', default: false },
       report: { type: 'string', default: '50' },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -52,6 +54,7 @@ export function parseCli(argv: string[]): CliArgs {
     testnet: values.testnet,
     concurrency: Math.max(1, Number(values.concurrency) || 4),
     universe: !values['no-universe'],
+    archive: !values['no-archive'],
     report: Number(values.report) || 50,
   };
 }

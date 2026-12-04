@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { createLogger, systemClock, type VenueCapabilities } from '@alpha/core';
 import { MarketRepo, openDb } from '@alpha/db';
 import { perpCoreUniverse } from '@alpha/marketdata';
-import { BinanceVenueData, binanceVenueCapabilities, VENUE_ID, type BinanceKind } from '@alpha/adapter-venue-binance';
+import { BinanceArchive, BinanceVenueData, binanceVenueCapabilities, VENUE_ID, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { parseCli } from './args.ts';
 import { runBackfill } from './backfill.ts';
 import { formatGapReport, gapReport } from './gaps.ts';
@@ -22,12 +22,14 @@ async function main(): Promise<void> {
   const venue = new BinanceVenueData({ kind: wiring.kind, testnet: args.testnet, clock, logger, onBanned: (e) => logger.error(e, 'venue banned this IP') });
   const dbPath = resolve(join(args.dataDir, 'market.db'));
   const repo = new MarketRepo(openDb(dbPath, 'market'));
+  // perps delisted before mid-2022 exist only in the bulk archive; spot has no archive wiring yet
+  const archive = wiring.kind === 'usdm' && args.archive && !args.testnet ? new BinanceArchive({ clock, logger }) : undefined;
   logger.info({ db: dbPath, venue: args.venue, tfs: args.tfs, since: new Date(args.since).toISOString(), symbols: args.symbols ?? `all ${args.quote}` }, 'backfill start');
 
   const t0 = Date.now();
   const res = await runBackfill({
     venue, repo, clock, tfs: args.tfs, since: args.since, quote: args.quote, adapter: wiring.adapter, capabilities: wiring.caps,
-    concurrency: args.concurrency, universe: args.universe, logger,
+    concurrency: args.concurrency, universe: args.universe, logger, ...(archive ? { archive } : {}),
     ...(args.symbols ? { symbols: args.symbols } : {}),
   });
   const now = clock.now();
@@ -39,12 +41,11 @@ async function main(): Promise<void> {
   const rows = gapReport(repo, selected, args.tfs, args.since, now);
   const lim = venue.limiter.snapshot();
   console.log(`\nbackfill ${args.venue} done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  console.log(`instruments ${res.instruments} (selected ${res.selected}), candles written ${res.candles}, funding rows ${res.funding}, listing events ${res.listings}, perp_core weeks ${res.universeWeeks}`);
+  console.log(`instruments ${res.instruments} (archived ${res.archived}, selected ${res.selected}), candles written ${res.candles}, funding rows ${res.funding}, listing events ${res.listings}, perp_core weeks ${res.universeWeeks}`);
   console.log(`rate limiter: peak ${(lim.peakUsage * 100).toFixed(1)}% of ${lim.weightLimit} weight/min`);
   if (res.failed.length) console.log(`failures (${res.failed.length}):\n${res.failed.slice(0, 20).map((f) => `  ${f.instrument} ${f.step}: ${f.error}`).join('\n')}`);
   console.log(`\ngap report (sorted by missing %):\n${formatGapReport(rows, { limit: args.report, coreIds })}`);
-  if (wiring.kind === 'usdm')
-    console.log('\nnote: perps delisted before mid-2022 are absent from exchangeInfo; see tools/backfill/src/backfill.ts for the data.binance.vision fill.');
+  if (wiring.kind === 'usdm' && !archive) console.log('\nnote: archive off; perps delisted before mid-2022 are missing (survivorship bias).');
   venue.close();
   repo.db.close();
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  barOpen, D, DAY_MS, ManualClock, TF_MS, type Candle, type Instrument, type InstrumentId, type Tf, type VenueData,
+  barOpen, D, DAY_MS, ManualClock, TF_MS, type Candle, type Instrument, type InstrumentId, type Tf, type VenueArchive, type VenueData,
 } from '@alpha/core';
 import { MarketRepo, openDb } from '@alpha/db';
 import { perpCoreUniverse } from '@alpha/marketdata';
@@ -105,10 +105,70 @@ describe('runBackfill', () => {
   });
 });
 
+/** OLD traded 1 Jan-14 Feb 2025 and is gone from the live API; the archive also lists AAA (known live) and ZZZBTC. */
+function fakeArchive(clock: ManualClock) {
+  const calls: Array<{ i: InstrumentId; tf: Tf }> = [];
+  const old = inst('OLDUSDT', { status: 'delisted', onboardAt: Date.UTC(2024, 5, 1) });
+  const lastBar = Date.UTC(2025, 1, 14);
+  const a: VenueArchive = {
+    venue: V,
+    missingInstruments: async (known, quote) => [old, inst('AAAUSDT', { status: 'delisted' }), inst('ZZZBTC', { quote: 'BTC', status: 'delisted' })]
+      .filter((i) => !known.has(i.venueSymbol) && i.quote === quote),
+    candles: async (i, tf, from, to) => {
+      calls.push({ i, tf });
+      const out: Candle[] = [];
+      for (let t = from; t <= to && t <= lastBar && t + TF_MS[tf] - 1 < clock.now(); t += TF_MS[tf])
+        out.push({ instrument: i, tf, openTime: t, closeTime: t + TF_MS[tf] - 1, open: D(1), high: D(1), low: D(1), close: D(1), volume: D(1), quoteVolume: D(20000) });
+      return out;
+    },
+    funding: async (i, from, to) => {
+      const rows = [];
+      for (let t = Math.ceil(from / (8 * 3_600_000)) * 8 * 3_600_000; t <= to && t <= lastBar; t += 8 * 3_600_000) rows.push({ instrument: i, fundingTime: t, rate: D('0.0003'), intervalH: 8 });
+      return rows;
+    },
+  };
+  return { a, calls };
+}
+
+describe('runBackfill with an archive', () => {
+  it('adds perps only the archive knows as delisted, with candles, funding, listings and point-in-time membership', async () => {
+    const clock = new ManualClock(NOW);
+    const { v } = fakeVenue(clock);
+    const { a, calls } = fakeArchive(clock);
+    const repo = new MarketRepo(openDb(':memory:', 'market'));
+    const opts = { venue: v, archive: a, repo, clock, tfs: ['1d'] as Tf[], since, adapter: 'fake', chunkBars: 200 };
+    const r = await runBackfill(opts);
+    expect(r.failed).toEqual([]);
+    expect(r).toMatchObject({ archived: 1, instruments: 6, selected: 5 });
+    expect(repo.instrument(id('OLDUSDT'))).toMatchObject({ status: 'delisted' });
+    expect(repo.candleRange(id('OLDUSDT'), '1d')).toEqual({ first: since, last: Date.UTC(2025, 1, 14), count: 45 });
+    expect(calls.every((c) => c.i === id('OLDUSDT'))).toBe(true); // live symbols never read from the archive
+    expect(repo.listingEvents(id('OLDUSDT'), NOW)).toEqual([
+      { event: 'listed', eventAt: Date.UTC(2024, 5, 1) }, { event: 'delisted', eventAt: Date.UTC(2025, 1, 15) },
+    ]);
+    const f = repo.funding(id('OLDUSDT'), since, NOW);
+    expect(f.length).toBeGreaterThan(130);
+    expect(f.at(-1)!.fundingTime).toBeLessThanOrEqual(Date.UTC(2025, 1, 15));
+    // in perp_core while it traded (highest volume), out after the delist: history for backtests only
+    const u = perpCoreUniverse(V);
+    expect(repo.universeAt(u, Date.UTC(2025, 1, 10))).toContain(id('OLDUSDT'));
+    expect(repo.universeAt(u, Date.UTC(2025, 2, 25))).not.toContain(id('OLDUSDT'));
+
+    // a second run adds nothing for the dead symbol
+    clock.advance(DAY_MS);
+    calls.length = 0;
+    const r2 = await runBackfill(opts);
+    expect(r2.failed).toEqual([]);
+    expect(repo.candleRange(id('OLDUSDT'), '1d')!.count).toBe(45);
+    expect(calls.length).toBeLessThanOrEqual(1);
+  });
+});
+
 describe('cli args', () => {
   it('parses the documented form, with or without the -- separator', () => {
     const a = parseCli(['--', '--venue', 'x-usdm', '--tf', '1h,4h,1d', '--since', '2021-01-01', '--symbols', 'btcusdt,ETHUSDT', '--data-dir', '/tmp/d']);
-    expect(a).toMatchObject({ venue: 'x-usdm', tfs: ['1h', '4h', '1d'], since: Date.UTC(2021, 0, 1), symbols: ['BTCUSDT', 'ETHUSDT'], dataDir: '/tmp/d', universe: true });
+    expect(a).toMatchObject({ venue: 'x-usdm', tfs: ['1h', '4h', '1d'], since: Date.UTC(2021, 0, 1), symbols: ['BTCUSDT', 'ETHUSDT'], dataDir: '/tmp/d', universe: true, archive: true });
+    expect(parseCli(['--venue', 'x', '--no-archive']).archive).toBe(false);
     expect(() => parseCli(['--venue', 'x', '--tf', '2h'])).toThrow(/unknown timeframe/);
     expect(() => parseCli([])).toThrow(/usage/);
   });

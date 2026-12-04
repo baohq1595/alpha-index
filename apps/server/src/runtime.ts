@@ -110,12 +110,15 @@ export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; an
     if (added.length || statusChanged.length) log.info({ venue: id, added: added.length, statusChanged: statusChanged.length }, 'instruments updated');
   }
 
-  /** perp_core from the backfill; a small fallback until the first backfill has run. */
+  /**
+   * perp_core from the backfill, only pairs still trading (delisted perps stay in the database for backtests but are
+   * never monitored); a small fallback until the first backfill has run.
+   */
   function watchList(id: string): InstrumentId[] {
-    const core = market.universeAt(perpCoreUniverse(id), clock.now());
+    const trading = new Set(market.instruments(id).filter((i) => i.status === 'trading').map((i) => i.id));
+    const core = market.universeAt(perpCoreUniverse(id), clock.now()).filter((i) => trading.has(i));
     if (core.length) return core;
-    const known = new Set(market.instruments(id).filter((i) => i.status === 'trading').map((i) => i.id));
-    return FALLBACK_WATCH.map((s) => `${id}:${s}` as InstrumentId).filter((i) => known.has(i));
+    return FALLBACK_WATCH.map((s) => `${id}:${s}` as InstrumentId).filter((i) => trading.has(i));
   }
 
   function onMarket(id: string, v: VenueRt, e: MarketEvent): void {

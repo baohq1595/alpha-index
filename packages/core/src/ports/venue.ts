@@ -66,6 +66,22 @@ export interface VenueData {
   subscribe(topics: MarketTopic[], onEvent: (e: MarketEvent) => void): Unsubscribe;
 }
 
+/**
+ * A venue's bulk history archive. It holds instruments the live API no longer lists (old delisted perps), so a
+ * backfill without it has survivorship bias. Read-only, history only.
+ */
+export interface VenueArchive {
+  readonly venue: VenueId;
+  /**
+   * Archived instruments quoted in `quote` whose venue symbol is not in `known`, with bars on or after `since`.
+   * All have status 'delisted'; onboardAt is the first archived bar.
+   */
+  missingInstruments(known: ReadonlySet<string>, quote: string, since: number): Promise<Instrument[]>;
+  /** Closed candles with openTime in [from, to]. */
+  candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]>;
+  funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]>;
+}
+
 // ---- execution ----
 export type OrderRole = 'en' | 'sl' | 'tp1' | 'tp2' | 'x';
 export type OrderStateName =

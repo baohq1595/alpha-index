@@ -18,6 +18,11 @@ export interface SignalScannerOptions {
   clock: Clock;
   /** statuses to scan; default paper, live_half, live (a backtest passes 'research' too) */
   statuses?: readonly FamilyStatus[];
+  /**
+   * Live scans cover only instruments the venue still lists as trading (default false). A backtest sets true so
+   * point-in-time universe members that were delisted later are still scanned (no survivorship bias).
+   */
+  includeDelisted?: boolean;
   logger?: ScanLogger;
 }
 
@@ -71,7 +76,9 @@ export class SignalScanner {
 
   private members(f: SignalFamily<unknown>, t: number): InstrumentId[] {
     const out = new Set<InstrumentId>();
-    for (const venue of this.o.venues) for (const i of this.o.sources.market.universeAt(`${f.universe}@${venue}`, t)) out.add(i);
-    return [...out].sort();
+    const market = this.o.sources.market;
+    for (const venue of this.o.venues) for (const i of market.universeAt(`${f.universe}@${venue}`, t)) out.add(i);
+    const all = [...out].sort();
+    return this.o.includeDelisted ? all : all.filter((i) => market.instrument(i)?.status === 'trading');
   }
 }

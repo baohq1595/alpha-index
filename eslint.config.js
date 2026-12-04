@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
 /** SDKs live only inside adapters/<name>. */
-const SDKS = ['ccxt', '@binance/*', 'grammy', '@grammyjs/*', '@google/genai', 'openai', 'ws', '@nktkas/*', '@napi-rs/canvas', 'node:child_process', 'child_process'];
+const SDKS = ['ccxt', '@binance/*', 'grammy', '@grammyjs/*', '@google/genai', 'openai', 'ws', '@nktkas/*', '@napi-rs/canvas', 'fflate', 'node:child_process', 'child_process'];
 const sdkPatterns = SDKS.map((group) => ({ group: [group], message: 'SDKs stay inside adapters/<name>; use a port from @alpha/core.' }));
 /** Venue and provider names never appear as literals outside adapters/ and config. */
 const NAMES = 'binance|hyperliquid|bybit|okx|gemini|fireworks|deepseek|qwen|z\\.ai|zhipu|telegram|coinalyze|gmgn|dexscreener';

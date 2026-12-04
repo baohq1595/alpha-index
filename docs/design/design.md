@@ -67,6 +67,14 @@ interface VenueData {
   subscribe(topics: MarketTopic[], onEvent: (e: MarketEvent) => void): Unsubscribe;
 }
 
+// Bulk history for instruments the live API no longer lists (backfill only; removes survivorship bias)
+interface VenueArchive {
+  venue: VenueId;
+  missingInstruments(known: ReadonlySet<string>, quote: string, since: number): Promise<Instrument[]>; // all 'delisted'
+  candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]>;
+  funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]>;
+}
+
 interface VenueExecution {
   venue: VenueId; capabilities: VenueCapabilities;
   prepare(i: Instrument, leverage: number, margin: 'isolated' | 'cross'): Promise<void>;
@@ -193,7 +201,7 @@ Universe
 - 
 `spot_watch` and `alpha_watch`: owner-curated lists (R4).
 - 
-Universe membership is stored per date (`universe_members`), including symbols later delisted, so backtests avoid survivorship bias.
+Universe membership is stored per date (`universe_members`), including symbols later delisted, so backtests avoid survivorship bias. Perps delisted before mid-2022 come from the venue archive (`VenueArchive`). Delisted symbols are history only: the live monitor and scanner cover pairs that are still trading.
 Freshness rules (checked in code before any decision or prompt)
 | Data | Max age on the decision path | On breach | | Mark price | 5 s | Block new entries on the symbol; guardian emits `stale_feed` | | Order book (symbols with plans) | 3 s | Block entry; cost model refuses to estimate slippage | | Funding, OI | 10 min | Snapshot marks the block `STALE`; plan cards show it | | Closed candles | One bar of their timeframe + 60 s | Family skips the symbol this bar | | User data stream | No event or keepalive for 60 s | Reconnect, then force a reconciliation | Rate limits
 - 

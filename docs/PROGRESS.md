@@ -12,12 +12,13 @@ a decision changes, or an open item is closed.
 
 ## Where things stand
 
-R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine) and WP-11 (signal family framework) from R1. R0 is **not exited
+R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), WP-11 (signal family framework) from R1,
+and the archive loader for old delisted perps (no survivorship bias in backtests). R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
-Checks at the WP-11 commit:
+Checks at the delisted-loader commit:
 
-- `pnpm check` (typecheck, lint with import boundaries, tests): 33 files, 247 tests pass.
+- `pnpm check` (typecheck, lint with import boundaries, tests): 34 files, 254 tests pass.
 - Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
 - Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
 - Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
@@ -33,7 +34,7 @@ Checks at the WP-11 commit:
 | 38 | Contract suites (VenueData, VenueExecution, AnalysisEngine, Notifier) + lint rules | Done | `cdbac63` | leaky SDK import / venue name fails lint |
 | 04 | Binance VenueData, per-venue rate limiter | Done | `c3db80c` | contract suite on recorded fixtures; 429 pauses data only; simulated 10-min soak ≤ 70% |
 | 05 | Streams, reconnect, freshness flags | Done | `c3db80c` | 30 s cut raises then clears stale flags; reconnect hook runs |
-| 06 | `tools/backfill` | Built, full run not done | `c3db80c` | short real run: 0% missing, delisted WAVES/OMG present |
+| 06 | `tools/backfill` | Built, full run not done | `c3db80c` | short real run: 0% missing, delisted WAVES/OMG present; archive loader (after WP-11): LUNA, KEEP, BZRX, SRM, ICP/TLM settled contracts loaded from data.binance.vision |
 | 07 | `snapshot()` + renderer v1 (plan, triage, brief) | Done | `790e8b7` | same inputs → same hash; golden files |
 | 08 | Paper execution, TradeBroker, cost model | Done | `321f830` | 10 book-walk fixtures match exactly; oversize rejected |
 | 09 | Notifier port, Telegram adapter, alert queue, `/status` | Done, not tried live | `693afbf` | non-owner writes ignored; pacing tests |
@@ -50,7 +51,8 @@ cannot connect; crashes go through the scrubbing logger).
 
 ## R0 exit checklist
 
-- [ ] Full backfill for `perp_core` since 2021, gap report < 0.1%, delisted symbols present. Not run yet
+- [ ] Full backfill for `perp_core` since 2021, gap report < 0.1%, delisted symbols present. Loader for perps
+  delisted before mid-2022 is done; the full run is not
   (`pnpm backfill -- --venue binance-usdm --tf 1h,4h,1d --since 2021-01-01`; resumable).
 - [ ] Streams ran 72 h with no unrecovered gap, every reconnect logged. Needs the always-on host.
 - [x] Snapshot golden files committed and checked in CI.
@@ -167,6 +169,23 @@ Each of these is a choice made while building. Change the design doc, or the cod
 - AlertQueue extras: a higher severity than the last one sent for a key goes out at once; the suppressed count
   is appended to the next message; alerts without a key are deduplicated on their text.
 
+### Delisted perps (archive loader)
+
+- exchangeInfo omits USDT-M perps delisted before mid-2022, so the live API alone gives a 2021–2022 universe of
+  survivors. A new port `VenueArchive` (`packages/core/src/ports/venue.ts`) and its adapter `BinanceArchive`
+  (`adapters/venue-binance/src/archive.ts`, data.binance.vision) fill that: the backfill asks the archive for symbols
+  the venue no longer lists and loads their monthly kline and funding zips. Each zip is checked against its
+  published SHA-256. Zip reading uses `fflate` (adapter only; it is on the SDK lint list). `--no-archive` turns it off.
+- On 4 Dec 2026 the archive had 29 such USDT perps plus `…SETTLED` contracts (old contracts renamed when a pair
+  was re-listed, e.g. `ICPUSDT_SETTLED`). Settlement stubs (one flat zero-volume bar, e.g. `CVXUSDTSETTLED`) are
+  skipped. Renamed pairs (MATIC→POL, RNDR→RENDER, EOS) are separate instruments with their own listing dates.
+- Delisted instruments have no exchangeInfo filters left: tick and step come from the precision the archive pads
+  prices and quantities to; min notional 5 and max leverage 20 are nominal. Archive funding times carry a few ms of
+  jitter and are rounded to the hour.
+- **Owner decision (4 Dec 2026): delisted pairs are history for backtests only, never monitored.** The server's
+  watch list keeps only `status = 'trading'` instruments, and `SignalScanner` skips non-trading instruments unless a
+  backtest sets `includeDelisted: true` (point-in-time `perp_core` members that died later still count there).
+
 ## Open items and known issues
 
 Work to pick up, roughly in order of importance.
@@ -174,8 +193,9 @@ Work to pick up, roughly in order of importance.
 1. **Bot token exposed on 4 Dec.** A crash printed it (fixed in `aa1eaef`). Revoke it in @BotFather if not done.
 2. **Telegram is blocked on the work laptop** by the corporate Netskope proxy (`api.telegram.org` returns a
    403 block page). Do not work around it; run Telegram from a personal machine or the VPS (spike S10).
-3. **Full backfill not run** (R0 exit). Perps delisted before mid-2022 are missing from exchangeInfo; they need a
-   loader for the public dumps at data.binance.vision (steps in the header of `tools/backfill/src/backfill.ts`).
+3. **Full backfill not run** (R0 exit). The archive loader is in (see "Delisted perps"). Known archive gaps,
+   which the gap report shows: `TLMUSDTSETTLED` has no March 2022 file (22.5% of its daily bars missing), `…SETTLED`
+   contracts have no funding files (backtests need a funding estimate for them), KEEP 1h misses 3 bars.
 4. **Candlestick patterns are not stored.** `ta_frames` has no `patterns_json`; add it (migration 0003)
    before the snapshot's `candles` block (R4) or WP-13 families need them.
 5. **Notifier port has no edit-message call.** R1 approval cards need one (`editMessage?` on `Notifier`, or
@@ -196,12 +216,13 @@ Work to pick up, roughly in order of importance.
 9. **Signal tests import the analysis test helpers by relative path** (`FakeEngine`), like the other cross-package
    test imports in item 6.
 
-## Next work (R1, from the build plan)
+## Next work
 
-R1 order that respects dependencies: ~~WP-11 (family framework)~~ done → WP-50 (snapshot/render v4 on the engine,
-partly done: the snapshot already reads frames, levels and structure) → WP-14 (risk engine) → WP-12
-(`trend@1.0.0` + backtest runner) → WP-15, WP-16, WP-17 → WP-18/19/20 (ledger, sidecar, journal) → WP-13,
-WP-39, WP-40. Spike S10 (hosting) should be decided early: Telegram and the 72 h stream run need that host.
+Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
+~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner) →
+the core of WP-18 (net R per trade, bootstrap CI, 2× costs, beta-adjusted alpha vs BTC) → then WP-14, WP-16, WP-50
+and the rest of the R1 build plan (WP-15, WP-17, WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
+decided early: Telegram and the 72 h stream run need that host.
 
 ## Repository map
 

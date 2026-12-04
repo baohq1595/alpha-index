@@ -70,4 +70,18 @@ describe('signal scan', () => {
     s.clock.set(t + 1_000); // before the candle sync wrote the bar (close + 10 s)
     expect(s.scanner.scan('1h', t).skipped).toEqual({ stale_candles: 1 });
   });
+
+  it('scans only pairs still trading, unless a backtest includes delisted ones', () => {
+    const s = setup([breakoutFamily()]);
+    changeFamilyStatus(s.signals, 'breakout@1.0.0', 'paper', 'owner', 'test', 1);
+    const inst = s.market.instrument(instOf(h))!;
+    s.market.upsertInstruments([{ ...inst, status: 'delisted' }], 2);
+    const t = s.closes[10]!;
+    s.clock.set(t + SCAN_LAG_MS);
+    expect(s.scanner.scan('1h', t).evaluated).toBe(0);
+    const risk = () => ({ state: 'ACTIVE' as const, heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' as const });
+    const backtest = new SignalScanner({ sources: { market: s.market, levels: () => [], risk }, signals: s.signals, families: [breakoutFamily()],
+      venues: ['binance-usdm'], clock: s.clock, includeDelisted: true });
+    expect(backtest.scan('1h', t).evaluated).toBe(1);
+  });
 });

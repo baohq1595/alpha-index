@@ -1,20 +1,15 @@
 import {
-  barOpen, DAY_MS, TF_MS, type Candle, type Clock, type Instrument, type InstrumentId, type Logger, type Tf, type VenueCapabilities, type VenueData,
+  barOpen, DAY_MS, TF_MS, type Candle, type Clock, type Instrument, type InstrumentId, type Logger, type Tf, type VenueArchive, type VenueCapabilities, type VenueData,
 } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { buildPerpAll, buildPerpCore, forEachLimit, perpCoreUniverse, weeklyTimes } from '@alpha/marketdata';
 
 /*
- * Known gap (USDT-M perps): exchangeInfo keeps delisted perps as SETTLING only for delistings since mid-2022
- * (the oldest seen on 4 Dec 2026 is SCUSDT, June 2022). Perps delisted in 2021 and early 2022 are not listed at all,
- * so this tool cannot see them and the 2021-2022 universe has survivorship bias. Their history is in Binance's public
- * dumps at data.binance.vision:
- *   symbols:  https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/futures/um/monthly/klines/
- *   klines:   https://data.binance.vision/data/futures/um/monthly/klines/<SYM>/<tf>/<SYM>-<tf>-<YYYY>-<MM>.zip (+ .CHECKSUM)
- *   funding:  https://data.binance.vision/data/futures/um/monthly/fundingRate/<SYM>/<SYM>-fundingRate-<YYYY>-<MM>.zip
- * The fill is: list symbols, diff against instruments, insert the missing ones as status 'delisted' (filters from the
- * last known exchangeInfo or a nominal tick), load the CSV klines and funding, and add a 'delisted' listing at the
- * last bar. That loader is a follow-up (the dumps are also the preferred bulk source for klines in the design).
+ * Survivorship (USDT-M perps): exchangeInfo keeps delisted perps as SETTLING only for delistings since mid-2022, so
+ * perps delisted in 2021 and early 2022 are invisible to the live API. With `archive` set, the instruments the archive
+ * holds but the venue no longer lists are added as status 'delisted' and their candles and funding come from the
+ * archive; 'listed' is the first archived bar and 'delisted' the last bar with volume. They are history for backtests
+ * only: the live monitor and scanner cover pairs that are still trading.
  *
  * Delisted perps that are still listed keep returning flat zero-volume klines after delivery; we stop at the last
  * bar with volume and record 'delisted' there.
@@ -33,12 +28,16 @@ export interface BackfillOptions {
   concurrency?: number; // 4
   chunkBars?: number; // bars per candles() call (1000)
   universe?: boolean; // compute the weekly perp_core (needs 1d bars); default true
+  /** bulk archive for instruments the venue no longer lists (removes survivorship bias); perps only */
+  archive?: VenueArchive;
   logger?: Logger;
 }
 
 export interface BackfillResult {
   instruments: number;
   selected: number;
+  /** instruments added from the archive (delisted, unknown to the live API) */
+  archived: number;
   candles: number;
   funding: number;
   listings: number;
@@ -52,26 +51,42 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
   const { venue, repo, clock } = o;
   const log = o.logger;
   const now = clock.now();
-  const res: BackfillResult = { instruments: 0, selected: 0, candles: 0, funding: 0, listings: 0, universeWeeks: 0, failed: [] };
-  const source = `${venue.venue}:backfill`;
+  const res: BackfillResult = { instruments: 0, selected: 0, archived: 0, candles: 0, funding: 0, listings: 0, universeWeeks: 0, failed: [] };
+  const listingSource = `${venue.venue}:backfill`;
 
   // 1. instruments (all statuses), venue row, status diff
-  const list = await venue.instruments();
+  const live = await venue.instruments();
   repo.upsertVenue(venue.venue, o.adapter, o.capabilities ?? {}, now);
-  const diff = repo.upsertInstruments(list, now);
-  res.instruments = list.length;
+  const diff = repo.upsertInstruments(live, now);
   const quote = o.quote ?? 'USDT';
   const wanted = o.symbols ? new Set(o.symbols) : null;
+
+  // 1b. instruments only the archive still has (old delisted perps)
+  let archived: Instrument[] = [];
+  if (o.archive && live.some((i) => i.market === 'perp')) {
+    try {
+      archived = (await o.archive.missingInstruments(new Set(live.map((i) => i.venueSymbol)), quote, o.since))
+        .filter((i) => !wanted || wanted.has(i.venueSymbol));
+      repo.upsertInstruments(archived, now);
+    } catch (err) {
+      res.failed.push({ instrument: `${venue.venue}:*` as InstrumentId, step: 'archive instruments', error: (err as Error).message });
+    }
+  }
+  res.archived = archived.length;
+  const fromArchive = new Set(archived.map((i) => i.id));
+  const source = (i: Instrument): Pick<VenueData, 'candles' | 'funding'> => (fromArchive.has(i.id) ? o.archive! : venue);
+  const list = [...live, ...archived];
+  res.instruments = list.length;
   const selected = list.filter((i) => (wanted ? wanted.has(i.venueSymbol) : i.quote === quote) && (i.onboardAt ?? 0) <= now);
   res.selected = selected.length;
-  log?.info({ venue: venue.venue, instruments: list.length, selected: selected.length, added: diff.added.length }, 'instruments loaded');
+  log?.info({ venue: venue.venue, instruments: list.length, archived: archived.length, selected: selected.length, added: diff.added.length }, 'instruments loaded');
 
   // 2. klines, resumable from the last stored bar
   const jobs = selected.flatMap((i) => o.tfs.map((tf) => ({ i, tf })));
   let done = 0;
   await forEachLimit(jobs, o.concurrency ?? 4, async ({ i, tf }) => {
     try {
-      const n = await backfillCandles(o, i, tf, now); // not `res.candles += await ...`: that loses concurrent updates
+      const n = await backfillCandles(o, source(i), i, tf, now); // not `res.candles += await ...`: that loses concurrent updates
       res.candles += n;
     } catch (err) {
       res.failed.push({ instrument: i.id, step: `candles ${tf}`, error: (err as Error).message });
@@ -81,7 +96,7 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
   });
 
   // 3. listings: 'listed' at onboard (or first bar after `since`), status changes, 'delisted' at the last traded bar
-  res.listings = recordListings(o, list, selected, diff.statusChanged, now, source);
+  res.listings = recordListings(o, list, selected, diff.statusChanged, now, listingSource);
 
   // 4. funding history (perps). A delisted perp keeps returning placeholder rates after delivery: stop at the delist.
   await forEachLimit(selected.filter((i) => i.market === 'perp'), o.concurrency ?? 4, async (i) => {
@@ -92,7 +107,7 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
       const last = (repo.db.prepare('SELECT max(funding_time) m FROM funding_rates WHERE instrument_id=?').get(i.id) as { m: number | null }).m;
       const from = last != null ? last + 1 : Math.max(o.since, i.onboardAt ?? 0);
       if (from > to) return;
-      const rows = await venue.funding(i.id, from, to);
+      const rows = await source(i).funding(i.id, from, to);
       repo.insertFunding(rows, now);
       res.funding += rows.length;
     } catch (err) {
@@ -119,7 +134,7 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
   return res;
 }
 
-async function backfillCandles(o: BackfillOptions, i: Instrument, tf: Tf, now: number): Promise<number> {
+async function backfillCandles(o: BackfillOptions, src: Pick<VenueData, 'candles'>, i: Instrument, tf: Tf, now: number): Promise<number> {
   const step = TF_MS[tf];
   const range = o.repo.candleRange(i.id, tf);
   const start = range ? range.last + step : alignUp(tf, Math.max(o.since, i.onboardAt ? barOpen(tf, i.onboardAt) : 0));
@@ -128,7 +143,7 @@ async function backfillCandles(o: BackfillOptions, i: Instrument, tf: Tf, now: n
   let written = 0;
   let seen = range !== null;
   for (let from = start; from <= end; from += chunk) {
-    let cs: Candle[] = await o.venue.candles(i.id, tf, from, Math.min(end, from + chunk - step));
+    let cs: Candle[] = await src.candles(i.id, tf, from, Math.min(end, from + chunk - step));
     if (i.status === 'delisted') {
       // keep bars up to the last one with volume; flat placeholders follow the delist
       let k = cs.length;

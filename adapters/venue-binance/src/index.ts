@@ -6,3 +6,4 @@ export { canonicalAsset, closedInWindow, mapExchangeInfo, mapKline, mapSymbol, s
 export { StreamClient, backoffDelay, DEFAULT_TUNING, type StreamTuning, type WsFactory } from './stream/client.ts';
 export { StreamManager } from './stream/manager.ts';
 export { parseStream, topicStream } from './stream/topics.ts';
+export { BinanceArchive, parseArchiveSymbol, ARCHIVE_FILE_BASE, ARCHIVE_LIST_BASE, type BinanceArchiveOptions } from './archive.ts';
