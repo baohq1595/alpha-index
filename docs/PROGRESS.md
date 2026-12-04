@@ -1,0 +1,186 @@
+# Progress and handover
+
+The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
+a decision changes, or an open item is closed.
+
+- Last updated: 2026-12-04, at commit `fa67185` (branch `main`).
+- Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
+- Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
+  [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
+  [Product Brief](https://claude.ai/artifact/3AM5iAVQCkjFc4s3YbmmDW) holds features F1–F13.
+  If the online doc and these files disagree, the online doc wins; re-export it here.
+
+## Where things stand
+
+R0 (Foundations) code is built, plus WP-47/48/49 from R1 (the TA-Lib analysis engine). R0 is **not exited
+yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
+
+Checks at `fa67185`:
+
+- `pnpm check` (typecheck, lint with import boundaries, tests): 30 files, 233 tests pass.
+- Web: `pnpm --filter @alpha/web exec vitest run` 12 pass; `pnpm --filter @alpha/web build` succeeds.
+- Worker: `uv run pytest` in `apps/analysis-worker` 10 pass.
+- Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
+  TA-Lib frames and structure events are written; snapshots render with real numbers.
+
+## Work packages
+
+| WP | What | Status | Commit | Evidence |
+|---|---|---|---|---|
+| 01 | pnpm workspace, TS strict, ESLint boundaries, Vitest, CI | Done | `6f4529e` | lint test: an `llm` → `broker` import fails |
+| 02 | `core`: config, clock, ids, Decimal, logger with redaction, all ports | Done | `6f4529e` | invalid env stops startup; secrets-in-logs test |
+| 03 | `db`: migrations, market + trading schemas, repositories | Done | `6f4529e` | migrations on empty files; newer-DB guard |
+| 38 | Contract suites (VenueData, VenueExecution, AnalysisEngine, Notifier) + lint rules | Done | `6f4529e` | leaky SDK import / venue name fails lint |
+| 04 | Binance VenueData, per-venue rate limiter | Done | `5375cc5` | contract suite on recorded fixtures; 429 pauses data only; simulated 10-min soak ≤ 70% |
+| 05 | Streams, reconnect, freshness flags | Done | `5375cc5` | 30 s cut raises then clears stale flags; reconnect hook runs |
+| 06 | `tools/backfill` | Built, full run not done | `5375cc5` | short real run: 0% missing, delisted WAVES/OMG present |
+| 07 | `snapshot()` + renderer v1 (plan, triage, brief) | Done | `6d130be` | same inputs → same hash; golden files |
+| 08 | Paper execution, TradeBroker, cost model | Done | `9a58d8b` | 10 book-walk fixtures match exactly; oversize rejected |
+| 09 | Notifier port, Telegram adapter, alert queue, `/status` | Done, not tried live | `75b8be0` | non-owner writes ignored; pacing tests |
+| 10 | Server API + SSE, web desk with chart | Done | `bd0e84f` | live run; browser check against a mock |
+| 47 | Python analysis worker (TA-Lib 0.8.3, smartmoneyconcepts, marketprofile) | Done | `5cf5222` | cross-check vs pandas-ta-classic on 414 windows |
+| 48 | `analysis-talib-py` adapter, `AnalysisService` | Done | `5cf5222` | contract suite on the real worker; kill → restart |
+| 49 | Structure events, levels builder, no-future check | Done | `5cf5222` | leaky engine fails `checkReplayEqualsLive` |
+| S15 | smartmoneyconcepts stability | Done | `5cf5222` | [`docs/spikes/S15.md`](spikes/S15.md) |
+| S16 | Worker throughput | Done | `5cf5222` | [`docs/spikes/S16.md`](spikes/S16.md) |
+
+Later fixes: `23e7afa` (empty `OWNER_TELEGRAM_USER_ID` meant 0), `fa67185` (server survives a notifier that
+cannot connect; crashes go through the scrubbing logger).
+
+## R0 exit checklist
+
+- [ ] Full backfill for `perp_core` since 2021, gap report < 0.1%, delisted symbols present. Not run yet
+  (`pnpm backfill -- --venue binance-usdm --tf 1h,4h,1d --since 2021-01-01`; resumable).
+- [ ] Streams ran 72 h with no unrecovered gap, every reconnect logged. Needs the always-on host.
+- [x] Snapshot golden files committed and checked in CI.
+- [x] Paper fills match a hand book-walk on 10 fixtures.
+- [ ] `/status` answers in Telegram. Code done; blocked on this laptop (see below), needs a personal host.
+- [x] The web chart shows levels.
+
+## How to run
+
+```bash
+pnpm install
+uv sync --frozen --project apps/analysis-worker
+cp .env.example .env && chmod 600 .env     # then set ADMIN_TOKEN: openssl rand -hex 32
+pnpm --filter @alpha/web build              # optional: the server serves apps/web/dist at /
+node --import tsx apps/server/src/main.ts   # API on HTTP_BIND, default 127.0.0.1:8790
+```
+
+- Without Telegram set up, put `NOTIFIERS=` (empty) in `.env`.
+- Every `/api` and `/stream` request needs `Authorization: Bearer $ADMIN_TOKEN`; the web desk asks for it once.
+- Until the backfill has built `perp_core@binance-usdm`, the server watches only BTCUSDT and ETHUSDT.
+- Web dev server: `pnpm --filter @alpha/web dev` (proxies to 127.0.0.1:8790). `VITE_CHART=lightweight` swaps
+  the chart library.
+
+## Decisions and deviations from the design
+
+Each of these is a choice made while building. Change the design doc, or the code, if one is wrong.
+
+**Config and runtime**
+
+- Binance read keys and Telegram variables are required only when `MODE=live` or the telegram notifier is on
+  (the design marks them always required).
+- Market data always uses the live public Binance endpoints, even with `BINANCE_TESTNET=true`: testnet prices
+  are not real. The testnet flag is for execution only (R3).
+- Liquidity (`depth_1pct`, `depth_2pct`) comes from a 500-level REST book sampled once a minute, not the 20-level
+  stream. On BTC and ETH even 500 levels do not reach 1% from mid, so those values are a lower bound there.
+- `basisPct` in the snapshot is `null` (no index price fetched yet). `oiChg24hPct` is `null` until 24 h of
+  open interest has been collected live (the public API keeps only 30 days, so there is no backfill for it).
+- A notifier that cannot connect never stops the server: it retries from 30 s up to 15 min, and the error shows
+  in `/api/health` jobs.
+
+**Binance adapter (WP-04/05)**
+
+- USDT-M streams moved: klines and mark price come from `/market/stream`, depth from `/public/stream`
+  (checked live on 4 Dec). Spot "mark price" is the last price from `!miniTicker@arr`.
+- Status mapping: a perp in SETTLING with a past delivery date is `delisted`; a trading perp with a delist date
+  is `delisting`; spot BREAK is `delisted`.
+- TradFi perps (252) and quarterly contracts are excluded. `maxLeverage` defaults to 20 (public data has no
+  leverage brackets).
+- Funding endpoints have their own 500-per-5-min limit; the limiter keeps it under 70% too.
+
+**Backfill (WP-06)**
+
+- Delisted perps keep returning flat zero-volume bars after delivery; the backfill trims them and records
+  `delisted` at the last traded bar.
+- `perp_core` membership is rebuilt from the start of each backfill window (it is derived data).
+
+**Analysis (WP-47/48/49)**
+
+- Sweep events are off in `analysis@1.0.0`: S15 found 41–46% of them vanish after first being reported.
+  Swings, BOS/CHoCH and gaps are kept.
+- `AnalysisService` reads bars ingested up to `clock.now()`, not up to `t`, so a bar written 10 s after its close
+  is visible.
+- Previous day/week high and low, session open and POC/VAH/VAL are stored in `ta_frames.values` (not part of
+  `warm`), because the levels builder reads them back from there.
+- Library mismatches handled rather than re-implemented: TA-Lib's own VWAP has no session reset (the pandas
+  formula is used); `smc.previous_high_low('1W')` is off by a week (fed '7D' from a Monday); smartmoneyconcepts
+  stores float32 (prices mapped back to the exact input strings); its liquidity has no "close back inside" rule
+  (filtered on the sweeping bar's close).
+- The Bollinger width percentile uses 180 bars (the design gives no lookback).
+
+**Broker (WP-08)**
+
+- `net_pnl` is the cash result; `gross_pnl` = net + every cost term (PnL at the decision mids).
+  `funding_total` is a cost (positive = paid); `funding_payments.amount` is the cash flow.
+- The 2× cost variant doubles only adverse terms.
+- R0 limits: at most 2 targets, one active trade per instrument, `flattenAll('halt')` records `exit_reason`
+  'rule', no `reconcile()`, paper ignores `priceRule` rounding.
+- Stop and target prices are read back from the `trade.open` audit row (the `trades` table has no columns
+  for them).
+
+**Telegram (WP-09)**
+
+- The owner cannot run write commands from a group; writes work only in the owner's private chat. Button taps
+  from the owner are accepted in allowed groups.
+- AlertQueue extras: a higher severity than the last one sent for a key goes out at once; the suppressed count
+  is appended to the next message; alerts without a key are deduplicated on their text.
+
+## Open items and known issues
+
+Work to pick up, roughly in order of importance.
+
+1. **Bot token exposed on 4 Dec.** A crash printed it (fixed in `fa67185`). Revoke it in @BotFather if not done.
+2. **Telegram is blocked on the work laptop** by the corporate Netskope proxy (`api.telegram.org` returns a
+   403 block page). Do not work around it; run Telegram from a personal machine or the VPS (spike S10).
+3. **Full backfill not run** (R0 exit). Perps delisted before mid-2022 are missing from exchangeInfo; they need a
+   loader for the public dumps at data.binance.vision (steps in the header of `tools/backfill/src/backfill.ts`).
+4. **Spot venue not run live** end to end (it loads instruments and streams, but no live smoke check was done).
+5. **Candlestick patterns are not stored.** `ta_frames` has no `patterns_json`; add it (migration 0003)
+   before the snapshot's `candles` block (R4) or WP-13 families need them.
+6. **Notifier port has no edit-message call.** R1 approval cards need one (`editMessage?` on `Notifier`, or
+   `editOriginal` on `CommandReply`).
+7. **Small shared-file clean-ups the agents asked for:**
+   - `Instrument.delistAt?` filled from the delivery date (more exact than the last traded bar).
+   - `MarketRepo` helpers so the backfill stops using raw SQL: `lastFundingTime`, `countCandles`,
+     `resetUniverseFrom`, `lastTradedClose`.
+   - `AnalysisEngine.spec()` on the port; `@alpha/analysis` and `@alpha/db` as devDependencies of
+     `adapters/analysis-talib-py` (its no-future test imports them by relative path).
+   - `@alpha/notify` as a dependency of `adapters/notify-telegram` (its smoke script imports by path).
+   - Trades table columns for stop and target levels (removes the audit-row lookup).
+8. **Vela chart**: level lines outside the visible price range stay off-screen until you scroll
+   (lightweight-charts rescales).
+
+## Next work (R1, from the build plan)
+
+R1 order that respects dependencies: WP-11 (family framework) → WP-50 (snapshot/render v4 on the engine,
+partly done: the snapshot already reads frames, levels and structure) → WP-14 (risk engine) → WP-12
+(`trend@1.0.0` + backtest runner) → WP-15, WP-16, WP-17 → WP-18/19/20 (ledger, sidecar, journal) → WP-13,
+WP-39, WP-40. Spike S10 (hosting) should be decided early: Telegram and the 72 h stream run need that host.
+
+## Repository map
+
+- `packages/core`: config, clock, ids, Decimal, logger, ports (`src/ports/*`).
+- `packages/db`: migrations (`migrations/market`, `migrations/trading`), `MarketRepo`, `TradingRepo`.
+- `packages/marketdata`: `CandleSync`, `FreshnessTracker`, universe builders.
+- `packages/analysis`: `AnalysisService`, `buildLevels`, `checkReplayEqualsLive`.
+- `packages/snapshot`: `snapshot()`, `render()`, `renderBrief()`, golden files in `test/golden`.
+- `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.
+- `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
+- `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`: the only places SDKs,
+  child processes and venue names may appear (lint enforces it).
+- `apps/server`: composition root (`src/runtime.ts`), HTTP + SSE (`src/http.ts`, `src/sse.ts`).
+- `apps/web`: Vite + React desk; `src/chart/` holds the swappable chart adapters.
+- `apps/analysis-worker`: Python uv project; `tools/ta-fixtures`: fixture recording, cross-check, S15/S16 scripts.
+- `tools/backfill`: the backfill CLI. `tools/contract-tests`: port contract suites and lint-boundary tests.
