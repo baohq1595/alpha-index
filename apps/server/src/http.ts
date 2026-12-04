@@ -1,0 +1,121 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { isTf, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
+import type { MarketRepo, TradingRepo } from '@alpha/db';
+import { canonicalJson, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
+import type { SseHub } from './sse.ts';
+
+export interface FeedHealth { venue: string; connected: boolean; lastEventAgeMs: number | null; stale: string[] }
+
+export interface ServerDeps {
+  mode: 'paper' | 'live';
+  adminToken: string;
+  clock: Clock;
+  log: Logger;
+  market: MarketRepo;
+  trading: TradingRepo;
+  snapshotSources: SnapshotSources;
+  hub: SseHub;
+  feeds(): FeedHealth[];
+  analysisHealthy(): boolean;
+  openTrades?(): number;
+  /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
+  webDist?: string;
+}
+
+const MAX_CANDLES = 1_500;
+
+class HttpError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+}
+
+const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
+
+/** Bearer ADMIN_TOKEN on every /api and /stream request; compared in constant time. */
+function auth(token: string) {
+  const want = digest(token);
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const h = req.get('authorization') ?? '';
+    const got = h.startsWith('Bearer ') ? h.slice(7) : '';
+    if (!got || !timingSafeEqual(digest(got), want)) return next(new HttpError(401, 'UNAUTHORIZED', 'missing or invalid bearer token'));
+    next();
+  };
+}
+
+const instrumentParam = (req: Request): InstrumentId => {
+  const id = String(req.params.instrument ?? '');
+  if (!/^[^:\s]+:[^:\s]+$/.test(id)) throw new HttpError(400, 'BAD_INSTRUMENT', 'instrument must look like venue:SYMBOL');
+  return id as InstrumentId;
+};
+
+const intQuery = (v: unknown, name: string): number | undefined => {
+  if (v === undefined || v === '') return undefined;
+  const x = Number(v);
+  if (!Number.isSafeInteger(x) || x < 0) throw new HttpError(400, 'BAD_QUERY', `${name} must be epoch ms`);
+  return x;
+};
+
+export function createApp(d: ServerDeps): express.Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '100kb' }));
+  const guard = auth(d.adminToken);
+
+  app.get('/api/health', guard, (_req, res) => {
+    const feeds = d.feeds();
+    const analysis = { healthy: d.analysisHealthy() };
+    const tradingState = d.trading.tradingState();
+    res.json({
+      ok: analysis.healthy && feeds.every((f) => f.connected && f.stale.length === 0),
+      mode: d.mode, tradingState, now: d.clock.now(), feeds,
+      jobs: d.trading.jobs().map(({ job, lastOkAt, lastError }) => ({ job, lastOkAt, lastError })),
+      analysis,
+    });
+  });
+
+  app.get('/api/universe', guard, (_req, res) => {
+    res.json({ universes: d.market.universesAt(d.clock.now()) });
+  });
+
+  app.get('/api/candles/:instrument', guard, (req, res) => {
+    const id = instrumentParam(req);
+    const tf = String(req.query.tf ?? '1h');
+    if (!isTf(tf)) throw new HttpError(400, 'BAD_QUERY', `unknown tf ${tf}`);
+    if (!d.market.instrument(id)) throw new HttpError(404, 'NOT_FOUND', `unknown instrument ${id}`);
+    const now = d.clock.now();
+    const from = intQuery(req.query.from, 'from');
+    const to = intQuery(req.query.to, 'to') ?? now;
+    const rows = from === undefined ? d.market.lastCandles(id, tf, 500, to) : d.market.candles(id, tf, from, to).slice(-MAX_CANDLES);
+    res.json({
+      instrument: id, tf,
+      candles: rows.map((c) => ({ t: c.openTime, o: toCanonical(c.open), h: toCanonical(c.high), l: toCanonical(c.low), c: toCanonical(c.close), v: toCanonical(c.volume) })),
+    });
+  });
+
+  app.get('/api/snapshot/:instrument', guard, (req, res) => {
+    const id = instrumentParam(req);
+    const view = String(req.query.view ?? 'plan') as View;
+    if (!['plan', 'triage', 'brief'].includes(view)) throw new HttpError(400, 'BAD_QUERY', 'view must be plan, triage or brief');
+    if (!d.market.instrument(id)) throw new HttpError(404, 'NOT_FOUND', `unknown instrument ${id}`);
+    const t = d.clock.now();
+    const s = snapshot(d.snapshotSources, id, t);
+    const r = view === 'brief' ? renderBrief({ t, risk: s.risk, openTrades: d.openTrades?.() ?? 0, snapshots: [s] }) : render(s, view);
+    res.json({ snapshot: JSON.parse(canonicalJson(s)), rendered: r.text, hash: r.hash, renderVersion: r.renderVersion });
+  });
+
+  app.get('/stream', guard, (_req, res) => d.hub.attach(res));
+
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'NOT_FOUND', 'no such endpoint')));
+
+  if (d.webDist) {
+    app.use(express.static(d.webDist, { index: 'index.html', maxAge: '1h' }));
+    app.get(/^\/(?!api\/|stream).*/, (_req, res) => res.sendFile('index.html', { root: d.webDist }));
+  }
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) return res.status(err.status).json({ code: err.code, message: err.message });
+    d.log.error({ err }, 'http handler failed');
+    res.status(500).json({ code: 'INTERNAL', message: 'internal error' });
+  });
+  return app;
+}

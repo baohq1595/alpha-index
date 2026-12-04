@@ -1,0 +1,30 @@
+// The swap point between the desk and a chart library. ChartView talks only to this.
+
+export interface ChartBar {
+  time: number; // open time, epoch ms
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface LevelLine {
+  id: string;
+  price: number;
+  label: string; // e.g. "L3 res"
+  color: string;
+}
+
+export interface ChartAdapter {
+  /** Replace the series. Same instrument + tf as before means a refresh (gap fill), not a switch. */
+  setCandles(instrument: string, tfMs: number, bars: ChartBar[]): Promise<void>;
+  /** Replace all level lines. */
+  setLevels(levels: LevelLine[]): void;
+  /** Apply a live price to the forming bar (rolls a new bar when ts crosses the bar boundary). */
+  updatePrice(price: number, ts: number): void;
+  destroy(): void;
+}
+
+export type ChartLib = 'vela' | 'lightweight';
+export type ChartAdapterFactory = (container: HTMLElement) => ChartAdapter;

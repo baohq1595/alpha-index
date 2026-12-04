@@ -1,0 +1,107 @@
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createLogger, D, ManualClock, type Instrument } from '@alpha/core';
+import { MarketRepo, openDb, TradingRepo } from '@alpha/db';
+import { createApp } from '../src/http.ts';
+import { SseHub } from '../src/sse.ts';
+
+const TOKEN = 'x'.repeat(40);
+const T = Date.UTC(2026, 11, 3, 8, 0, 0);
+const inst: Instrument = {
+  id: 'v1:BTCUSDT', venue: 'v1', venueSymbol: 'BTCUSDT', market: 'perp', canonical: 'BTC', base: 'BTC', quote: 'USDT', settle: 'USDT',
+  status: 'trading', tickSize: D('0.1'), stepSize: D('0.001'), minNotional: D('100'), maxLeverage: 125,
+};
+
+let server: Server;
+let base: string;
+let hub: SseHub;
+const clock = new ManualClock(T);
+
+beforeAll(async () => {
+  const market = new MarketRepo(openDb(':memory:', 'market'));
+  market.upsertVenue('v1', 'test', {}, 0);
+  market.upsertInstruments([inst], 0);
+  market.setUniverse('perp_core@v1', [inst.id], T - 1000);
+  market.insertCandles([0, 1, 2].map((i) => ({
+    instrument: inst.id, tf: '1h' as const, openTime: T - (3 - i) * 3_600_000, closeTime: T - (2 - i) * 3_600_000 - 1,
+    open: D('100'), high: D('110'), low: D('90'), close: D(`10${i}.5`), volume: D('1'), quoteVolume: D('100'),
+  })), T);
+  const trading = new TradingRepo(openDb(':memory:', 'trading'));
+  trading.seedDefaults(0);
+  hub = new SseHub(clock, { flushMs: 20, pingMs: 1_000 });
+  hub.start();
+  const app = createApp({
+    mode: 'paper', adminToken: TOKEN, clock, log: createLogger({ level: 'silent' }), market, trading, hub,
+    snapshotSources: { market, analysisVersion: 'analysis@1.0.0', levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }) },
+    feeds: () => [{ venue: 'v1', connected: true, lastEventAgeMs: 120, stale: [] }],
+    analysisHealthy: () => true,
+  });
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => { hub.stop(); server.close(); });
+
+type Json = any;
+const get = async (path: string, token = TOKEN) => {
+  const r = await fetch(base + path, { headers: { authorization: `Bearer ${token}` } });
+  return { status: r.status, json: (): Promise<Json> => r.json() as Promise<Json> };
+};
+
+describe('internal API', () => {
+  it('rejects requests without the admin token', async () => {
+    expect((await fetch(`${base}/api/health`)).status).toBe(401);
+    const r = await get('/api/health', 'wrong-token');
+    expect(r.status).toBe(401);
+    expect(await r.json()).toEqual({ code: 'UNAUTHORIZED', message: 'missing or invalid bearer token' });
+    expect((await fetch(`${base}/stream`)).status).toBe(401);
+  });
+
+  it('GET /api/health', async () => {
+    const b = await (await get('/api/health')).json();
+    expect(b).toMatchObject({ ok: true, mode: 'paper', tradingState: 'ACTIVE', now: T, analysis: { healthy: true } });
+    expect(b.feeds[0].venue).toBe('v1');
+  });
+
+  it('GET /api/universe', async () => {
+    const b = await (await get('/api/universe')).json();
+    expect(b.universes).toEqual([{ name: 'perp_core@v1', members: [{ instrument: 'v1:BTCUSDT', validFrom: T - 1000 }] }]);
+  });
+
+  it('GET /api/candles returns decimal strings', async () => {
+    const b = await (await get(`/api/candles/${encodeURIComponent(inst.id)}?tf=1h`)).json();
+    expect(b.candles.map((c: { c: string }) => c.c)).toEqual(['100.5', '101.5', '102.5']);
+    expect((await get(`/api/candles/${encodeURIComponent(inst.id)}?tf=2h`)).status).toBe(400);
+    expect((await get(`/api/candles/${encodeURIComponent('v1:NOPE')}?tf=1h`)).status).toBe(404);
+  });
+
+  it('GET /api/snapshot renders the plan view', async () => {
+    const b = await (await get(`/api/snapshot/${encodeURIComponent(inst.id)}?view=plan`)).json();
+    expect(b.rendered).toMatch(/^## SNAPSHOT v1:BTCUSDT perp \| render_v=1/);
+    expect(b.snapshot.pxRef).toBe('102.5');
+    expect(b.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('unknown API paths return a JSON 404', async () => {
+    const r = await get('/api/nope');
+    expect(r.status).toBe(404);
+    expect((await r.json()).code).toBe('NOT_FOUND');
+  });
+
+  it('/stream sends hello, then batched prices', async () => {
+    const ctrl = new AbortController();
+    const r = await fetch(`${base}/stream`, { headers: { authorization: `Bearer ${TOKEN}` }, signal: ctrl.signal });
+    expect(r.headers.get('content-type')).toContain('text/event-stream');
+    const reader = r.body!.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const until = async (re: RegExp) => { while (!re.test(buf)) buf += dec.decode((await reader.read()).value); };
+    await until(/event: hello/);
+    hub.price({ instrument: 'v1:BTCUSDT', price: '1', ts: T });
+    hub.price({ instrument: 'v1:BTCUSDT', price: '2', ts: T + 1 });
+    await until(/event: price\ndata: .*\n\n/);
+    expect(buf).toContain('data: [{"instrument":"v1:BTCUSDT","price":"2","ts":1');
+    ctrl.abort();
+  });
+});

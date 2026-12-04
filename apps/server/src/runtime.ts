@@ -1,0 +1,251 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Server } from 'node:http';
+import {
+  DAY_MS, splitInstrumentId, type Clock, type Config, type Decimal, type InstrumentId, type Level, type Logger,
+  type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
+} from '@alpha/core';
+import { MarketRepo, openDb, TradingRepo } from '@alpha/db';
+import { CandleSync, FreshnessTracker, perpCoreUniverse, type FeedKind } from '@alpha/marketdata';
+import type { LevelInput } from '@alpha/snapshot';
+import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
+import { BinanceVenueData, type BinanceKind } from '@alpha/adapter-venue-binance';
+import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
+import { createApp, type FeedHealth } from './http.ts';
+import { SseHub } from './sse.ts';
+import { depthStats } from './depth.ts';
+
+export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
+const FALLBACK_WATCH = ['BTCUSDT', 'ETHUSDT'];
+const DEPTH_SAMPLE_MS = 60_000;
+const DEPTH_SAMPLE_LEVELS = 500;
+const LOOP_MS = 5_000;
+
+/** The analysis side as the runtime sees it; the TA worker wiring implements it. */
+export interface AnalysisHook {
+  healthy(): boolean;
+  onBarClose(instrument: InstrumentId, tf: Tf, t: number): Promise<void>;
+  levels(input: LevelInput): Level[];
+  close(): Promise<void>;
+}
+export const noAnalysis: AnalysisHook = { healthy: () => false, onBarClose: async () => {}, levels: () => [], close: async () => {} };
+
+/** Venue ids from config map to adapter kinds here, in the composition root only. */
+const VENUE_KINDS: Record<string, BinanceKind> = { 'binance-usdm': 'usdm', 'binance-spot': 'spot' };
+
+interface VenueRt {
+  data: BinanceVenueData;
+  sync: CandleSync;
+  watch: InstrumentId[];
+  lastEventAt: number | null;
+  connected: boolean;
+  unsub?: Unsubscribe;
+}
+
+export interface Runtime {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  readonly market: MarketRepo;
+  readonly trading: TradingRepo;
+}
+
+export function createRuntime(cfg: Config, deps: { clock: Clock; log: Logger; analysis?: (market: MarketRepo) => AnalysisHook; webDist?: string }): Runtime {
+  const { clock, log } = deps;
+  mkdirSync(cfg.DATA_DIR, { recursive: true });
+  const market = new MarketRepo(openDb(join(cfg.DATA_DIR, 'market.db'), 'market'));
+  const trading = new TradingRepo(openDb(join(cfg.DATA_DIR, `${cfg.MODE}.db`), 'trading'));
+  trading.seedDefaults(clock.now());
+  const analysis = deps.analysis?.(market) ?? noAnalysis;
+  const freshness = new FreshnessTracker({ logger: log });
+  const hub = new SseHub(clock);
+  const marks = new Map<InstrumentId, { price: Decimal; ts: number }>();
+  const timers: NodeJS.Timeout[] = [];
+  const venues = new Map<string, VenueRt>();
+  let alerts: AlertQueue | undefined;
+  let notifierStop: (() => Promise<void>) | undefined;
+  let server: Server | undefined;
+  let busy = false;
+
+  for (const id of cfg.VENUES) {
+    const kind = VENUE_KINDS[id];
+    if (!kind) throw new Error(`no adapter for venue ${id}`);
+    // Market data always comes from the live public endpoints: testnet prices are not real. BINANCE_TESTNET applies to execution.
+    const data = new BinanceVenueData({
+      kind, testnet: false, clock, logger: log,
+      onBanned: (e) => void alerts?.push({ html: `<b>Rate-limit ban</b> on ${id} until ${new Date(e.until).toISOString()}`, severity: 'high', key: `ban:${id}`, audience: 'owner' }),
+    });
+    venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), watch: [], lastEventAt: null, connected: false });
+  }
+
+  const job = async (name: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+      trading.jobOk(name, clock.now());
+    } catch (err) {
+      trading.jobError(name, (err as Error).message, clock.now());
+      log.warn({ job: name, err: (err as Error).message }, 'job failed');
+    }
+  };
+
+  async function loadInstruments(id: string, v: VenueRt): Promise<void> {
+    const items = await v.data.instruments();
+    market.upsertVenue(id, 'binance', {}, clock.now());
+    const { added, statusChanged } = market.upsertInstruments(items, clock.now());
+    if (added.length || statusChanged.length) log.info({ venue: id, added: added.length, statusChanged: statusChanged.length }, 'instruments updated');
+  }
+
+  /** perp_core from the backfill; a small fallback until the first backfill has run. */
+  function watchList(id: string): InstrumentId[] {
+    const core = market.universeAt(perpCoreUniverse(id), clock.now());
+    if (core.length) return core;
+    const known = new Set(market.instruments(id).filter((i) => i.status === 'trading').map((i) => i.id));
+    return FALLBACK_WATCH.map((s) => `${id}:${s}` as InstrumentId).filter((i) => known.has(i));
+  }
+
+  function onMarket(id: string, v: VenueRt, e: MarketEvent): void {
+    const now = clock.now();
+    if (e.kind === 'status') {
+      v.connected = e.connected;
+      hub.emit('status', { venue: id, connected: e.connected, ts: e.ts });
+    } else {
+      v.lastEventAt = now;
+    }
+    freshness.ingest(e);
+    if (e.kind === 'markPrice') {
+      marks.set(e.instrument, { price: e.price, ts: e.ts });
+      if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
+    } else if (e.kind === 'kline' && e.closed) {
+      v.sync.ingest(e);
+    }
+  }
+
+  function subscribe(id: string, v: VenueRt): void {
+    v.unsub?.();
+    const topics: MarketTopic[] = [{ kind: 'markPrice' }, ...v.watch.flatMap((instrument): MarketTopic[] => [{ kind: 'depth', instrument }])];
+    for (const i of v.watch) for (const f of ['mark', 'book'] as FeedKind[]) freshness.track(i, f);
+    v.unsub = v.data.subscribe(topics, (e) => onMarket(id, v, e));
+  }
+
+  /** Every LOOP_MS: sync closed bars that are due, then run analysis on them. Skips a tick while one is running. */
+  async function loop(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      for (const [id, v] of venues) {
+        const due = v.sync.dueTimeframes(MTF);
+        if (!due.length) continue;
+        await job(`candle-sync:${id}`, async () => {
+          const r = await v.sync.tick(v.watch, MTF);
+          if (r?.failed.length) throw new Error(`${r.failed.length} candle fetches failed`);
+        });
+        const t = clock.now();
+        for (const i of v.watch) for (const tf of due) await analysis.onBarClose(i, tf, t).catch((err) => log.warn({ instrument: i, tf, err: (err as Error).message }, 'analysis failed'));
+      }
+      freshness.check(clock.now());
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function derivSync(): Promise<void> {
+    const now = clock.now();
+    for (const [id, v] of venues) {
+      if (VENUE_KINDS[id] !== 'usdm') continue;
+      await job(`deriv-sync:${id}`, async () => {
+        for (const i of v.watch) {
+          const oi = await v.data.openInterest(i);
+          if (oi) market.insertOi([oi]);
+          const last = market.funding(i, now - 3 * DAY_MS, now).at(-1)?.fundingTime ?? now - 31 * DAY_MS;
+          market.insertFunding(await v.data.funding(i, last + 1, now), now);
+          freshness.record(i, 'oi', now);
+        }
+      });
+    }
+  }
+
+  /** The stream book is 20 levels (a few ticks on majors), so the 1% and 2% bands come from a deep REST book. */
+  async function depthSync(): Promise<void> {
+    for (const [id, v] of venues) {
+      await job(`depth-sample:${id}`, async () => {
+        for (const i of v.watch) {
+          const book = await v.data.book(i, DEPTH_SAMPLE_LEVELS);
+          const s = depthStats(book);
+          if (s) market.insertDepthSample(i, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
+        }
+      });
+    }
+  }
+
+  function feeds(): FeedHealth[] {
+    const now = clock.now();
+    const stale = freshness.staleFeeds(now);
+    return [...venues].map(([id, v]) => ({
+      venue: id, connected: v.connected,
+      lastEventAgeMs: v.lastEventAt === null ? null : now - v.lastEventAt,
+      stale: stale.filter((s) => splitInstrumentId(s.instrument).venue === id).map((s) => `${splitInstrumentId(s.instrument).symbol}:${s.feed}`),
+    }));
+  }
+
+  const riskView = () => {
+    const state = trading.tradingState();
+    return { state, heatPct: 0, heatCapPct: trading.riskConfig().config.heatCapPct, newEntry: state === 'ACTIVE' ? ('ALLOWED' as const) : { blocked: [`state=${state}`] } };
+  };
+
+  async function startNotifier(): Promise<void> {
+    if (!cfg.NOTIFIERS.includes('telegram') || !cfg.TELEGRAM_BOT_TOKEN || !cfg.OWNER_TELEGRAM_USER_ID) return;
+    const notifier = createTelegramNotifier({ token: cfg.TELEGRAM_BOT_TOKEN, ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, allowedChatIds: cfg.TELEGRAM_ALLOWED_CHAT_IDS, clock, log });
+    const router = new CommandRouter({ ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, log });
+    const provider = {
+      status: async (): Promise<StatusSnapshot> => ({
+        tradingState: trading.tradingState(), mode: cfg.MODE, openTrades: 0,
+        feeds: feeds().map((f) => ({ venue: f.venue, connected: f.connected, staleFeeds: f.stale })),
+        jobs: trading.jobs(),
+      }),
+    };
+    router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
+    notifier.onCommand(router.handle);
+    await notifier.start();
+    alerts = new AlertQueue({ notifiers: [notifier], clock, log });
+    notifierStop = () => notifier.stop();
+  }
+
+  return {
+    market, trading,
+    async start() {
+      for (const [id, v] of venues) {
+        await loadInstruments(id, v);
+        v.watch = watchList(id);
+        log.info({ venue: id, watch: v.watch.length }, 'watch list');
+        subscribe(id, v);
+        timers.push(setInterval(() => void job(`instruments:${id}`, () => loadInstruments(id, v)), v.data.schedule.exchangeInfoSyncMs));
+      }
+      hub.start();
+      await loop();
+      void derivSync();
+      void depthSync();
+      timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
+      await startNotifier();
+      const app = createApp({
+        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds,
+        analysisHealthy: () => analysis.healthy(),
+        snapshotSources: {
+          market, analysisVersion: cfg.ANALYSIS_VERSION, levels: (i) => analysis.levels(i), risk: riskView,
+          pxRef: (i) => { const m = marks.get(i); return m && { price: m.price, ts: m.ts, src: `${splitInstrumentId(i).venue}.mark` }; },
+        },
+        ...(deps.webDist ? { webDist: deps.webDist } : {}),
+      });
+      const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];
+      server = app.listen(port, host);
+      await new Promise<void>((res, rej) => { server!.once('listening', res).once('error', rej); });
+      log.info({ bind: cfg.HTTP_BIND, mode: cfg.MODE }, 'server listening');
+    },
+    async stop() {
+      for (const t of timers) clearInterval(t);
+      for (const v of venues.values()) { v.unsub?.(); v.data.close(); }
+      hub.stop();
+      await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+      await notifierStop?.();
+      await analysis.close();
+    },
+  };
+}
