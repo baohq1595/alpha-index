@@ -1,3 +1,6 @@
+/** Read-only commands any allowed group may run; every other command is owner-only (F9). */
+export const GROUP_COMMANDS = ['status', 'brief', 'scorecard'] as const;
+
 export type Severity = 'urgent' | 'high' | 'info';
 
 export interface OutboundMessage {

@@ -49,3 +49,21 @@ export interface AnalysisEngine {
   versions(): Promise<Record<string, string>>;
   close(): Promise<void>;
 }
+
+export const LEVEL_KINDS = [
+  'sup', 'res', 'swing_h', 'swing_l', 'pdh', 'pdl', 'pwh', 'pwl', 'sess_open',
+  'poc', 'vah', 'val', 'fvg', 'entry', 'stop', 'target',
+] as const;
+export type LevelKind = (typeof LEVEL_KINDS)[number];
+
+/** A price level the snapshot, plan cards and the LLM refer to by id ('L' + stable hash of instrument, kind, tf, price bucket). */
+export interface Level {
+  id: string;
+  kind: LevelKind;
+  price: Decimal;
+  distPct: number; // signed % from the reference price, + = above
+  distAtr: number; // signed distance in ATR of the level's tf
+  tf: string;
+  touches: number;
+  sourceEventId?: string;
+}

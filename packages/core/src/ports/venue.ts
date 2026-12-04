@@ -118,6 +118,8 @@ export interface Fill {
   feeAsset: string;
   isMaker: boolean;
   ts: number;
+  /** mid price when the order was decided; slippage = fill vs this */
+  midAtDecision?: Decimal;
 }
 
 export interface PositionState {
@@ -134,7 +136,7 @@ export type VenueEvent =
   | { kind: 'order'; order: OrderState }
   | { kind: 'fill'; fill: Fill }
   | { kind: 'position'; position: PositionState }
-  | { kind: 'funding'; instrument: InstrumentId; amount: Decimal; ts: number }
+  | { kind: 'funding'; instrument: InstrumentId; amount: Decimal; ts: number; rate?: Decimal; markPrice?: Decimal }
   | { kind: 'liquidation'; instrument: InstrumentId; ts: number }
   | { kind: 'status'; connected: boolean; reason: string; ts: number };
 
@@ -145,6 +147,8 @@ export interface VenueExecution {
   /** Idempotent on clientId. */
   place(o: OrderIntent): Promise<OrderAck>;
   cancel(clientId: string): Promise<void>;
+  /** Only on venues whose capabilities.modifyTrigger is true; others place-new-then-cancel-old. */
+  modify?(clientId: string, change: { triggerPrice?: Decimal; price?: Decimal }): Promise<OrderAck>;
   query(clientId: string): Promise<OrderState | null>;
   positions(): Promise<PositionState[]>;
   openOrders(): Promise<OrderState[]>;
