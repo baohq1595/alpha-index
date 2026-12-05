@@ -1,0 +1,50 @@
+{
+  "recordedAt": "2026-12-05T06:11:03.190Z",
+  "request": {
+    "system": "You are a terse test endpoint.",
+    "reasoning": "minimal",
+    "maxOutputTokens": 16,
+    "model": "gemini-3.1-flash-lite",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Count from 1 to 100, comma separated."
+      }
+    ]
+  },
+  "raw": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "1,2,3,4,5,6,",
+              "thoughtSignature": "AY89a18oo/v1OGvB+8zNBMyoJHwkw8n0dlDMtft0t41ILnEHkUn1I7eULuXikODfNIxr5g1mR607+gZdp0KHZzZpfmVWZP6lwHxDW5g6wXA9Q6z0533RYNjqdrOU0pjyXE80RVlBiDI8PK+dWZ2taabpDdMTETxGP5IsNcucmUuNBcQhJ/U6vE/+FLPa"
+            }
+          ]
+        },
+        "finishReason": "MAX_TOKENS"
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 20,
+      "candidatesTokenCount": 12,
+      "totalTokenCount": 32,
+      "trafficType": "ON_DEMAND",
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 20
+        }
+      ],
+      "candidatesTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 12
+        }
+      ]
+    },
+    "modelVersion": "gemini-3.1-flash-lite"
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "recordedAt": "2026-12-05T06:11:02.469Z",
+  "request": {
+    "system": "You are a terse test endpoint.",
+    "reasoning": "low",
+    "maxOutputTokens": 256,
+    "model": "gemini-3.5-flash-lite",
+    "tools": [
+      {
+        "name": "get_snapshot",
+        "description": "Rendered snapshot view of a symbol",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "symbol": {
+              "type": "string"
+            },
+            "view": {
+              "type": "string",
+              "enum": [
+                "triage",
+                "plan"
+              ]
+            }
+          },
+          "required": [
+            "symbol",
+            "view"
+          ]
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Use the tool to get the triage view of BTCUSDT, then tell me its trend in one line."
+      },
+      {
+        "role": "assistant",
+        "content": "",
+        "toolCalls": [
+          {
+            "id": "call_8550212185258564493",
+            "name": "get_snapshot",
+            "args": {
+              "symbol": "BTCUSDT",
+              "view": "triage"
+            }
+          }
+        ],
+        "providerState": [
+          {
+            "functionCall": {
+              "name": "get_snapshot",
+              "args": {
+                "symbol": "BTCUSDT",
+                "view": "triage"
+              },
+              "id": "call_8550212185258564493"
+            },
+            "thoughtSignature": "AY89a1+wPSBVLzPPsirv3Px+zhh/5kRpfZh4JHBEHMOnUpFBg47lSJ7twKMGiB4h9Cchm7FPftFojZ+yMiNYNjpyJ18aktb91gQWflnNOqwOat53Ulh/F/nZiUGeXa3aseIdFJyuMBbgAAd13aSCN6OHUgMmvmKOxk3+O8W2evw20DvdaGULBT/cC/Ib"
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "toolCallId": "call_8550212185258564493",
+        "content": "BTCUSDT 4h trend=up (HH/HL since E1a2b3c), last 97,250.5"
+      }
+    ]
+  },
+  "raw": {
+    "candidates": [
+      {
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "The BTCUSDT 4h trend is currently up (forming higher highs and higher lows).",
+              "thoughtSignature": "AY89a19xVXCZfQOWabzQmf4uHhHEN/o3JAahGwuDTja+RX/1Z1gAWI1sc8CLIwx0RK+/YSi5RIiQ1Mo4WEs7J01GOk5MqHt8XwRRtWDlAxjIPIRl7NVaBYl8aXIwkV0nj1s27WoZ2Hx2FFewd/1UFw/RlStp8JPVrjhd8kMKkHJ9f4j7CtPDG0h+crOJ"
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 117,
+      "candidatesTokenCount": 19,
+      "totalTokenCount": 136,
+      "trafficType": "ON_DEMAND",
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 117
+        }
+      ],
+      "candidatesTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 19
+        }
+      ]
+    },
+    "modelVersion": "gemini-3.5-flash-lite"
+  }
+}

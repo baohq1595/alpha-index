@@ -1,0 +1,8 @@
+{
+  "note": "hand-written, not recorded: a safety block cannot be triggered on purpose with a harmless prompt. Shape from the Gemini API reference (finishReason SAFETY with safetyRatings).",
+  "request": { "model": "gemini-3.1-flash-lite", "system": "You are a terse test endpoint.", "reasoning": "minimal", "maxOutputTokens": 256, "messages": [{ "role": "user", "content": "(blocked prompt)" }] },
+  "raw": {
+    "candidates": [{ "finishReason": "SAFETY", "safetyRatings": [{ "category": "HARM_CATEGORY_DANGEROUS_CONTENT", "probability": "HIGH", "blocked": true }] }],
+    "usageMetadata": { "promptTokenCount": 12, "totalTokenCount": 12 }
+  }
+}

@@ -18,6 +18,8 @@ import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
 import { contextSources } from './context.ts';
+import { buildLlm } from './llm.ts';
+import type { Llm } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
@@ -68,6 +70,8 @@ export interface Runtime {
   stop(): Promise<void>;
   readonly market: MarketRepo;
   readonly trading: TradingRepo;
+  /** the LLM layer (WP-21); features call llm.run from WP-24 on */
+  readonly llm: Llm;
 }
 
 export function createRuntime(cfg: Config, deps: {
@@ -88,6 +92,11 @@ export function createRuntime(cfg: Config, deps: {
   const analysis = deps.analysis?.(market) ?? noAnalysis;
   // context sources from CONTEXT_SOURCES (WP-39): the sync job stores their blocks, every snapshot reads them
   const context = deps.context ?? contextSources(cfg, { clock, log });
+  // the LLM layer (WP-21): a cap block tells the owner once a UTC day per budget
+  const llm = buildLlm(cfg, {
+    trading, clock, log,
+    onCap: (n) => void alerts?.push({ html: `<b>LLM cap reached</b>: ${n.budget} (${n.reason.replace('_', ' ')}). ${n.feature} uses its template until 00:00 UTC.`, severity: 'info', key: `llmcap:${n.budget}:${n.day}`, audience: 'owner' }),
+  });
   const contextSync = new ContextSync({
     sources: context, repo: market, clock, log,
     canonicals: () => [...new Set([...venues.values()].flatMap((v) => v.watch.map((i) => market.instrument(i)?.canonical ?? '')).filter(Boolean))],
@@ -419,7 +428,7 @@ export function createRuntime(cfg: Config, deps: {
   }
 
   return {
-    market, trading,
+    market, trading, llm,
     async start() {
       for (const [id, v] of venues) {
         await loadInstruments(id, v);

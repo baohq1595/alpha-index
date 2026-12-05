@@ -1,0 +1,5 @@
+{
+  "note": "hand-written, not recorded: the prompt itself is blocked, so there is no candidate (Gemini API reference, promptFeedback.blockReason).",
+  "request": { "model": "gemini-3.1-flash-lite", "system": "You are a terse test endpoint.", "reasoning": "minimal", "maxOutputTokens": 256, "messages": [{ "role": "user", "content": "(blocked prompt)" }] },
+  "raw": { "promptFeedback": { "blockReason": "PROHIBITED_CONTENT" }, "usageMetadata": { "promptTokenCount": 9, "totalTokenCount": 9 } }
+}

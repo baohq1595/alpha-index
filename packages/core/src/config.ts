@@ -32,6 +32,13 @@ export const ConfigSchema = z
     ANALYSIS_WORKER_CMD: z.string().default('uv run --frozen --project apps/analysis-worker worker'),
     LLM_MODEL_MAP: z.string().default('config/llm.models.json'),
     GEMINI_API_KEY: z.string().optional(),
+    // 'api-key' (GEMINI_API_KEY, the Gemini Developer API) or 'vertex' (Vertex AI with a service-account key file;
+    // the project id is read from that file). Neither set: the LLM layer is off and every feature uses its template.
+    GEMINI_BACKEND: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['api-key', 'vertex']).optional()),
+    GEMINI_VERTEX_KEY_FILE: z.string().optional(),
+    GEMINI_VERTEX_LOCATION: z.string().default('global'),
+    // per-call timeout; the fallback model gets the same again
+    LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
     // ContextSource adapters to load, by name (WP-39). Only public, keyless sources by default.
     CONTEXT_SOURCES: csv('fear-greed'),
     // card charts for Telegram: 'canvas' draws them in-process (no network); 'none' (or empty) sends cards as text
@@ -65,6 +72,8 @@ export const ConfigSchema = z
       need('TELEGRAM_BOT_TOKEN', 'when NOTIFIERS includes telegram');
       need('OWNER_TELEGRAM_USER_ID', 'when NOTIFIERS includes telegram');
     }
+    if (c.GEMINI_BACKEND === 'api-key') need('GEMINI_API_KEY', 'when GEMINI_BACKEND=api-key');
+    if (c.GEMINI_BACKEND === 'vertex') need('GEMINI_VERTEX_KEY_FILE', 'when GEMINI_BACKEND=vertex');
     for (const v of c.EXECUTION_VENUES) {
       if (!c.VENUES.includes(v)) ctx.addIssue({ code: 'custom', path: ['EXECUTION_VENUES'], message: `${v} is not in VENUES` });
     }

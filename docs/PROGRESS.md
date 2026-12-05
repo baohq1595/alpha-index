@@ -45,6 +45,40 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-21 (5 Dec 2026): `packages/llm` + the Gemini adapter.
+
+- `createLlm` (`packages/llm/src/llm.ts`), one entry point `llm.run(spec, input)`. A `FeatureSpec` gives the key
+  (symbol, eventId, memo input), the prompt, `parse` (WP-22 fills in schemas and the number checker) and the template.
+  Order: idempotency → memo → budget → call → parse → one `llm_calls` row per call. Rows of one run are keyed
+  `<feature>:<symbol>:<eventId>`, then `#1`, `#2` for the fallback and retry calls.
+- Decisions:
+  - **The memo is looked up before the budget** (the design lists budget first): a hit costs nothing, so a capped
+    feature still reuses a stored answer.
+  - **The budget check uses the next call's worst case** (prompt chars / 3 as input, the whole output cap), so a cap
+    is never overshot by the last call.
+  - The cap day is UTC. The owner is told once per budget per UTC day (an owner alert, `info`).
+  - A timeout or provider error tries the fallback once; a parse failure is retried once on the same model with the
+    error; `finish = length` is a failure with no retry (outcome `schema_fail`); safety is `error`.
+  - The memo stores only answers from the primary model (the key holds the model). An idempotent replay returns the
+    stored answer of the earlier run, or its template.
+  - A model with no `llm_prices` row is refused at startup (and at call time, `LLM_NO_PRICE`).
+- `LlmRepo` (`packages/db/src/llm-repo.ts`): calls, spend, cap blocks, memo.
+- `adapters/llm-gemini` over `@google/genai` 3.6.1 (pinned; 18 Nov 2026, 3.7.0 is too new). Two backends:
+  `GEMINI_BACKEND=api-key` (`GEMINI_API_KEY`) or `vertex` (`GEMINI_VERTEX_KEY_FILE`, a service-account key outside
+  the repo; the project id is read from it). Reasoning maps to the thinking level, raised to `LOW` on 3.8 Flash and
+  Gemini 4 (no `MINIMAL`); `off` is the lowest level (Gemini 3 cannot turn thinking off). Thought signatures go back
+  through `providerState`.
+- Contract suite `llmProviderContract` (`tools/contract-tests`). Its 6 recordings came from Vertex on 5 Dec (text,
+  JSON schema, tool call, tool round trip, length, 3.8 Flash at `low`); the safety block is hand-written.
+- Composition root `apps/server/src/llm.ts`: provider registry, model-map checks (unknown provider or unpriced model
+  stops startup). No backend set: the layer is off and every feature sends its template. New config:
+  `GEMINI_BACKEND`, `GEMINI_VERTEX_KEY_FILE`, `GEMINI_VERTEX_LOCATION`, `LLM_TIMEOUT_MS` (30 s).
+- Done-when met: a cap blocks the call and returns the template (call, USD, shared-audit and global caps tested);
+  costs match hand calculations for 3 recorded calls plus a cached one. Smoke run on Vertex
+  (`apps/server/scripts/llm-smoke.ts`): a guardian-shaped call, 230 in + 73 out = $0.000167, then a memo hit at $0.
+- Checks: typecheck, lint, vitest 71 files, 543 tests pass (`--maxWorkers=3`).
+- Not done: no feature calls `llm.run` yet (WP-24 onwards). The Vertex service account is for smoke tests only.
+
 Checks at the WP-13 merge (5 Dec 2026, all R1 WPs on main):
 
 - `pnpm typecheck`, `pnpm lint`, vitest: 66 files, 485 tests pass (run with `--maxWorkers=3`: under heavy machine
@@ -878,8 +912,8 @@ decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
-where the design is silent. Step 0 is done (see "Where things stand"); next is WP-21 (`packages/llm` +
-Gemini adapter, with a Vertex backend for smoke tests), then WP-22, then the parallel lanes. Blockers: S10 (host)
+where the design is silent. Step 0 and WP-21 are done (see "Where things stand"); next is WP-22
+(schemas, number checker, templates), then the parallel lanes. Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map
@@ -903,7 +937,9 @@ stays pending until the R2 build is finished; S5 for live news.
   `promotionGate`), `dailySeries`, `runPlacebo`/`simulateTrade`, `familyReport`.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
 - `packages/guardian`: `Guardian` (rules, events, protective close, cooldowns); `packages/db` `GuardianRepo`.
-- `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`: the only places SDKs,
+- `packages/llm`: `createLlm` (`llm.run`), `callCost`; `packages/db` `LlmRepo`. `apps/server/src/llm.ts` maps provider
+  names to adapters (`adapters/llm-gemini`).
+- `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`, `adapters/llm-gemini`: the only places SDKs,
   child processes and venue names may appear (lint enforces it).
 - `apps/server`: composition root (`src/runtime.ts`), HTTP + SSE (`src/http.ts`, `src/sse.ts`).
 - `apps/web`: Vite + React desk; `src/chart/` holds the swappable chart adapters.
