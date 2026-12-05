@@ -198,7 +198,18 @@ WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | ru
     $0.05 brief budget.
   - Checks on Vertex: 15 of 15 briefs valid, 242 to 337 output tokens each (thinking included), 0 of 155 numbers not
     found (`run_20261205T115632`, $0.014); 6 of 6 bull and bear arguments valid (`run_20261205T115610`, stopped by the
-    judge's worst-case reservation after 1 judge call, $0.010). Not rerun: the full baseline.
+    judge's worst-case reservation after 1 judge call, $0.010).
+- **Baseline with both fixes (owner approved, cap $5): `run_20261205T131643`, now `data/replay/baseline.json`.**
+  Spent $3.00; every suite ran to the end. **Every absolute gate passes** (first full run where they all do).
+  - Schema pass after one retry: guardian 1,503 of 1,503, bull and bear 40 of 40 (was 39), judge 120 of 120, brief
+    15 of 15 (259 to 355 output tokens each, well under the 2,000 cap). Numbers not found 2 of 11,880.
+  - Guardian: rule following 99.7% (was 99.8%); 3 batches gave the wrong number of notes and 2 HOLD notes gave advice,
+    all fixed on retry. Notes and verdicts as in the previous baseline (5,676 notes, 37.4% cite a ref). Verdict value
+    +0.005 R per trade vs holding (se 0.005), unchanged: it is code over the same set.
+  - Judge: flips 2 of 20 (10%) when BEAR comes first, seed agreement 85%. 6 of 120 judge calls timed out at 30 s and
+    the fallback model answered (1 in the previous run): the 6,000-token cap with medium thinking sits near the
+    timeout.
+  - Chat 1.00 tool call per answer (3 `draft_plan_card` argument errors, fixed on retry).
 
 WP-25 (5 Dec 2026): chat copilot.
 
@@ -1285,7 +1296,7 @@ where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S
 gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed and the baseline was
 rerun ($2.96, `run_20261205T100304`). Item 18 is redesigned (`guardian@3`: code verdict, R facts, explain-only
 notes) and the baseline rerun ($2.87, `run_20261205T105416`). The brief cap (19) and the RSI thresholds in the number
-check (20) are fixed after it; the next full run will show them in the gates. Left in R2:
+check (20) are fixed, and the baseline with them (`run_20261205T131643`, $3.00) passes every absolute gate. Left in R2:
 WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
