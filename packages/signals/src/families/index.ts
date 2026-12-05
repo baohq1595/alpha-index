@@ -2,6 +2,7 @@
 // it to `paper`. Each family here is also run through the lookahead check in CI (test/lookahead.test.ts).
 // WP-13 scanner families are registered in `research` only: the owner promotes them (the paper desk trades `paper`).
 import type { SignalFamily } from '../types.ts';
+import { confluence } from './confluence.ts';
 import { dow } from './dow.ts';
 import { htfCandle } from './htf_candle.ts';
 import { oiSpike } from './oi_spike.ts';
@@ -13,6 +14,7 @@ export { dow, type DowParams } from './dow.ts';
 export { htfCandle, type HtfCandleParams } from './htf_candle.ts';
 export { pattern4h, type Pattern4hParams } from './pattern_4h.ts';
 export { oiSpike, type OiSpikeParams } from './oi_spike.ts';
+export { confluence, type ConfluenceParams } from './confluence.ts';
 export { dowReading, levelRejection, weekFromDays, weeklyShape, type AggCandle, type DowReading, type DowState, type WeeklyShape } from './shared.ts';
 
 export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [
@@ -21,4 +23,5 @@ export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [
   htfCandle as SignalFamily<unknown>,
   pattern4h as SignalFamily<unknown>,
   oiSpike as SignalFamily<unknown>,
+  confluence as SignalFamily<unknown>,
 ];

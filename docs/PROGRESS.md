@@ -60,7 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
-| 13 | Scanner families on engine features only, registered in `research`: `dow`, `htf_candle`, `pattern_4h`, `oi_spike` | In progress (4 of 5; next confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89 signals, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 signals on Mar-Nov 2025 ETH 4h, two hand-checked; oi_spike: every regime on hand-made inputs, 17 signals on ETH 1h with synthetic OI; lookahead check on real-engine history (OI: synthetic OI and funding); no-indicator check over every family module |
+| 13 | Scanner families on engine features only, registered in `research` (the owner promotes): `dow`, `htf_candle`, `pattern_4h`, `oi_spike`, `confluence` | Built (5 of 5); no backtest run yet; `pattern_4h` is not a faithful port (no stored candle patterns) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 on Mar-Nov 2025 ETH 4h, two hand-checked; oi_spike: every regime on hand-made inputs, 17 on ETH 1h with synthetic OI; confluence: 31 on Mar-Nov 2025, components agree with the dow and htf_candle families, two hand-checked; lookahead check for every family on real-engine history (OI: synthetic OI and funding); no-indicator check over every family module |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -468,6 +468,45 @@ Shared by every WP-13 family:
   stands in for it. The old scanner's "low-cap" filter is the `perp_all` universe (it includes the majors; the
   universe set has no "perp_all minus perp_core"). The old forward-return scorecard (+1h/+4h/+24h/+72h) is replaced by
   the ledger.
+
+**`confluence@1.0.0`** (1d, perp_core, long only; n_trials 1)
+
+- Rules: a 0–100 score at the daily close; long at 70 or more (every day the score holds, like trend's breakouts;
+  the paper desk and the runner keep one position per instrument). Frozen weights (part of the version's params):
+
+  | Component | Points | Reads |
+  |---|---|---|
+  | dow1d | 30 if the daily Dow state is intact, 10 if watch | `dow`'s reading |
+  | htf1w | 20 if the last closed week is power_green or wick_reversal | `htf_candle`'s shapes |
+  | trend1d | 15 if `ema50DistAtr` > 0 and `ema50SlopePct` > 0 | 1d frame |
+  | structure4h | 15 if the 4h structure state is `up` | 4h frame |
+  | rejection4h | 10 if the 4h bar closing with the day is a long level rejection | `pattern_4h`'s trigger (its level kinds and timeframes copied into the params; no Dow gate) |
+  | momentum1d | 10 if `rsi14` is between 50 and 70 | 1d frame |
+
+- Needs a 4h frame of the same close; without one it does not score (so a daily-only analysis backfill gives no
+  signals rather than a silently capped score). `pnpm analysis-backfill` must run `--tf 1d,4h` for its backtest.
+- Exit: stop 2 × ATR(20), trail 3 × ATR(20), no target.
+- Trials: 1.
+- On Mar–Nov 2025 ETH (275 scored days): 31 signals (scores 70–90). The test checks the score is the sum of its
+  components, that `htf1w` is 20 exactly when `htf_candle` signalled on the last week close, and that a `dow` long
+  day scores dow1d 30. Hand-checked 27 Jul 2025 (90) and 19 Aug 2025 (75).
+- Deviations: the old board also fused OI squeeze regimes, a smart-money (GXV) bias and best-venue liquidity. OI and
+  liquidity are left out so a backtest and live compute the same score (no OI history; depth is sampled live only;
+  liquidity is the risk engine's `LIQ_*` check). The GXV bias (sweeps, unfilled gaps, CISD) is replaced by the 1d
+  EMA 50 trend and the RSI band: sweeps are off in `analysis@1.0.0` (S15) and CISD is not computed. The old board
+  ranked symbols; the family signals per symbol on a fixed threshold.
+
+**Open items (WP-13)**
+
+1. No backtests yet: the families are built and frozen, not measured. `dow` and `htf_candle` run on daily frames
+   today; `pattern_4h` and `confluence` need 4h frames in the analysis backfill; `oi_spike` needs collected OI and
+   its target needs the runner to simulate targets (open item 10).
+2. `pattern_4h@2.0.0` with real candlestick patterns needs migration 0004 (`ta_frames.patterns_json`, filled by
+   `AnalysisService` from the result it already receives) and a pattern backfill (open item 4). Not done: the brief
+   allows no migration.
+3. Level stops (the faithful exit for `dow` floors and `pattern_4h` levels) wait for the runner to simulate them.
+4. `designTrials` is metadata in code; a later version of a family adds its own trials on registration, nothing
+   checks the number is honest.
 
 ### Family statistics (WP-18 core)
 

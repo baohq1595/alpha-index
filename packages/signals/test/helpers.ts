@@ -181,7 +181,7 @@ export function syntheticDerivs(bars: Candle[]): { oi: OiRow[]; funding: Funding
 /**
  * The history a family's lookahead check runs on: real engine frames and events (fixtures/history) for every
  * timeframe the family reads. Daily families get five years of ETH daily bars; 4h families get Mar-Nov 2025 4h bars
- * with the daily history around them; the 1h OI family gets the ETH 1h recording (fake-engine frames: it reads no
+ * with the daily history around them (confluence too: it reads 4h frames); the 1h OI family gets the ETH 1h recording (fake-engine frames: it reads no
  * frame value but the ATR) with synthetic open interest and funding.
  */
 export async function familyHistory(f: SignalFamily<unknown>): Promise<HistoryStore> {
@@ -189,7 +189,7 @@ export async function familyHistory(f: SignalFamily<unknown>): Promise<HistorySt
     const bars = loadBars('ETHUSDT');
     return { ...(await analysedHistory(bars, ['1h'])), ...syntheticDerivs(bars) };
   }
-  if (f.timeframes.includes('4h')) return engineHistory('ETHUSDT', ['1d', '4h']);
+  if (f.timeframes.includes('4h') || f.id === 'confluence') return engineHistory('ETHUSDT', ['1d', '4h']);
   if (f.timeframes.includes('1d')) return engineHistory('ETHUSDT', ['1d']);
   throw new Error(`no lookahead history for ${f.version}`);
 }
