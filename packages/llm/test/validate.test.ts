@@ -77,6 +77,12 @@ describe('checkNumbers on the golden triage view', () => {
     expect(checkNumbers('E7c01d2 printed at 0.0012200', allowed(['E7c01d2'])).ok).toBe(true);
   });
 
+  it('the standard RSI thresholds pass only when a view prints RSI', () => {
+    expect(checkNumbers('RSI is above 50 and below 70 on the 4h.', allowed([])).ok).toBe(true);
+    expect(checkNumbers('RSI is above 50.', allowedFor(SNAP, ['px_ref=100'], [])).ok).toBe(false);
+    expect(checkNumbers('RSI is above 57.3.', allowed([])).ok).toBe(false);
+  });
+
   it('a cite that names nothing in the snapshot is reported', () => {
     expect(allowed(['L2', 'Ldeadbe']).unknown).toEqual(['Ldeadbe']);
   });

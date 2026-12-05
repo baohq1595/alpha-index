@@ -7,8 +7,11 @@ import { checkNumbers, numberError, printedNumbers, type AllowedNumbers, type Nu
 /**
  * The numbers a model may use about one snapshot: everything printed in the views it was shown, plus px_ref and the
  * prices behind the ids it cites (design: "each number must match a snapshot value"). A cite that names nothing in
- * the snapshot is returned in `unknown`; the caller treats it as a schema failure.
+ * the snapshot is returned in `unknown`; the caller treats it as a schema failure. When a view prints RSI, its
+ * standard reference lines (30, 50, 70) may be quoted too: "RSI above 50" names a threshold, not a snapshot value.
  */
+export const RSI_THRESHOLDS: readonly number[] = [30, 50, 70];
+
 export function allowedFor(s: Snapshot, rendered: readonly string[], cites: readonly string[]): AllowedNumbers & { unknown: string[] } {
   const tick = s.tickSize;
   const prices = [{ value: s.pxRef, tick }];
@@ -25,7 +28,9 @@ export function allowedFor(s: Snapshot, rendered: readonly string[], cites: read
       unknown.push(c);
     }
   }
-  return { printed: rendered.flatMap(printedNumbers), prices, unknown };
+  const printed = rendered.flatMap(printedNumbers);
+  if (rendered.some((r) => /\brsi/i.test(r))) printed.push(...RSI_THRESHOLDS);
+  return { printed, prices, unknown };
 }
 
 export interface NumberedText { text: string; allowed: AllowedNumbers }

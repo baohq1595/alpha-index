@@ -190,6 +190,15 @@ WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | ru
     stopped rerun flips were 5%, 25%, 10% and 21% on 20 audits each: noise at this size, but never zero.
   - Brief 15 of 15 this time (open item 19 still stands: 1 of 15 was cut off before). Chat 0.90 tool calls per
     answer (3 `draft_plan_card` argument errors, fixed on retry).
+- **Fixes after the `guardian@3` baseline (5 Dec 2026):**
+  - The number check allows the standard RSI lines 30, 50 and 70 when a view the model was shown prints RSI
+    (`RSI_THRESHOLDS` in `allowedFor`): "RSI above 50" names a threshold, not a snapshot value. Applies to the
+    guardian, bull, bear and judge checks; the brief check is unchanged.
+  - Brief `maxOutputTokens` 1,200 → 2,000. Worst case about $0.011 per brief with retries, so 3 a day stay under the
+    $0.05 brief budget.
+  - Checks on Vertex: 15 of 15 briefs valid, 242 to 337 output tokens each (thinking included), 0 of 155 numbers not
+    found (`run_20261205T115632`, $0.014); 6 of 6 bull and bear arguments valid (`run_20261205T115610`, stopped by the
+    judge's worst-case reservation after 1 judge call, $0.010). Not rerun: the full baseline.
 
 WP-25 (5 Dec 2026): chat copilot.
 
@@ -1252,9 +1261,10 @@ Work to pick up, roughly in order of importance.
     (INVALIDATED on an invalidation hit, else HOLD), code prints the R facts, the model explains only. Following the
     verdict: +0.005 R per trade vs holding (se 0.005) over 3,319 trades. Baseline rerun with it: `run_20261205T105416`.
     Open: the design doc still lists the recall gate (owner to update).
-19. **Brief cut off at its output cap (WP-28 baseline).** 1 of 15 briefs filled the 1,200-token cap (low thinking
+19. ~~**Brief cut off at its output cap (WP-28 baseline).**~~ Fixed 5 Dec: cap 2,000. 1 of 15 briefs filled the 1,200-token cap (low thinking
     included) and fell back to the template. Raise the cap (about 2,000) and rerun the eval.
-20. **Bull/bear arguments fail the number check on indicator thresholds (WP-28 `guardian@3` baseline).** 1 of 40
+20. ~~**Bull/bear arguments fail the number check on indicator thresholds (WP-28 `guardian@3` baseline).**~~ Fixed
+    5 Dec: RSI 30/50/70 allowed when a view prints RSI. 1 of 40
     arguments fell back to the template after quoting "RSI above 50" twice. Options: allow the standard RSI
     thresholds (30, 50, 70) in the number checker, or tell the argue prompt to quote only printed values.
 
@@ -1274,8 +1284,8 @@ where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S
 (see "Where things stand"). The WP-28 baseline ran on 5 Dec ($3.46): guardian schema and judge cut-offs fail their
 gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed and the baseline was
 rerun ($2.96, `run_20261205T100304`). Item 18 is redesigned (`guardian@3`: code verdict, R facts, explain-only
-notes) and the baseline rerun ($2.87, `run_20261205T105416`). Open: the brief cap (19) and bull/bear quoting
-indicator thresholds (20, fails its schema gate at 39 of 40). Left in R2:
+notes) and the baseline rerun ($2.87, `run_20261205T105416`). The brief cap (19) and the RSI thresholds in the number
+check (20) are fixed after it; the next full run will show them in the gates. Left in R2:
 WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
