@@ -62,6 +62,12 @@ export interface SignalFamily<P = Record<string, unknown>> {
   analysisVersion: string;
   params: P;
   exitTemplate: ExitTemplate;
+  /**
+   * Variants tried while designing this version before it was frozen (default 1). Registering the version adds this
+   * many to the family's n_trials, since every variant looked at counts against the deflated Sharpe. Not part of the
+   * frozen definition: it changes no signal.
+   */
+  designTrials?: number;
   /** pure: reads only the snapshot and `closed`; runs at bar close; the earliest fill is the next bar (t+1 rule) */
   evaluate(s: Snapshot, closed: ClosedBars): SignalDraft | null;
 }

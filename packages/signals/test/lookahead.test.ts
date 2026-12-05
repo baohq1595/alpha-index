@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { buildLevels } from '@alpha/analysis';
 import type { MarketRepo } from '@alpha/db';
 import { ALL_FAMILIES, checkNoLookahead, validateFamily, type HistoryStore } from '../src/index.ts';
-import { analysedHistory, breakoutFamily, instOf, leakyFamily, loadBars, marketRepo, VERSION } from './helpers.ts';
+import { analysedHistory, breakoutFamily, familyHistory, instOf, leakyFamily, loadBars, marketRepo, VERSION } from './helpers.ts';
 
 // ~62 days of ETH 1h bars; families on 4h and 1d get resampled bars
 const BARS = loadBars('ETHUSDT');
@@ -12,8 +12,7 @@ beforeAll(async () => {
   h = await analysedHistory(BARS.slice(0, 400), ['1h', '4h']);
 });
 
-const range = (hist: HistoryStore, skip: number, tail: number) => {
-  const base = hist.candles[0]!.tf;
+const range = (hist: HistoryStore, skip: number, tail: number, base = hist.candles[0]!.tf) => {
   const closes = hist.candles.filter((c) => c.tf === base).map((c) => c.closeTime);
   return { from: closes[skip]!, to: closes.at(-1 - tail)! };
 };
@@ -48,13 +47,14 @@ describe('every family in ALL_FAMILIES', () => {
   });
 
   for (const f of ALL_FAMILIES) {
-    it(`${f.version} passes the lookahead check`, async () => {
+    it(`${f.version} passes the lookahead check`, () => {
       expect(f.analysisVersion).toBe(VERSION);
-      // daily families get five years of daily bars; the rest the 1h recording
-      const hist = await analysedHistory(f.timeframes.includes('1d') ? loadBars('ETHUSDT', '1d') : BARS, f.timeframes);
-      const r = checkNoLookahead({ family: f, openRepo: () => marketRepo(instOf(hist)), history: hist, ...range(hist, 400, 48), levels: buildLevels });
+      // real engine frames and events (fixtures/history) for the timeframes the family reads
+      const hist = familyHistory(f);
+      const tf = f.timeframes[0]!;
+      const r = checkNoLookahead({ family: f, openRepo: () => marketRepo(instOf(hist)), history: hist, ...range(hist, tf === '1d' ? 400 : 300, 48, tf), levels: buildLevels });
       expect(r.diffs).toEqual([]);
       expect(r.signals).toBeGreaterThan(10); // the check must see real signals to prove anything
-    }, 120_000);
+    }, 300_000);
   }
 });

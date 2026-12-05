@@ -20,6 +20,16 @@ describe('family versions', () => {
     expect(repo.nTrials('breakout')).toBe(2);
   });
 
+  it('variants tried while designing a version count as trials when it is registered, once', () => {
+    const repo = signalRepo();
+    const f = { ...breakoutFamily(), designTrials: 3 };
+    expect(registerFamilies(repo, [f], 1)).toEqual([{ version: 'breakout@1.0.0', created: true, nTrials: 3 }]);
+    expect(registerFamilies(repo, [f], 2)).toEqual([{ version: 'breakout@1.0.0', created: false, nTrials: 3 }]);
+    registerFamilies(repo, [breakoutFamily('breakout@1.1.0', { minBars: 30 })], 3);
+    expect(repo.nTrials('breakout')).toBe(4);
+    expect(validateFamily({ ...breakoutFamily(), designTrials: 0 })).toEqual(['designTrials must be an integer >= 1']);
+  });
+
   it('a changed definition under an existing version is refused (frozen)', () => {
     const repo = signalRepo();
     registerFamilies(repo, [breakoutFamily()], 1);

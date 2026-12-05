@@ -60,6 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
+| 13 | Scanner families on engine features only, registered in `research`: `dow` | In progress (1 of 5: dow; next htf_candle, pattern_4h, oi_spike, confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; lookahead check on real-engine history; no-indicator check over every family module |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -352,6 +353,50 @@ Changes, web only (the render and the copilot still use the ids and codes):
   `Events: listed N d ago · no delisting notice · unlocks unknown (no schedule stored)`.
 - Not done here: closing an open trade before a delisting (guardian, WP-17). On the very first server start the
   notices already in exchange info are recorded but not alerted (the notifier starts after the first sync).
+
+### Scanner families (WP-13)
+
+The old desk's scanners ported as signal families. All are registered in **`research`**, not `paper`: the paper desk
+trades `paper` families automatically, and the trend benchmark's paper sample stays uncrowded. The owner promotes them.
+
+Shared by every WP-13 family:
+
+- **Engine features only.** A family reads frame values, the frame's structure state, structure events, the snapshot's
+  levels, stored candles and stored open interest/funding. Comparing stored values (a close against a level, a
+  percent change of stored OI) is allowed; an EMA, ATR or pattern written in TypeScript is not.
+  `test/no-indicators.test.ts` checks every file in `src/families`: allowed imports only, no transcendental or Decimal
+  maths, no folds over bars, no function named like an indicator or candle pattern. Readers shared by families
+  (`families/shared.ts`) fall under the same check.
+- **t+1:** every family evaluates at its bar's close; the earliest fill is the next bar (the framework's rule).
+- **`designTrials`** (new optional field on `SignalFamily`): the variants tried while designing a version. Registering
+  the version adds that many to `families.n_trials` (`SignalRepo.registerVersion` takes `trials`), so DSR counts them.
+  It is not part of the frozen definition (it changes no signal). No migration.
+- **Exit templates use ATR stops and trails** where a level stop would be the faithful choice, because the backtest
+  runner simulates only ATR stops and trails today (open item 10); each family can be backtested as it stands.
+- **Real-engine fixtures.** `tools/ta-fixtures/make_history.ts` replays a bars fixture through `AnalysisService` and
+  the worker bar by bar and writes `fixtures/history/<SYM>-<tf>.json` (frames + append-only events with their first
+  `finalAt`). Family tests and the lookahead check read these instead of starting the worker (the 1d file takes about
+  40 s to build); `adapters/analysis-talib-py/test/history.test.ts` recomputes sampled frames with the worker, so the
+  files cannot drift. The lookahead check for every family in `ALL_FAMILIES` now runs on these real frames (trend
+  included), not the fake engine.
+
+**`dow@1.0.0`** (1d, perp_core, both sides; n_trials 2)
+
+- Rules: the daily Dow state from the engine. `bear` = frame structure `down`, or `range` after a downward break;
+  `broken` = otherwise at or below the break floor (last confirmed 1d swing low); `intact` = structure `up` above the
+  floor; `watch` = `range` after an upward break, above the floor; `unknown` = no structure. Long when the state
+  becomes `intact` from watch/broken/bear; short when it becomes `bear` from intact/watch/broken. Leaving `unknown`
+  is not a signal. The direction of the last break is the latest bos/choch event known at t. Cites the floor, ceiling
+  and break events and their levels.
+- Exit: stop 2.5 × ATR(20), trail 3 × ATR(20) from the best close, no target.
+- Trials: (1) `range` always counted as watch: 97 signals on ETH, mostly range↔down whipsaws repeating `bear`;
+  (2) `range` after a downward break counts as bear (frozen). Only signal counts were looked at, no returns.
+- On the ETH daily fixture (Jan 2021 – Nov 2025): 67 signals (46 long, 21 short). Hand-checked 17 May 2022 (broken →
+  bear) and 21 Apr 2021 (bear → intact).
+- Deviations from the old scanner: the states come from the engine (smartmoneyconcepts break-of-structure state and
+  confirmed swings), not the old scanner's own code; the old scanner re-ran every 5 minutes, the family decides only
+  at the daily close; the challenge ceiling is reported (feature and event id) but gates nothing; the old scanner
+  classified, the family trades only the state changes into intact and bear.
 
 ### Family statistics (WP-18 core)
 

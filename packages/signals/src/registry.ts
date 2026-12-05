@@ -19,6 +19,7 @@ export function validateFamily(f: SignalFamily<unknown>): string[] {
   for (const x of t.targets) if (typeof x === 'object' && !(x.r > 0)) errs.push('exitTemplate target r must be > 0');
   if (t.trail && !(t.trail.atrMult > 0)) errs.push('exitTemplate.trail.atrMult must be > 0');
   if (t.maxHoldBars !== undefined && !(Number.isInteger(t.maxHoldBars) && t.maxHoldBars > 0)) errs.push('exitTemplate.maxHoldBars must be a positive integer');
+  if (f.designTrials !== undefined && !(Number.isInteger(f.designTrials) && f.designTrials >= 1)) errs.push('designTrials must be an integer >= 1');
   return errs;
 }
 
@@ -30,7 +31,10 @@ export function familyDefinition(f: SignalFamily<unknown>): string {
   });
 }
 
-/** Register every family version (new ones start in `research`). Throws on an invalid or changed definition. */
+/**
+ * Register every family version (new ones start in `research`; each adds its `designTrials`, default 1, to the
+ * family's n_trials). Throws on an invalid or changed definition.
+ */
 export function registerFamilies(repo: SignalRepo, families: readonly SignalFamily<unknown>[], now: number): Array<{ version: string; created: boolean; nTrials: number }> {
   const seen = new Set<string>();
   return families.map((f) => {
@@ -40,7 +44,7 @@ export function registerFamilies(repo: SignalRepo, families: readonly SignalFami
     seen.add(f.version);
     const r = repo.registerVersion({
       familyId: f.id, description: f.description, versionId: f.version, definitionJson: familyDefinition(f),
-      universe: f.universe, analysisVersion: f.analysisVersion,
+      universe: f.universe, analysisVersion: f.analysisVersion, trials: f.designTrials ?? 1,
     }, now);
     return { version: f.version, ...r };
   });
