@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
-  DAY_MS, lastClosedBarClose, newId, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
+  DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { AuditRepo, BriefRepo, CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
+import { AuditRepo, BriefRepo, CardRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
 import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
@@ -19,7 +19,7 @@ import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
 import { contextSources } from './context.ts';
 import { buildLlm } from './llm.ts';
-import { briefHtml, dueSlot, produceBrief, runAudit, type AuditIn, type Llm } from '@alpha/llm';
+import { briefHtml, dueSlot, newsInputs, produceBrief, readNews, runAudit, type AuditIn, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
@@ -274,9 +274,33 @@ export function createRuntime(cfg: Config, deps: {
     contextBusy = true;
     try {
       for (const s of contextSync.due()) await job(`context-sync:${s.id}`, async () => { await contextSync.run(s); });
+      if (context.some((c) => c.block === 'news')) await job('news-reader', newsTick);
     } finally {
       contextBusy = false;
     }
+  }
+
+  // the quarantined news reader (WP-23): raw items from `news` blocks ingested in the last 6 h, published in the last
+  // 24 h, not read yet, at most 20 a tick. An item the model could not classify is not retried until a restart.
+  const newsRepo = new NewsRepo(trading.db);
+  const newsFailed = new Set<string>();
+  async function newsTick(): Promise<void> {
+    const now = clock.now();
+    const universe = new Set([...venues.values()].flatMap((v) => v.watch.map((i) => market.instrument(i)?.canonical ?? '')).filter(Boolean).map((c) => c.toUpperCase()));
+    const seen = new Set<string>();
+    const todo: NewsIn[] = [];
+    for (const b of market.contextBlocksIngested('news', now - 6 * 3_600_000, now + 1)) {
+      const p = NewsBlockSchema.safeParse(b.payload);
+      if (!p.success) continue;
+      for (const n of newsInputs(b.source, b.asOf, p.data.items.filter((i) => now - i.publishedAt <= DAY_MS), universe)) {
+        if (seen.has(n.id) || newsFailed.has(n.id) || newsRepo.has(n.id)) continue;
+        seen.add(n.id);
+        todo.push(n);
+      }
+    }
+    if (!todo.length) return;
+    const r = await readNews({ llm, repo: newsRepo, items: todo.slice(0, 20), log });
+    for (const id of r.failed) newsFailed.add(id);
   }
 
   function feeds(): FeedHealth[] {

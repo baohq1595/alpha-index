@@ -22,8 +22,25 @@ export const SentimentBlockSchema = z.object({
 });
 export type SentimentBlock = z.infer<typeof SentimentBlockSchema>;
 
+/**
+ * The `news` block (WP-23): raw items from a news source, market-wide. This text is untrusted. Only the quarantined
+ * news reader (no tools, a fixed enum schema) ever puts it in a prompt; snapshots, views and every other feature read
+ * the reader's structured `news_items` rows instead.
+ */
+export const NewsRawItemSchema = z.object({
+  /** the source's own item id; with the source id it is the item's `raw_ref` */
+  id: z.string().min(1).max(200),
+  publishedAt: z.number().int(),
+  title: z.string().max(500),
+  body: z.string().max(4000).optional(),
+  url: z.string().max(500).optional(),
+});
+export type NewsRawItem = z.infer<typeof NewsRawItemSchema>;
+export const NewsBlockSchema = z.object({ items: z.array(NewsRawItemSchema).max(200) });
+export type NewsBlock = z.infer<typeof NewsBlockSchema>;
+
 /** The block schema of each kind built so far; a source of that kind uses exactly this schema. */
-export const CONTEXT_BLOCK_SCHEMAS: Partial<Record<ContextBlockKind, ZodType>> = { sentiment: SentimentBlockSchema };
+export const CONTEXT_BLOCK_SCHEMAS: Partial<Record<ContextBlockKind, ZodType>> = { sentiment: SentimentBlockSchema, news: NewsBlockSchema };
 
 export interface ContextSource<B = unknown> {
   /** the source name in CONTEXT_SOURCES; stored as `context_blocks.source` and carried as the block's `src` tag */

@@ -250,6 +250,12 @@ export class MarketRepo {
     return { ...(JSON.parse(s(r.payload_json)) as Record<string, unknown>), asOf, src: source, stale: t - asOf > maxAgeMs };
   }
 
+  /** Every block of one kind ingested in [from, to), oldest first (the news reader's input; WP-23). */
+  contextBlocksIngested(block: ContextBlockKind, from: number, to: number): { source: string; canonical: string; asOf: number; ingestedAt: number; payload: Record<string, unknown> }[] {
+    return (this.db.prepare('SELECT source, canonical, as_of, ingested_at, payload_json FROM context_blocks WHERE block=? AND ingested_at>=? AND ingested_at<? ORDER BY ingested_at, as_of')
+      .all(block, from, to) as Row[]).map((r) => ({ source: s(r.source), canonical: s(r.canonical), asOf: n(r.as_of), ingestedAt: n(r.ingested_at), payload: JSON.parse(s(r.payload_json)) as Record<string, unknown> }));
+  }
+
   /** Replace the open membership set of a universe at time t; members leaving get valid_to = t. */
   setUniverse(universe: string, members: InstrumentId[], t: number): void {
     const open = new Set((this.db.prepare('SELECT instrument_id FROM universe_members WHERE universe=? AND valid_to IS NULL').all(universe) as Row[]).map((r) => s(r.instrument_id)));

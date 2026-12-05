@@ -7,3 +7,4 @@ export * from './templates.ts';
 export * from './features/guardian.ts';
 export * from './features/brief.ts';
 export * from './features/audit.ts';
+export * from './features/news.ts';
