@@ -60,6 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
+| 19 | Python ledger sidecar (`tools/ledger-sidecar`, uv, numpy/pandas/scipy/statsmodels) recomputes every family statistic from a trading DB read-only, trades rebuilt from fills and funding; `pnpm ledger-check` compares it with the TS ledger read from the same DB (`tools/ledger-check`, `ledgerTrades`, `openDbReadOnly`) | Done | WP-19 | trend@1.0.0 fixture DB (59 trades): 55/55 rows pass (stats within 1e-12 + 1e-9·\|x\|, settings and integers exact), largest difference kurtosis 1.2e-13; bootstrap CI and placebo equal because both use the ledger's seeded draws; DB files byte-identical after the run; a 1e-6 shift fails the check; a tampered `net_r` shows in the reconciliation |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -100,6 +101,14 @@ Backtest (stop the server first: these write to the same `data/market.db`):
 pnpm backfill -- --venue binance-usdm --tf 1h,4h,1d --since 2021-01-01          # candles, funding, perp_core
 pnpm analysis-backfill -- --venue binance-usdm --tf 1d --universe perp_core   # frames for every member, resumable
 pnpm backtest -- --family trend@1.0.0 --from 2021-01-01                        # run folder under data/backtests/
+```
+
+Ledger check (WP-19; read-only on both DBs, needs `uv` and the pnpm install; exit code 1 when a statistic differs):
+
+```bash
+pnpm ledger-check -- --trading-db data/backtests/<run>/backtest.db --market-db data/market.db
+# options: --family trend@1.0.0 --from 2021-01-01 --to 2025-11-01 --risk-pct 0.5 --n-trials N --placebo 1000 --bootstrap 10000 --seed 1
+uv run --frozen --project tools/ledger-sidecar ledger-sidecar stats --trading-db … --market-db …   # the sidecar's numbers as JSON
 ```
 
 ## Decisions and deviations from the design
@@ -352,6 +361,39 @@ Changes, web only (the render and the copilot still use the ids and codes):
   `Events: listed N d ago · no delisting notice · unlocks unknown (no schedule stored)`.
 - Not done here: closing an open trade before a delisting (guardian, WP-17). On the very first server start the
   notices already in exchange info are recorded but not alerted (the notifier starts after the first sync).
+
+### Ledger sidecar (WP-19)
+
+- `tools/ledger-sidecar` is a separate uv project (Python 3.12, pinned `uv.lock`: numpy 2.3.5, pandas 2.3.3, scipy 1.18.1,
+  statsmodels 0.15.0). It opens trading.db and market.db with SQLite `mode=ro` + `query_only` (D9: reads, never writes or
+  trades) and recomputes, per family version with closed trades, everything `familyReport` gives: describe stats of
+  net R, 2× costs, block-bootstrap CI, daily MTM series, Sharpe, skew/kurtosis (scipy), DSR, alpha vs BTC (statsmodels
+  OLS, HAC `maxlags` floor(4(T/100)^(2/9)), `use_correction`), placebo and the gate.
+- **Independent trade rebuild.** The sidecar rebuilds each trade from `fills` + `funding_payments` with 40-digit decimals
+  (the TS side reads the stored trade columns), and reconciles: max |net R(fills) − `trades.net_r`| and max money-column
+  difference (qty, avg prices, gross/net PnL, fee, slippage and funding terms) are rows of the check.
+- **TS side from the DB.** `ledgerTrades(db, version)` (`packages/ledger/src/trades.ts`) reads closed trades back in the
+  shape `familyReport` takes; the instrument is `<venue>:<symbol>` (trades keep the venue symbol); signalAt is the card's
+  signal, else the version's latest signal on the symbol before the entry. A vitest shows it equals the runner's in-memory
+  trades exactly. `openDbReadOnly` (`packages/db`) opens a file read-only with no migration.
+- **Settings both sides resolve from the DB** (and the check compares them): window = `--from`/`--to` (exclusive day)
+  else the version's `created_at` (a backtest registers at its window start) to the end of the day of the last exit;
+  n_trials = `--n-trials` else `families.n_trials` of the same DB; placebo template from `params_json.exitTemplate`, taker
+  fee from `fee_schedule` at the window start, slippage 2 + backtest extra bps (perp_core 5, else 25).
+- **Random statistics use the same draws.** The ledger's generator (mulberry32) has a counter state, so the sidecar
+  computes the identical stream with numpy uint32 arithmetic (`rng.py`, bit-for-bit test against TS values), and seeds
+  the placebo per symbol with seed XOR FNV-1a(symbol) as `runPlacebo` does. Bootstrap CI and placebo are therefore
+  compared at the same rounding tolerance as everything else, not a statistical one; this also checks the placebo
+  simulator line by line.
+- **Tolerance:** |TS − Python| ≤ 1e-12 + 1e-9·|value|; integers, booleans and settings exact; undefined (NaN, no alpha)
+  only matches undefined. On the fixture the largest difference is 1.2e-13 (kurtosis). No discrepancy in the TS ledger.
+- **Fixture:** `tools/ledger-check/test/build-fixture.ts <dir>` writes a market.db and trading.db from a trend@1.0.0
+  backtest on the committed BTC/ETH daily bars (FakeEngine frames, funding paid on BTC and received on ETH). The sidecar's
+  pytest builds it with node (skips with a message when node or the pnpm install is missing) and runs the full check;
+  the vitest checks the TS side. **No vitest shells out to the sidecar:** eslint allows child processes only in
+  `adapters/`, so the Python side (which may spawn node) drives the cross-language run.
+- A read-only open of a WAL database leaves empty `-wal`/`-shm` files next to it (SQLite behaviour); the DB file itself is
+  byte-identical after a run (tested on both sides).
 
 ### Family statistics (WP-18 core)
 

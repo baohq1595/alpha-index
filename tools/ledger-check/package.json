@@ -1,0 +1,17 @@
+{
+  "name": "@alpha/ledger-check",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@alpha/core": "workspace:*",
+    "@alpha/db": "workspace:*",
+    "@alpha/broker": "workspace:*",
+    "@alpha/ledger": "workspace:*"
+  },
+  "devDependencies": {
+    "@alpha/analysis": "workspace:*",
+    "@alpha/backtest": "workspace:*",
+    "@alpha/signals": "workspace:*"
+  }
+}

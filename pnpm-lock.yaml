@@ -380,6 +380,31 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
 
+  tools/ledger-check:
+    dependencies:
+      '@alpha/broker':
+        specifier: workspace:*
+        version: link:../../packages/broker
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@alpha/ledger':
+        specifier: workspace:*
+        version: link:../../packages/ledger
+    devDependencies:
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../../packages/analysis
+      '@alpha/backtest':
+        specifier: workspace:*
+        version: link:../../packages/backtest
+      '@alpha/signals':
+        specifier: workspace:*
+        version: link:../../packages/signals
+
   tools/render-cost:
     dependencies:
       '@alpha/adapter-analysis-talib-py':
