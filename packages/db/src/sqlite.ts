@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -30,6 +30,22 @@ export function openDb(path: string, kind: DbKind, migrations: Migration[] = loa
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;');
   migrate(db, kind, migrations);
+  return db;
+}
+
+/**
+ * Open an existing DB file read-only, for checks and reports: no migrations, no journal-mode change, no writes.
+ * Refuses a file whose schema is not the one the code knows (an older file needs openDb to migrate it first).
+ */
+export function openDbReadOnly(path: string, kind: DbKind, migrations: Migration[] = loadMigrations(kind)): Db {
+  if (!existsSync(path)) throw new AppError('DB_MISSING', `${kind} DB ${path} does not exist`);
+  const db = new DatabaseSync(path, { readOnly: true });
+  const current = schemaVersion(db);
+  const latest = migrations.at(-1)?.version ?? 0;
+  if (current !== latest) {
+    db.close();
+    throw new AppError('DB_SCHEMA_MISMATCH', `${kind} DB ${path} is at schema ${current}, the code knows ${latest}`);
+  }
   return db;
 }
 
