@@ -69,6 +69,7 @@ Checks at the WP-50 commit:
 | 12 | `trend@1.0.0`, backtest runner on the paper broker with a simulated clock, `analysis-backfill` and `backtest` tools | Built; full perp_core run pending the backfill | WP-12 | trend signals equal an independent count over 5 years of ETH; lookahead check on real signals; runner: hand-checked fills and costs, a later bar never changes an earlier trade, delisting exit; 5-coin smoke run 58 s |
 | 18 (core) | `packages/ledger`: describe stats, block bootstrap CI, 2× costs, daily MTM returns, Sharpe, DSR, beta-adjusted alpha vs BTC (Newey–West), placebo, promotion gate; in every backtest report | Built: daily ledger job (stats, gate, kill rules on paper/live trades), `/api/ledger/families`, owner status changes gated on a passed gate, `/scorecard`, Scorecard screen | WP-18 | DSR = 0.900 on the paper's worked example; alpha, HAC errors, skew, kurtosis match statsmodels/scipy; 20 trades hand-checked in `describe`; the placebo simulator replays every runner trade (same exit, time, price; net R within 0.001) |
 | 20 | Journal: `journalClosedTrades` fills `delay_cost_r` (from the card price to the mid at the tap, `approvals.latency_ms` later), `mae_r`/`mfe_r` (finest stored bars inside the trade + fills), `followed_plan` (by exit reason); runs every minute; `/pnl [7d\|30d\|all]` (net USD and R, fees, slippage, funding, delay, plan adherence, by strategy) | Done | WP-20 | desk case: a 42 s tap while the price moves 0.1% → the hand-computed delay cost in R, an owner close → not the plan, `/pnl` totals equal the trade's columns; unit cases for long/short excursions, delay sign, every exit reason |
+| 14 (state job) | Trading-state job: drawdown, daily and weekly loss stops run every minute through `@alpha/risk` `transition` (`riskStateTick`), alerts on each change; owner `/halt`, `/resume`, `/pos`; equity and heat on `/status` | Done | — | end to end on the BTC fixture: a real paper trade stopped out (−1 R and costs) → REDUCING (`loss_daily`), a new card refused with `STATE_REDUCING`, `/resume` refused, ACTIVE the next UTC day; weekly holds through the week and lifts Monday 00:00 UTC; drawdown holds until `/resume`; `/halt` and `/resume` logged with the message id |
 | 14 | Risk engine: `checkDraft` (13 checks in the design order, 24 rejection codes, multipliers), trading-state machine and store, `risk_config` keys and validation | Done (wired by WP-16) | WP-14 | every code has a unit case; one card hand-checked; fast-check: an approved card never breaks a limit (≈8% of 2,000 random drafts approved), HALTED/REDUCING approve nothing, HALTED leaves only by a clean /resume |
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
@@ -83,6 +84,19 @@ Checks at the WP-50 commit:
 
 Later fixes: `da766e8` (empty `OWNER_TELEGRAM_USER_ID` meant 0), `aa1eaef` (server survives a notifier that
 cannot connect; crashes go through the scrubbing logger).
+
+## R1 exit checklist
+
+- [x] `trend@1.0.0` backtest report stored (net R, CI, placebo, DSR, 2× costs): run of 5 Dec 2026 in
+  `data/backtests/trend_1.0.0_2021-01-01_2026-12-04_*` (gate FAIL, 4 of 6 checks; see "Backtests, 5 Dec 2026").
+- [ ] Paper desk ran 4 weeks with no manual DB edits. Needs an always-on host with Telegram (S10).
+- [ ] At least 100 paper trades for trend, or a written decision to extend the paper window.
+- [x] Ledger numbers match the Python sidecar (WP-19, on the fixture DB; rerun on the paper DB at exit).
+- [x] Every risk rejection code fired at least once in tests (`packages/risk/test/check.test.ts`). Daily and weekly
+  stops tested end to end (desk test "daily and weekly loss stops end to end").
+- [ ] Guardian alerts reach Telegram with cooldowns working. Cooldowns tested; delivery blocked on this laptop.
+- [x] `analysis@1.0.0` frozen: fixtures, cross-check, no-future and worker-contract tests green; every family version
+  names its analysis version.
 
 ## R0 exit checklist
 
@@ -734,6 +748,22 @@ Shared by every WP-13 family:
   average R, 95% range, gate checks passed, warning); a click shows each gate check as a sentence with its value,
   the kill reasons, and a "Start paper trading" button for research families. `/scorecard` in Telegram sends the same table.
 
+### Trading-state job and owner commands
+
+- `packages/plan/src/state-job.ts`. The server runs `riskStateTick` every minute (job `risk-state`, next to the
+  journal): a loss stop whose period is over lifts first (daily at 00:00 UTC, weekly at Monday 00:00 UTC, counted from
+  the transition that set it); then drawdown ≥ `reducingDrawdownPct` from the realised equity peak, the weekly loss
+  limit, the daily loss limit (weekly first, so the longer stop is recorded). Losses are the period's realised R plus
+  the open trades' current loss, as the risk engine counts them. Each change goes to `risk_state_log` and to the owner
+  as an alert.
+- REDUCING blocks new entries in the risk engine (`STATE_REDUCING`); exits, stops and reduce-only orders keep working.
+- `/halt` (ACTIVE → REDUCING), `/resume` (lifts a halt or a drawdown stop; a loss stop lifts only at its period end;
+  paper counts as reconciled, live needs the R3 reconciler), `/pos` (each open trade: result now, stop and target
+  distances in R; flags a trade with no working stop). Actor in the log: `owner:msg<message id>`.
+- `/status` now shows equity and heat (open risk / equity) from the same account numbers.
+- Drawdown is on realised equity (closed trades), like the risk engine's peak; an open loss counts towards the loss
+  limits, not the drawdown.
+
 ### Journal and /pnl (WP-20)
 
 - `packages/plan/src/journal.ts`. The server runs `journalClosedTrades` every minute (job `journal`); it fills each
@@ -805,8 +835,7 @@ Work to pick up, roughly in order of importance.
     family has several versions; the placebo handles daily families only. The gate is computed on the whole backtest;
     the design wants paper + out-of-sample trades, which needs a frozen in-sample/out-of-sample split first.
 12. **Paper desk limits (WP-16):** instruments listed after startup reach the paper broker on the next restart; the
-    server still shows heat 0 on `/status` snapshots and runs no state jobs (drawdown, loss-limit REDUCING,
-    reconciliation); the backtest runner still sizes on its own (0.5% of equity), not through `checkDraft`; the desk
+    server runs no reconciliation (paper has no exchange account; R3); the backtest runner still sizes on its own (0.5% of equity), not through `checkDraft`; the desk
     has not run against live signals yet (Telegram is blocked here, so `/plan` is tested with fakes only).
 13. **Depth bands are capped by the book size.** The depth sample reads a 500-level book, which for BTC reaches only
     about 0.1% from mid, so `depth_1pct` = `depth_2pct` (both $10.8M on 4 Dec). Thin coins are fine; majors are

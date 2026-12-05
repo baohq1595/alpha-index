@@ -7,7 +7,7 @@ import { buildLevels } from '@alpha/analysis';
 import { overlay, snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
 import { capabilities } from '../../broker/test/helpers.ts';
-import { cardHtml, deskCommands, journalClosedTrades, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
+import { type ContextSources, cardHtml, deskCommands, journalClosedTrades, positionsHtml, riskStateTick, stateCommands, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
 
 const VENUE = 'binance-usdm';
 const BTC_ID = 'binance-usdm:BTCUSDT' as InstrumentId;
@@ -45,12 +45,13 @@ function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unkno
   const broker = new TradeBroker({ mode: 'paper', execution: paper, store, clock, instruments: [INST], sleep: async (ms) => clock.advance(ms) });
   const sent: OutboundMessage[] = [];
   const cards = new CardRepo(db);
+  const sources: ContextSources = {
+    market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [],
+    // the snapshot's levels, from the real levels builder over the fixture's frames and events
+    ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
+  };
   const desk = new PlanDesk({
-    sources: {
-      market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [],
-      // the snapshot's levels, from the real levels builder over the fixture's frames and events
-      ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
-    },
+    sources,
     cards, signals, families: o.families ?? [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 },
     // the plan view's levels, as the server wires them: overlay(snapshot, 'plan')
     ...(o.renderer ? { chart: { renderer: o.renderer, levels: (i: InstrumentId, t: number) => overlay(snapshot(snapSources(), i, t), 'plan').levels } } : {}),
@@ -68,7 +69,7 @@ function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unkno
     await paper.onMarkPrice(BTC_ID, p);
   };
   const scanner = new SignalScanner({ sources: { market, levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }) }, signals, families: [trend], venues: [VENUE], clock });
-  return { market, trading, signals, clock, paper, store, broker, desk, cards, sent, at, scanner, snapSources };
+  return { market, trading, signals, clock, paper, store, broker, desk, cards, sent, at, scanner, snapSources, sources };
 }
 
 /** the first long trend signal in the fixture after 2021 warm-up, and the next day's open */
@@ -393,5 +394,88 @@ describe('exit management', () => {
     expect(new Set(stops).size).toBeGreaterThan(1); // it moved
     expect(closed).toBe(true);
     expect(['stop', 'trail']).toContain(s.store.trade(tradeId!)!.exitReason);
+  }, 60_000);
+});
+
+describe('daily and weekly loss stops end to end (R1 exit)', () => {
+  const DAY = 86_400_000;
+  /** a real paper trade on the fixture, stopped out: about −1 R after costs */
+  async function stoppedOut(limits: { dailyLossR: number; weeklyLossR: number }) {
+    const s = setup();
+    s.trading.putRiskConfig({ ...s.trading.riskConfig().config, ...limits }, 'test', 0);
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const { tradeId } = await s.desk.onSignal(sig);
+    expect(s.store.trade(tradeId!)!.state).toBe('open');
+    // /pos shows it with its stop distance
+    expect(positionsHtml(s.sources, s.store, s.clock.now())).toMatch(/BTCUSDT<\/b> LONG .* stop .* R away/);
+    const stop = s.store.orders(tradeId!).find((o) => o.role === 'sl')!.triggerPrice!.toNumber();
+    await s.at(s.clock.now() + 3_600_000, stop * 0.995);
+    await s.broker.idle();
+    const t = s.store.trade(tradeId!)!;
+    expect(t.state).toBe('closed');
+    expect(t.exitReason).toBe('stop');
+    expect(t.netR!).toBeLessThan(-1); // the stop plus costs
+    const alerts: string[] = [];
+    const tick = () => riskStateTick({ sources: s.sources, now: s.clock.now(), notify: async (m) => void alerts.push(m.html) });
+    const cmds = stateCommands({ sources: s.sources, store: s.store, now: () => s.clock.now(), mode: 'paper' });
+    const owner = (command: string) => ({ command, args: '', userId: 1, chatId: 1, isGroup: false, messageId: 7 });
+    return { s, t, alerts, tick, cmds, owner, sig };
+  }
+
+  it('daily: the loss stop blocks new entries (STATE_REDUCING), /resume cannot lift it, the next UTC day does', async () => {
+    const { s, t, alerts, tick, cmds, owner } = await stoppedOut({ dailyLossR: 1, weeklyLossR: 6 });
+    const r = await tick();
+    expect(r.changes.map((c) => [c.state, c.reason])).toEqual([['REDUCING', 'loss_daily']]);
+    expect(r.lossTodayR).toBeCloseTo(-t.netR!, 6);
+    expect(s.trading.tradingState()).toBe('REDUCING');
+    expect(alerts[0]).toContain('ACTIVE → REDUCING');
+    expect((await tick()).changes).toEqual([]); // once
+    // a new card is refused by the risk engine
+    const card = (await s.desk.planSymbol('BTCUSDT', VENUE)).card!;
+    expect(card.verdict).toBe('rejected');
+    expect(card.rejectCodes).toContain('STATE_REDUCING');
+    expect((await cmds.resume(owner('resume'))).html).toMatch(/not done.*daily loss limit lifts when the period ends/);
+    // next UTC day
+    s.clock.set(Math.floor(s.clock.now() / DAY) * DAY + DAY + 60_000);
+    expect((await tick()).changes.map((c) => [c.state, c.reason])).toEqual([['ACTIVE', 'loss_period_end']]);
+    expect(alerts.at(-1)).toContain('REDUCING → ACTIVE');
+    expect((await s.desk.planSymbol('BTCUSDT', VENUE)).card?.rejectCodes ?? []).not.toContain('STATE_REDUCING');
+  }, 60_000);
+
+  it('weekly: the stop holds through the next days and lifts on Monday 00:00 UTC; /halt and /resume move the state', async () => {
+    const { s, tick, cmds, owner } = await stoppedOut({ dailyLossR: 1, weeklyLossR: 1 });
+    expect((await tick()).changes.map((c) => c.reason)).toEqual(['loss_weekly']); // the longer stop is recorded
+    const weekStart = (t: number) => { const d = Math.floor(t / DAY) * DAY; return d - ((new Date(d).getUTCDay() + 6) % 7) * DAY; };
+    const monday = weekStart(s.clock.now()) + 7 * DAY;
+    // the next day, still in the same week (or Monday itself if the loss was on a Sunday)
+    const nextDay = Math.floor(s.clock.now() / DAY) * DAY + DAY + 60_000;
+    if (nextDay < monday) {
+      s.clock.set(nextDay);
+      expect((await tick()).changes).toEqual([]);
+      expect(s.trading.tradingState()).toBe('REDUCING');
+    }
+    s.clock.set(monday + 60_000);
+    expect((await tick()).changes.map((c) => [c.state, c.reason])).toEqual([['ACTIVE', 'loss_period_end']]);
+    // owner halt and resume, logged with the message id
+    expect((await cmds.halt(owner('halt'))).html).toMatch(/REDUCING.*owner \/halt/);
+    expect((await tick()).changes).toEqual([]); // a halt is not lifted by the job
+    expect((await cmds.resume(owner('resume'))).html).toMatch(/ACTIVE/);
+    const log = s.trading.db.prepare('SELECT to_state, reason, actor FROM risk_state_log ORDER BY id').all() as Array<{ to_state: string; reason: string; actor: string }>;
+    expect(log.map((l) => `${l.to_state}:${l.reason.split(':')[0]}:${l.actor}`)).toEqual([
+      'REDUCING:loss_weekly:risk-job', 'ACTIVE:loss_period_end:risk-job', 'REDUCING:halt:owner:msg7', 'ACTIVE:resume:owner:msg7',
+    ]);
+  }, 60_000);
+
+  it('drawdown: 10% below the realised peak → REDUCING until /resume', async () => {
+    const { s, tick, cmds, owner } = await stoppedOut({ dailyLossR: 50, weeklyLossR: 50 });
+    // a 10% drawdown needs about 20 R at 0.5%; lower the drawdown limit to what one stopped trade loses
+    const r0 = await tick();
+    expect(r0.changes).toEqual([]);
+    s.trading.putRiskConfig({ ...s.trading.riskConfig().config, drawdownMultPct: r0.drawdownPct / 4, reducingDrawdownPct: r0.drawdownPct / 2 }, 'test', s.clock.now());
+    expect((await tick()).changes.map((c) => c.reason)).toEqual(['drawdown']);
+    s.clock.set(s.clock.now() + 8 * DAY);
+    expect((await tick()).changes).toEqual([]); // no period end for a drawdown
+    expect((await cmds.resume(owner('resume'))).html).toMatch(/now <b>ACTIVE<\/b>/);
   }, 60_000);
 });

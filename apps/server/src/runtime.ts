@@ -12,7 +12,7 @@ import { overlay, snapshot, type LevelInput, type SnapshotSources } from '@alpha
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { deskCommands, journalClosedTrades, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference, type DeskChart } from '@alpha/plan';
+import { accountNumbers, deskCommands, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
@@ -104,7 +104,7 @@ export function createRuntime(cfg: Config, deps: {
   let server: Server | undefined;
   let busy = false;
   /** paper desk (MODE=paper only): one USDT-M venue, paper broker, plan cards; created at start, once instruments are loaded */
-  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore; guardian: Guardian } | undefined;
+  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore; guardian: Guardian; sources: ContextSources } | undefined;
   /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
   const activeJobs = new Set<string>();
   const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
@@ -306,13 +306,14 @@ export function createRuntime(cfg: Config, deps: {
     // a card's chart draws the levels the plan view prints (the same ids the render and the web chart show)
     const renderer = chartRenderer(cfg.CHART_RENDERER);
     const chart: DeskChart | undefined = renderer && { renderer, levels: (i, t) => overlay(snapshot(snapshotSources, i, t), 'plan').levels };
+    const sources: ContextSources = {
+      market, trading, store, mark: (i) => marks.get(i),
+      staleFeeds: (i, now) => freshness.staleFeeds(now).filter((s) => s.instrument === i).map((s) => s.feed),
+      // level exits read the same levels the snapshot (and so the render and the chart) shows
+      levels: (i, t) => snapshot(snapshotSources, i, t).levels.items,
+    };
     const plan = new PlanDesk({
-      sources: {
-        market, trading, store, mark: (i) => marks.get(i),
-        staleFeeds: (i, now) => freshness.staleFeeds(now).filter((s) => s.instrument === i).map((s) => s.feed),
-        // level exits read the same levels the snapshot (and so the render and the chart) shows
-        levels: (i, t) => snapshot(snapshotSources, i, t).levels.items,
-      },
+      sources,
       cards: cardRepo, signals, families, broker, clock, log,
       notify: async (m) => { await alerts?.push(m); },
       ...(chart ? { chart } : {}),
@@ -324,7 +325,7 @@ export function createRuntime(cfg: Config, deps: {
       staleFeeds: (i) => freshness.staleFeeds(clock.now()).filter((s) => s.instrument === i).map((s) => s.feed),
       notify: async (m) => { await alerts?.push(m); },
     });
-    desk = { venue: id, plan, paper, broker, store, guardian };
+    desk = { venue: id, plan, paper, broker, store, guardian, sources };
     log.info({ venue: id, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, 'paper desk ready');
   }
 
@@ -359,6 +360,8 @@ export function createRuntime(cfg: Config, deps: {
     const d = desk;
     // the journal (WP-20) runs every minute: closed trades get delay cost, MAE/MFE and plan adherence
     await job('journal', async () => void journalClosedTrades({ store: d.store, cards: cardRepo, market, log }));
+    // trading states (drawdown, daily and weekly loss stops) every minute; protective, so it never waits on anything else
+    await job('risk-state', async () => void (await riskStateTick({ sources: d.sources, now: clock.now(), notify: async (m) => { await alerts?.push(m); } })));
     const now = clock.now();
     const day = Math.floor((now - LEDGER_AT_MS) / DAY_MS);
     if (day === ledgerDay) return;
@@ -378,6 +381,7 @@ export function createRuntime(cfg: Config, deps: {
     const provider = {
       status: async (): Promise<StatusSnapshot> => ({
         tradingState: trading.tradingState(), mode: cfg.MODE, openTrades: desk?.store.activeTrades().length ?? 0,
+        ...(desk ? (() => { const n = accountNumbers(desk.sources, clock.now()); return { equity: n.equity.toFixed(2), equityCurrency: 'USDT', heatPct: n.heatPct }; })() : {}),
         feeds: feeds().map((f) => ({ venue: f.venue, connected: f.connected, staleFeeds: f.stale })),
         jobs: currentJobs(),
       }),
@@ -387,6 +391,9 @@ export function createRuntime(cfg: Config, deps: {
     if (desk) {
       const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
       const s = desk.store;
+      const sc = stateCommands({ sources: desk.sources, store: s, now: () => clock.now(), mode: cfg.MODE });
+      router.on('halt', sc.halt, 'stop new entries (REDUCING); exits and stops keep working').on('resume', sc.resume, 'back to ACTIVE after /halt or a drawdown stop')
+        .on('pos', sc.pos, 'open trades: result now, stop and target distances in R');
       router.on('pnl', async (cmd) => ({ html: pnlHtml(pnlSummary(s, clock.now(), pnlWindow(cmd.args)), cfg.MODE) }), 'net PnL in R and USD with fees, slippage, funding [7d|30d|all]');
       router.on('plan', c.plan, 'plan card for a symbol, sent with Approve / Reject (paper)').on('callback', c.callback);
     }
