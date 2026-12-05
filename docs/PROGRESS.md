@@ -45,6 +45,33 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-26 (5 Dec 2026): audits.
+
+- `/audit SYM` (owner only) builds the plan view of `venue:SYM` now, with the open trade's position and plan lines when
+  there is one, replies at once and runs the audit in the background; the result comes back as an owner alert.
+- Bull and bear (`argueSpec`, prompt `audit@1`, `gemini-3.5-flash-lite`, low thinking) run in parallel on the same
+  view in two separate calls with no shared history; only the last role line differs, so the prefix can be cached.
+  Each gives 1 to 5 points with level and event refs and one invalidation ref. Rules: the stance matches, every ref is
+  printed in the snapshot, numbers only as printed (a cited level's price is allowed). One retry with the error.
+- The judge (`judgeSpec`, `gemini-3.8-flash`, medium thinking, a different model as the model map requires) reads the
+  view and both arguments and gives lean (long, short, stand_aside), confidence, the stronger side, a short summary
+  and its refs, with the same checks.
+- `runAudit` stores every audit in `audits` (`AuditRepo`) with full level and event ids (refs change when the snapshot
+  does) and the three call ids. Code renders each cited ref with its price; the model never writes a price list.
+  Any failed call fails the audit (a failed judge keeps the arguments).
+- **Decision:** an audit starts only when the audit budget has room for all three calls (`Llm.headroom(feature)`:
+  calls and USD left today, USD also under the global cap). Otherwise it is stored as `queued`, the owner gets "Audit
+  queued for tomorrow", and a minute job reruns queued audits from earlier UTC days on a fresh snapshot, oldest first,
+  stopping when one is queued again.
+- New id prefix `aud_`.
+- **Fix:** the judge's `maxOutputTokens` was 800. On Vertex, medium thinking spent 770 of them and the answer was cut
+  off. A second run used 1,495 thinking + 144 output tokens, so the cap is now 3,000. Worst case per audit is now about
+  $0.019; 15 audits a day stay under the $1.00 audit budget.
+- One real audit on Vertex (`apps/server/scripts/audit-smoke.ts`, the golden plan view): valid first time, 13 s,
+  $0.0086 (bull $0.0006, bear $0.0009, judge $0.0072). Verdict: long (medium), bull stronger. One bull point cited
+  E9 for the OI rise, which no ref carries; the checks cannot catch a wrong but existing ref.
+- Checks: typecheck, lint, vitest 78 files, 592 tests pass.
+
 WP-27 (5 Dec 2026): LLM briefs.
 
 - `briefSpec` (`packages/llm/src/features/brief.ts`, prompt `brief@1`): the rendered brief goes to the model, which
@@ -990,8 +1017,8 @@ decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
-where the design is silent. Step 0, WP-21, WP-22, WP-24 and WP-27 are done, and spike S8 is closed
-(see "Where things stand"). Next lanes: WP-26 audits, WP-23 news reader, WP-25 chat. Blockers: S10 (host)
+where the design is silent. Step 0, WP-21, WP-22, WP-24, WP-26 and WP-27 are done, and spike S8 is closed
+(see "Where things stand"). Next lanes: WP-23 news reader, WP-25 chat. Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map

@@ -2,13 +2,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
-  DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
+  DAY_MS, lastClosedBarClose, newId, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { BriefRepo, CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
+import { AuditRepo, BriefRepo, CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
-import { overlay, render, renderBrief, snapshot, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
+import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
@@ -19,7 +19,7 @@ import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
 import { contextSources } from './context.ts';
 import { buildLlm } from './llm.ts';
-import { briefHtml, dueSlot, produceBrief, type Llm } from '@alpha/llm';
+import { briefHtml, dueSlot, produceBrief, runAudit, type AuditIn, type Llm } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
@@ -416,6 +416,50 @@ export function createRuntime(cfg: Config, deps: {
     }
   }
 
+  // audits (WP-26): /audit SYM runs a bull and a bear on the plan view, then a judge on another model. When the audit
+  // budget has no room for all three calls the audit is stored as queued and reruns the next UTC day on a fresh snapshot.
+  const audits = new AuditRepo(trading.db);
+  let auditBusy = false;
+  /** The plan view of an instrument now, with the open trade's position and plan lines when there is one. */
+  function auditInput(id: string, instrument: InstrumentId, now: number): { input: AuditIn; hash: string } | undefined {
+    const d = desk;
+    const tr = d?.store.activeTrades().find((t) => tradeInstrument(t) === instrument);
+    const v = d && tr ? tradeViews(d.store, tr, tr.cardId ? cardRepo.get(tr.cardId) : undefined, marks.get(instrument)?.price) : undefined;
+    try {
+      const s = snapshot(v ? { ...snapshotSources, position: () => ({ position: v.position, ...(v.plan ? { plan: v.plan } : {}) }) } : snapshotSources, instrument, now);
+      return { input: { id, symbol: instrument, snapshot: s, view: render(s, 'plan').text }, hash: snapshotHash(s) };
+    } catch {
+      return undefined; // no price or no data
+    }
+  }
+  async function audit(id: string, instrument: InstrumentId): Promise<void> {
+    const now = clock.now();
+    const a = auditInput(id, instrument, now);
+    if (!a) {
+      await alerts?.push({ html: `Audit of ${instrument}: no data.`, severity: 'info', audience: 'owner', key: `audit:${id}` });
+      return;
+    }
+    await runAudit({ llm, repo: audits, input: a.input, hash: a.hash, now, log, notify: async (m) => { await alerts?.push(m); } });
+  }
+  /** Every minute: rerun audits queued on an earlier UTC day, oldest first; stop when one is queued again. */
+  async function auditTick(): Promise<void> {
+    if (auditBusy) return;
+    const now = clock.now();
+    const queued = audits.queuedBefore(Math.floor(now / DAY_MS) * DAY_MS);
+    if (!queued.length) return;
+    auditBusy = true;
+    try {
+      await job('audit-queue', async () => {
+        for (const q of queued) {
+          await audit(q.id, q.symbol as InstrumentId);
+          if (audits.get(q.id)?.status === 'queued') break;
+        }
+      });
+    } finally {
+      auditBusy = false;
+    }
+  }
+
   let ledgerDay = -1;
   /** once a day after 00:10 UTC (and once at startup when that time has passed): stats, gate and kill rules */
   async function ledgerJob(): Promise<void> {
@@ -458,6 +502,16 @@ export function createRuntime(cfg: Config, deps: {
       const now = clock.now();
       return { html: briefHtml({ slot: 'adhoc', text: briefRendered(now).text, source: 'template' }, briefTitle(now, 'adhoc')) };
     }, 'the latest brief (07:05 and 19:05 ICT)');
+    router.on('audit', async (cmd) => {
+      const sym = cmd.args.trim().split(/\s+/)[0];
+      if (!sym) return { html: 'Usage: /audit SYMBOL (e.g. /audit BTCUSDT)' };
+      const venue = desk?.venue ?? venues.keys().next().value;
+      if (!venue) return { html: 'No venue.' };
+      const instrument = (sym.includes(':') ? sym : `${venue}:${sym.toUpperCase()}`) as InstrumentId;
+      const id = newId('aud', clock.now());
+      void job('audit', () => audit(id, instrument));
+      return { html: `Audit of ${instrument} started: a bull, a bear and a judge (3 LLM calls).` };
+    }, 'bull, bear and judge on a symbol\'s plan view');
     if (desk) {
       const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
       const s = desk.store;
@@ -509,6 +563,8 @@ export function createRuntime(cfg: Config, deps: {
       timers.push(setInterval(() => void ledgerJob(), 60_000));
       void briefTick();
       timers.push(setInterval(() => void briefTick(), 60_000));
+      void auditTick();
+      timers.push(setInterval(() => void auditTick(), 60_000));
       if (context.length) {
         log.info({ sources: context.map((c) => c.id) }, 'context sources');
         void contextTick();

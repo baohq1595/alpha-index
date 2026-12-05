@@ -69,6 +69,8 @@ export interface Llm {
   run<I, O>(spec: FeatureSpec<I, O>, input: I): Promise<LlmResult<O>>;
   /** whether a feature has any provider it can call */
   enabled(feature: LlmFeature): boolean;
+  /** what is left today of a feature's budget: calls, and USD (the smaller of its budget and the global cap) */
+  headroom(feature: LlmFeature): { calls: number; usd: number };
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -212,5 +214,14 @@ export function createLlm(d: LlmDeps): Llm {
     return template('failed', callIds, cost);
   }
 
-  return { run, enabled };
+  function headroom(f: LlmFeature): { calls: number; usd: number } {
+    const day = utcDay(d.clock.now());
+    const e = entry(f);
+    const b = d.map.budgets[e.budget]!;
+    const spent = d.repo.spend(day, day + DAY_MS, budgetFeatures(e.budget));
+    const all = d.repo.spend(day, day + DAY_MS);
+    return { calls: Math.max(0, b.dailyCalls - spent.calls), usd: Math.max(0, Math.min(b.dailyUsd - spent.usd, d.globalDailyCapUsd - all.usd)) };
+  }
+
+  return { run, enabled, headroom };
 }

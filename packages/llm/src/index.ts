@@ -6,3 +6,4 @@ export * from './validate.ts';
 export * from './templates.ts';
 export * from './features/guardian.ts';
 export * from './features/brief.ts';
+export * from './features/audit.ts';
