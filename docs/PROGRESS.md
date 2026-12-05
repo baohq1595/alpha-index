@@ -176,8 +176,20 @@ WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | ru
   - Check on 60 items (`run_20261205T104554`, $0.02): 15 of 15 calls valid first time, rule following 100%, 0 of
     131 numbers not found. 54 HOLD and 6 INVALIDATED notes; no forecasts; "should close" appears only on
     INVALIDATED notes. 27% of notes cite a ref (funding notes cite nothing).
-  - Not rerun: the full baseline (about $3). `baseline.json` still holds the label scores of `run_20261205T100304`;
-    the next full run with `--baseline` replaces it.
+- **Baseline with `guardian@3` (owner approved, cap $5): `run_20261205T105416`, now `data/replay/baseline.json`.**
+  Spent $2.87; every suite ran to the end.
+  - Guardian: 1,503 of 1,503 calls valid; rule following 99.8% (2 batches gave the wrong number of notes, 1 note
+    named size, all fixed on retry); numbers not found 2 of 12,011 overall. 5,676 notes (HOLD 4,800, INVALIDATED
+    876); 37.4% cite a ref. A scan of every note found no forecasts (the 80 hits on forecast words are "broke to the
+    upside") and no advice on a HOLD. Verdict value as above: +0.005 R per trade vs holding, gate passes.
+  - **Fails: bull/bear schema pass 97.5% (39 of 40).** One bull argument fell back to the template after two answers
+    quoted "RSI above 50": 50 is a standard threshold, not a number printed in the snapshot. The same call passed
+    40 of 40 in the two earlier baselines; the arguments were not changed here (open item 20).
+  - Judge: 114 of 114 valid (19 audits; the twentieth had no bull argument); 1 timeout went to the fallback. Flips
+    4 of 19 (21%) when BEAR comes first, was 2 of 20; seed agreement 78.9% (was 80%). Across the baselines and the
+    stopped rerun flips were 5%, 25%, 10% and 21% on 20 audits each: noise at this size, but never zero.
+  - Brief 15 of 15 this time (open item 19 still stands: 1 of 15 was cut off before). Chat 0.90 tool calls per
+    answer (3 `draft_plan_card` argument errors, fixed on retry).
 
 WP-25 (5 Dec 2026): chat copilot.
 
@@ -1238,10 +1250,13 @@ Work to pick up, roughly in order of importance.
     allowed). Side effect: 61% of verdicts in the baseline cite nothing, so most replies show no levels.
 18. ~~**Guardian verdicts are at chance (WP-28 baseline).**~~ Redesigned 5 Dec (`guardian@3`): the verdict is code
     (INVALIDATED on an invalidation hit, else HOLD), code prints the R facts, the model explains only. Following the
-    verdict: +0.005 R per trade vs holding (se 0.005) over 3,319 trades. Open: the design doc still lists the recall
-    gate (owner to update), and the full baseline has not been rerun.
+    verdict: +0.005 R per trade vs holding (se 0.005) over 3,319 trades. Baseline rerun with it: `run_20261205T105416`.
+    Open: the design doc still lists the recall gate (owner to update).
 19. **Brief cut off at its output cap (WP-28 baseline).** 1 of 15 briefs filled the 1,200-token cap (low thinking
     included) and fell back to the template. Raise the cap (about 2,000) and rerun the eval.
+20. **Bull/bear arguments fail the number check on indicator thresholds (WP-28 `guardian@3` baseline).** 1 of 40
+    arguments fell back to the template after quoting "RSI above 50" twice. Options: allow the standard RSI
+    thresholds (30, 50, 70) in the number checker, or tell the argue prompt to quote only printed values.
 
 ## Next work
 
@@ -1259,7 +1274,8 @@ where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S
 (see "Where things stand"). The WP-28 baseline ran on 5 Dec ($3.46): guardian schema and judge cut-offs fail their
 gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed and the baseline was
 rerun ($2.96, `run_20261205T100304`). Item 18 is redesigned (`guardian@3`: code verdict, R facts, explain-only
-notes); the brief cap (19) is open, and the full baseline needs a rerun (about $3) to store the new guardian scores. Left in R2:
+notes) and the baseline rerun ($2.87, `run_20261205T105416`). Open: the brief cap (19) and bull/bear quoting
+indicator thresholds (20, fails its schema gate at 39 of 40). Left in R2:
 WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
