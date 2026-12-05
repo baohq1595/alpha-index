@@ -17,9 +17,20 @@ WP-12 code (`trend@1.0.0` + backtest runner), the core of WP-18 (family statisti
 backtest report), WP-14 (risk engine), WP-16 (plan builder, plan cards, paper auto-execution, Telegram paper
 approvals) WP-50 (render 4, level exits, chart overlays with the render's ids, token cost measured), WP-15 (event-risk
 blocks: listing age, delisting notices, token unlocks), WP-17 (setup guardian), the rest of WP-18 (daily ledger job,
-kill rules, Scorecard screen, `/scorecard`), WP-20 (journal, `/pnl`) and WP-39 (context sources, fear-greed) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
-perp_core backtest waits for the full backfill run. R0 is **not exited
+kill rules, Scorecard screen, `/scorecard`), WP-19 (Python ledger sidecar), WP-20 (journal, `/pnl`), WP-13 (five more
+families, in `research`), WP-39 (context sources, fear-greed) and WP-40 (chart PNG on Telegram cards) from R1, and the
+archive loader for old delisted perps (no survivorship bias in backtests). **Every R1 build-plan WP is now in code.**
+R1 is not exited: no family has a backtest on the full perp_core history yet (the trend run was stopped on 4 Dec and
+waits for a rerun), there is no 4-week paper sample, and Telegram has not been tried live (blocked on this laptop). R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
+
+Checks at the WP-13 merge (5 Dec 2026, all R1 WPs on main):
+
+- `pnpm typecheck`, `pnpm lint`, vitest: 66 files, 485 tests pass (run with `--maxWorkers=3`: under heavy machine
+  load the worker-backed tests time out with the defaults; they pass when the load drops).
+- Web: 21 tests pass; `pnpm --filter @alpha/web build` succeeds.
+- Worker: `uv run pytest` in `apps/analysis-worker` 10 pass. Sidecar: `uv run pytest` in `tools/ledger-sidecar` 12 pass.
+- Not run at this point: a server smoke run with every WP wired together, a browser check of the Scorecard screen.
 
 Checks at the WP-15 commit:
 
@@ -812,7 +823,9 @@ Work to pick up, roughly in order of importance.
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → ~~WP-18~~ done → ~~WP-20~~ done → ~~WP-39~~ done → then the rest of the R1 build plan (WP-19, WP-13, WP-40). Spike S10 (hosting) should be
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → ~~WP-18~~ done → ~~WP-20~~ done → ~~WP-39~~ done → ~~WP-19~~ done → ~~WP-13~~ done → ~~WP-40~~ done. Next: the full backfill and the
+backtests of trend, `dow` and `htf_candle` (then `pattern_4h` and `confluence` after a 1d+4h analysis backfill), and the
+paper sample. Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
 ## Repository map
