@@ -60,7 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
-| 13 | Scanner families on engine features only, registered in `research`: `dow` | In progress (1 of 5: dow; next htf_candle, pattern_4h, oi_spike, confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; lookahead check on real-engine history; no-indicator check over every family module |
+| 13 | Scanner families on engine features only, registered in `research`: `dow`, `htf_candle` | In progress (2 of 5; next pattern_4h, oi_spike, confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89 signals, equal to the rule written out over raw bars, two hand-checked; lookahead check on real-engine history; no-indicator check over every family module |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -397,6 +397,27 @@ Shared by every WP-13 family:
   confirmed swings), not the old scanner's own code; the old scanner re-ran every 5 minutes, the family decides only
   at the daily close; the challenge ceiling is reported (feature and event id) but gates nothing; the old scanner
   classified, the family trades only the state changes into intact and bear.
+
+**`htf_candle@1.0.0`** (1d, perp_core, long only; n_trials 1)
+
+- Rules: at the daily close that ends a UTC week (Sunday close), build the week from its seven stored daily bars
+  (open of Monday, highest high, lowest low, Sunday close; all seven must be stored) and compare it with the previous
+  week's high and low from the engine (`pwh`/`pwl` in that day's 1d frame). `power_green`: a green week closing above
+  `pwh`. `wick_reversal`: a green week that trades below `pwl` and closes back above it. Long on either (power_green
+  first). Cites the `pwh` or `pwl` level.
+- Exit: stop 2 × ATR(20), trail 4 × ATR(20) from the best close (a weekly setup gets more room than trend), no target.
+- Trials: 1 (the rule was fixed before any signal was looked at).
+- On the ETH daily fixture: 89 signals (73 power_green, 16 wick_reversal), all on Sundays; the test also writes the
+  rule out over the raw bars (previous week aggregated by hand) and gets the same list, which also shows the engine's
+  `pwh`/`pwl` equal the previous week's high and low. Hand-checked 24 Jan 2021 (power_green) and 24 Aug 2025
+  (wick_reversal).
+- Deviations: the old screener ran on closed 1d, 3d, 1w, 1M and 3M candles; the candle store holds 15m/1h/4h/1d only,
+  so the family keeps the weekly candle (plain aggregation of stored daily OHLC, the one aggregation a family does;
+  it lives in `families/shared.ts`). 1d was dropped (a daily green close fires most days), 3d/1M/3M are not built
+  (1M/3M would give a handful of signals a year per coin). `green_close` and `inside_bar` are not signals: the first
+  is a weak shape that `power_green` contains, the second has no direction. The old shapes were judged on candle body
+  and wick proportions; those ratios would be a candle pattern written in TypeScript, so both shapes here are pure
+  comparisons with the previous week's range.
 
 ### Family statistics (WP-18 core)
 

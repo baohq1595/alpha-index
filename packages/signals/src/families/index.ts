@@ -3,10 +3,16 @@
 // WP-13 scanner families are registered in `research` only: the owner promotes them (the paper desk trades `paper`).
 import type { SignalFamily } from '../types.ts';
 import { dow } from './dow.ts';
+import { htfCandle } from './htf_candle.ts';
 import { trend } from './trend.ts';
 
 export { trend, type TrendParams } from './trend.ts';
 export { dow, type DowParams } from './dow.ts';
-export { dowReading, type DowReading, type DowState } from './shared.ts';
+export { htfCandle, type HtfCandleParams } from './htf_candle.ts';
+export { dowReading, weekFromDays, weeklyShape, type AggCandle, type DowReading, type DowState, type WeeklyShape } from './shared.ts';
 
-export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [trend as SignalFamily<unknown>, dow as SignalFamily<unknown>];
+export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [
+  trend as SignalFamily<unknown>,
+  dow as SignalFamily<unknown>,
+  htfCandle as SignalFamily<unknown>,
+];

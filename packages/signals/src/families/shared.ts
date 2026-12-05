@@ -63,3 +63,44 @@ export function lastBreak(events: readonly StructureEvent[], t: number): Structu
 
 /** True when two candles are consecutive bars of the same timeframe. */
 export const consecutive = (bars: readonly Candle[]): boolean => bars.every((b, i) => i === 0 || b.openTime === bars[i - 1]!.closeTime + 1);
+
+/** One higher-timeframe candle aggregated from stored lower-timeframe bars (plain OHLC aggregation, no indicator). */
+export interface AggCandle {
+  openTime: number;
+  closeTime: number;
+  open: Decimal;
+  high: Decimal;
+  low: Decimal;
+  close: Decimal;
+}
+
+/**
+ * The UTC week (Monday 00:00 to Sunday close, the venue's weekly bar) that closes at `t`, from its seven stored daily
+ * bars: open of the first, highest high, lowest low, close of the last. Null unless all seven are there.
+ */
+export function weekFromDays(days: readonly Candle[], weekOpen: number, t: number): AggCandle | null {
+  const week = days.filter((d) => d.openTime >= weekOpen && d.closeTime <= t);
+  if (week.length !== 7 || week[0]!.openTime !== weekOpen || week[6]!.closeTime !== t || !consecutive(week)) return null;
+  let high = week[0]!.high;
+  let low = week[0]!.low;
+  for (const d of week) {
+    if (d.high.gt(high)) high = d.high;
+    if (d.low.lt(low)) low = d.low;
+  }
+  return { openTime: weekOpen, closeTime: t, open: week[0]!.open, high, low, close: week[6]!.close };
+}
+
+export type WeeklyShape = 'power_green' | 'wick_reversal';
+
+/**
+ * Bullish shapes of a closed weekly candle against the previous week's high and low (the engine's `pwh`/`pwl`):
+ * - power_green: a green week that closes above the previous week's high;
+ * - wick_reversal: a green week that trades below the previous week's low and closes back above it.
+ * Comparisons of stored prices only; null when neither holds.
+ */
+export function weeklyShape(w: AggCandle, pwh: number | null, pwl: number | null): WeeklyShape | null {
+  if (!w.close.gt(w.open)) return null;
+  if (pwh !== null && w.close.gt(pwh)) return 'power_green';
+  if (pwl !== null && w.low.lt(pwl) && w.close.gt(pwl)) return 'wick_reversal';
+  return null;
+}
