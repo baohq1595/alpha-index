@@ -5,10 +5,10 @@ import {
   DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
+import { BriefRepo, CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
-import { overlay, render, snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
+import { overlay, render, renderBrief, snapshot, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
@@ -19,7 +19,7 @@ import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
 import { contextSources } from './context.ts';
 import { buildLlm } from './llm.ts';
-import type { Llm } from '@alpha/llm';
+import { briefHtml, dueSlot, produceBrief, type Llm } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
@@ -382,6 +382,40 @@ export function createRuntime(cfg: Config, deps: {
     return undefined;
   }
 
+  // briefs (WP-27): 00:05 and 12:05 UTC (07:05 and 19:05 ICT); the LLM writes them, the rendered brief is the template
+  const briefs = new BriefRepo(trading.db);
+  let briefBusy = false;
+  /** The rendered brief now: the risk line, open trades, and one line per watched instrument that has a price. */
+  function briefRendered(now: number): Rendered {
+    const watched = [...new Set([...venues.values()].flatMap((v) => v.watch))];
+    const snaps: Snapshot[] = [];
+    for (const i of watched) {
+      try {
+        snaps.push(snapshot(snapshotSources, i, now));
+      } catch {
+        // no price or no data yet: the brief leaves the instrument out
+      }
+    }
+    const equity = desk ? accountNumbers(desk.sources, now).equity.toFixed(2) : undefined;
+    return renderBrief({ t: now, risk: riskView(), openTrades: desk?.store.activeTrades().length ?? 0, snapshots: snaps, ...(equity ? { equity } : {}) });
+  }
+  const briefTitle = (t: number, slot: string) =>
+    `${new Date(t).toLocaleString('en-GB', { timeZone: cfg.TZ_DISPLAY, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}${slot === 'adhoc' ? '' : ` (${slot})`}`;
+  async function briefTick(): Promise<void> {
+    const now = clock.now();
+    const slot = dueSlot(briefs, now);
+    if (!slot || briefBusy) return;
+    briefBusy = true;
+    try {
+      await job('brief', async () => void (await produceBrief({
+        llm, repo: briefs, slot, rendered: briefRendered(now), t: now, now, title: briefTitle(now, slot), log,
+        notify: async (m) => { await alerts?.push(m); },
+      })));
+    } finally {
+      briefBusy = false;
+    }
+  }
+
   let ledgerDay = -1;
   /** once a day after 00:10 UTC (and once at startup when that time has passed): stats, gate and kill rules */
   async function ledgerJob(): Promise<void> {
@@ -417,6 +451,13 @@ export function createRuntime(cfg: Config, deps: {
     };
     router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
     router.on('scorecard', async () => ({ html: scorecardHtml(ledger, signals) }), 'family results, gate and kill rules');
+    router.on('brief', async () => {
+      const b = briefs.latest();
+      if (b) return { html: briefHtml(b, briefTitle(b.t, b.slot)) };
+      // none made yet: the rendered brief now (the template; /brief never calls the LLM)
+      const now = clock.now();
+      return { html: briefHtml({ slot: 'adhoc', text: briefRendered(now).text, source: 'template' }, briefTitle(now, 'adhoc')) };
+    }, 'the latest brief (07:05 and 19:05 ICT)');
     if (desk) {
       const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
       const s = desk.store;
@@ -466,6 +507,8 @@ export function createRuntime(cfg: Config, deps: {
       if (desk) { const d = desk; timers.push(setInterval(() => void job(`guardian:${d.venue}`, () => guardianTick(d)), GUARDIAN_MS)); }
       void ledgerJob();
       timers.push(setInterval(() => void ledgerJob(), 60_000));
+      void briefTick();
+      timers.push(setInterval(() => void briefTick(), 60_000));
       if (context.length) {
         log.info({ sources: context.map((c) => c.id) }, 'context sources');
         void contextTick();

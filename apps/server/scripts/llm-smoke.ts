@@ -1,6 +1,6 @@
 // The guardian annotation (WP-24) through the whole LLM pipeline on the configured backend, on the golden triage view,
 // then the same picture again to show the memo hit. In-memory DB, one small call (about $0.0005):
-//   pnpm exec tsx apps/server/scripts/llm-smoke.ts
+//   GEMINI_BACKEND=vertex pnpm exec tsx apps/server/scripts/llm-smoke.ts   (the server itself runs with the LLM off unless .env sets a backend)
 import { existsSync, readFileSync } from 'node:fs';
 import { D, createLogger, loadConfig, systemClock, type Level, type StructureEvent } from '@alpha/core';
 import { TradingRepo, openDb } from '@alpha/db';

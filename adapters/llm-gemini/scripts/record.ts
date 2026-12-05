@@ -1,5 +1,5 @@
 // Records the fixtures the LlmProvider contract suite replays (tiny calls, well under a cent in all):
-//   pnpm exec tsx adapters/llm-gemini/scripts/record.ts
+//   GEMINI_BACKEND=vertex pnpm exec tsx adapters/llm-gemini/scripts/record.ts
 // Reads GEMINI_BACKEND and its key from .env. A fixture holds the port request and the raw response only: no key,
 // no project id, no response id.
 import { existsSync, writeFileSync } from 'node:fs';

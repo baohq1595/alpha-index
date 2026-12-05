@@ -212,16 +212,16 @@ describe('budgets', () => {
   });
 
   it('the USD cap counts the worst case of the next call, so it never overshoots', async () => {
-    // a 600k-character prompt: worst case 200k in x $0.30 + 2,048 out x $2.50 = $0.0651; the provider then bills
-    // 150k in + 2,000 out = $0.05 a call. Chat has $0.50 a day: 9 calls ($0.45), the 10th would risk $0.515.
+    // a 600k-character prompt: worst case 400k in x $0.30 + 2,048 out x $2.50 = $0.1251; the provider then bills
+    // 150k in + 2,000 out = $0.05 a call. Chat has $0.50 a day: 8 calls ($0.40), the 9th would risk $0.525.
     const big = { usage: { input: 150_000, cachedInput: 0, output: 2000, reasoning: 0 } };
     const s = scripted(Array.from({ length: 10 }, () => big));
     const llm = make(s.p);
     const chat: FeatureSpec<In, Out> = { ...guardian, feature: 'chat', key: () => ({}) };
     let made = 0;
     for (let i = 0; i < 10; i++) if ((await llm.run(chat, { symbol: 'BTC', text: 'x'.repeat(600_000) })).source === 'llm') made++;
-    expect(made).toBe(9);
-    expect(repo.spend(T0 - 1, T0 + 1, ['chat']).usd).toBeCloseTo(0.45, 9);
+    expect(made).toBe(8);
+    expect(repo.spend(T0 - 1, T0 + 1, ['chat']).usd).toBeCloseTo(0.4, 9);
     expect(caps.map((c) => c.reason)).toEqual(['feature_usd']);
   });
 

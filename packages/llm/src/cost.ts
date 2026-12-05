@@ -13,9 +13,11 @@ export function callCost(u: LlmUsage, p: LlmPrice): Decimal {
 }
 
 /**
- * The most a call can cost before it is sent, for the budget check: the prompt's characters / 3 as uncached input
- * (an over-estimate for English and JSON) and the whole output cap.
+ * The most a call can cost before it is sent, for the budget check: the prompt's characters / 1.5 as uncached input
+ * and the whole output cap. Number-dense views tokenise at about 1.9 characters a token (a real brief: 3,587
+ * characters = 1,892 tokens on 5 Dec 2026), so 1.5 stays above the real count.
  */
+export const CHARS_PER_TOKEN_FLOOR = 1.5;
 export function worstCaseCost(promptChars: number, maxOutputTokens: number, p: LlmPrice): Decimal {
-  return callCost({ input: Math.ceil(promptChars / 3), cachedInput: 0, output: maxOutputTokens, reasoning: 0 }, p);
+  return callCost({ input: Math.ceil(promptChars / CHARS_PER_TOKEN_FLOOR), cachedInput: 0, output: maxOutputTokens, reasoning: 0 }, p);
 }

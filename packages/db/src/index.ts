@@ -6,3 +6,4 @@ export * from './card-repo.ts';
 export * from './guardian-repo.ts';
 export * from './ledger-repo.ts';
 export * from './llm-repo.ts';
+export * from './brief-repo.ts';

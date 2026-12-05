@@ -45,6 +45,33 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-27 (5 Dec 2026): LLM briefs.
+
+- `briefSpec` (`packages/llm/src/features/brief.ts`, prompt `brief@1`): the rendered brief goes to the model, which
+  writes at most 8 plain lines (the desk, up to 5 standout instruments, what to watch). Rules: numbers only as printed
+  (the number check against the rendered block), no computed numbers, no advice or sizes, no markdown, under 1,500
+  characters. Idempotency key = the brief id (`brief_am_2026-12-05`), so a re-run of a slot replays.
+- `produceBrief` stores every brief in `briefs` (`BriefRepo`) and sends it to the owner and the allowed groups. At a
+  cap, on a failure or with the LLM off the rendered brief is stored and sent as the template (`<pre>`).
+- Schedule (`dueSlot`): `am` after 00:05 UTC, `pm` after 12:05 UTC, checked every minute; once per slot and UTC day.
+  **Decision:** a slot missed by more than a slot is skipped (a server started at 13:00 makes the pm brief only).
+- `/brief` (owner and groups) sends the latest stored brief; with none yet, the rendered brief now. It never calls
+  the LLM.
+- The brief covers every watched instrument with a price (the venues' watch lists, perp_core today).
+- **Spike S8 closed (5 Dec 2026):** a real brief from `data/market.db` (30 perp_core instruments, 34 lines) is
+  3,587 characters = 1,892 input tokens, far under Gemini's 4,096-token implicit-cache minimum; a guardian setup is
+  about 1,400. Neither prompt shares a 4,096-token prefix, so caching cannot pay; an explicit cache for 2 briefs a
+  day would cost more in storage than it saves. Decision: keep implicit caching, no explicit cache.
+  Script: `apps/server/scripts/brief-s8.ts` (dry run by default).
+- One real brief on Vertex: valid first time, 1,892 in + 173 out + 117 thinking = $0.0009 (about $0.002 a day).
+  The local data was stale (no live sync), so the brief flagged every coin `stale`.
+- **Fix:** the budget's worst-case input estimate assumed 3 characters a token; number-dense views run about 1.9, so a
+  cap could be overshot. It now uses 1.5 (`CHARS_PER_TOKEN_FLOOR`).
+- **`.env` change:** `GEMINI_BACKEND` is no longer set there, so a server start runs with the LLM off. The smoke
+  scripts set it on the command line (`GEMINI_BACKEND=vertex pnpm exec tsx ...`): the Vertex service account is for
+  smoke tests only.
+- Checks: typecheck, lint, vitest 77 files, 585 tests pass.
+
 WP-24 (5 Dec 2026): guardian annotations.
 
 - `guardianSpec` (`packages/llm/src/features/guardian.ts`, prompt `guardian@1`): every trade with a new event this
@@ -963,8 +990,8 @@ decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
-where the design is silent. Step 0, WP-21, WP-22 and WP-24 are done (see "Where things stand"). Next
-lanes: WP-27 briefs, WP-26 audits, WP-23 news reader, WP-25 chat. Blockers: S10 (host)
+where the design is silent. Step 0, WP-21, WP-22, WP-24 and WP-27 are done, and spike S8 is closed
+(see "Where things stand"). Next lanes: WP-26 audits, WP-23 news reader, WP-25 chat. Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map
