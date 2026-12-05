@@ -1,6 +1,12 @@
 /** Telegram rejects messages over 4,096 characters. Raw HTML length is an upper bound of the parsed length. */
 export const MESSAGE_LIMIT = 4096;
+/** Telegram counts a caption's limit after entity parsing: tags do not count, an entity such as &lt; counts as one. */
 export const CAPTION_LIMIT = 1024;
+
+/** Length of HTML as Telegram counts it after parsing (UTF-16 code units of the text, tags removed, entities as one). */
+export function visibleLength(html: string): number {
+  return html.replace(/<[^>]*>/g, '').replace(/&#?[a-zA-Z0-9]+;/g, '_').length;
+}
 
 type Atom = { kind: 'open'; raw: string; name: string } | { kind: 'close'; raw: string; name: string } | { kind: 'text' | 'nl' | 'space'; raw: string };
 

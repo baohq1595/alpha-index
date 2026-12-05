@@ -33,7 +33,8 @@ export const ConfigSchema = z
     LLM_MODEL_MAP: z.string().default('config/llm.models.json'),
     GEMINI_API_KEY: z.string().optional(),
     CONTEXT_SOURCES: csv(),
-    CHART_RENDERER: z.string().default('canvas'),
+    // card charts for Telegram: 'canvas' draws them in-process (no network); 'none' (or empty) sends cards as text
+    CHART_RENDERER: z.preprocess((v) => (v === '' ? 'none' : v), z.enum(['canvas', 'none']).default('canvas')),
     NOTIFIERS: csv('telegram'),
     TELEGRAM_BOT_TOKEN: z.string().optional(),
     // an empty value (as in .env.example) means unset, not 0

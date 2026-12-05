@@ -1,0 +1,19 @@
+{
+  "name": "@alpha/adapter-chart-canvas",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alpha/contract-tests": "workspace:*",
+    "@alpha/core": "workspace:*",
+    "@napi-rs/canvas": "1.2.1"
+  },
+  "devDependencies": {
+    "@types/pngjs": "6.0.5",
+    "pixelmatch": "8.0.0",
+    "pngjs": "7.0.0"
+  }
+}

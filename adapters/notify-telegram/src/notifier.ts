@@ -1,6 +1,6 @@
 import type { Clock, CommandReply, InboundCommand, Logger, Notifier, OutboundMessage } from '@alpha/core';
 import { SendPacer, type PacingLimits } from './pacer.ts';
-import { CAPTION_LIMIT, MESSAGE_LIMIT, splitHtml } from './html-split.ts';
+import { CAPTION_LIMIT, MESSAGE_LIMIT, splitHtml, visibleLength } from './html-split.ts';
 import { authorize, DEFAULT_GROUP_COMMANDS, parseUpdate, type BotIdentity, type PermissionPolicy } from './permissions.ts';
 import { realSleeper, type Sleeper, type TelegramApi, type TgUpdate, type UpdateSource } from './types.ts';
 
@@ -78,14 +78,17 @@ export class TelegramNotifier implements Notifier {
     if (failed.length === results.length) throw failed[0]!.reason;
   }
 
-  /** Send one message to one chat: photo first when there is an image, then the HTML split into ≤ 4,096-char parts. */
+  /**
+   * Send one message to one chat: photo first when there is an image, then the HTML split into ≤ 4,096-char parts.
+   * With an image, text within Telegram's 1,024-character caption limit (counted after parsing) is the photo's caption
+   * and the buttons sit under the photo; longer text follows the photo as messages, buttons on the last one.
+   */
   async deliver(chatId: number, msg: Pick<OutboundMessage, 'html' | 'image' | 'buttons' | 'severity'>, replyToMessageId?: number): Promise<void> {
     const urgent = msg.severity === 'urgent';
     const buttons = msg.buttons?.length ? msg.buttons : undefined;
     let parts = msg.html.trim() === '' ? [] : splitHtml(msg.html, MESSAGE_LIMIT);
     if (msg.image) {
-      // short text rides as the caption; longer text follows as messages
-      const caption = parts.length === 1 && parts[0]!.length <= CAPTION_LIMIT ? parts[0] : undefined;
+      const caption = parts.length === 1 && visibleLength(parts[0]!) <= CAPTION_LIMIT ? parts[0] : undefined;
       if (caption !== undefined) parts = [];
       const png = msg.image;
       await this.pacer.enqueue(chatId, () => this.api.sendPhoto(chatId, png, { captionHtml: caption, replyToMessageId, buttons: parts.length === 0 ? buttons : undefined }), { urgent });

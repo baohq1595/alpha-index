@@ -88,12 +88,14 @@ export interface CreateTelegramNotifierOptions {
   clock?: Clock;
   limits?: Partial<PacingLimits>;
   log?: Logger;
+  /** the HTTP client grammy uses; tests pass a fake so nothing reaches the Bot API */
+  fetch?: typeof globalThis.fetch;
 }
 
 /** Composition-root factory: a TelegramNotifier on grammy with long polling. */
 export function createTelegramNotifier(o: CreateTelegramNotifierOptions): TelegramNotifier {
   registerSecrets([o.token]);
-  const bot = new Bot(o.token);
+  const bot = new Bot(o.token, o.fetch ? { client: { fetch: o.fetch } } : undefined);
   return new TelegramNotifier({
     api: grammyApi(bot),
     updates: grammyPolling(bot, o.log),

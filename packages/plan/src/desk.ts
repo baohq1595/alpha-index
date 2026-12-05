@@ -12,6 +12,7 @@ import type { SignalFamily } from '@alpha/signals';
 import { buildDraft, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
 import { accountContext, beta60d, marketContext, type ContextSources } from './context.ts';
 import { cardHtml } from './render.ts';
+import { CARD_CHART, cardChartSpec, type DeskChart } from './chart.ts';
 import { eventFacts } from '@alpha/snapshot';
 
 export interface DeskOptions {
@@ -24,6 +25,8 @@ export interface DeskOptions {
   clock: Clock;
   /** sends a card or a notice to the owner; omitted when no notifier is running */
   notify?: (msg: OutboundMessage) => Promise<void>;
+  /** draws the chart a sent card carries; without it cards go as text only */
+  chart?: DeskChart;
   /** median hold per family version in hours (expected funding); default 10 bars of the family's timeframe */
   medianHoldHours?: Record<string, number>;
   log?: Logger;
@@ -165,10 +168,32 @@ export class PlanDesk {
 
   async sendForApproval(card: CardRow): Promise<void> {
     if (!this.o.notify) return;
+    const image = await this.cardChart(card);
     await this.o.notify({
       html: cardHtml(card, this.instrument(card.instrument)), severity: 'high', audience: 'owner', key: `card:${card.id}`,
       buttons: [{ label: 'Approve', data: cardButtonData('a', card.id, card.nonce!) }, { label: 'Reject', data: cardButtonData('r', card.id, card.nonce!) }],
+      ...(image ? { image } : {}),
     });
+  }
+
+  /**
+   * The card's chart as PNG: its timeframe's last bars, the plan view's levels and its entry, stop and targets. A chart
+   * that cannot be drawn never holds the card back: the card goes as text.
+   */
+  async cardChart(card: CardRow): Promise<Uint8Array | undefined> {
+    const chart = this.o.chart;
+    if (!chart) return undefined;
+    try {
+      const now = this.o.clock.now();
+      const id = card.instrument as InstrumentId;
+      const tf = (card.detail.tf as Tf | undefined) ?? '1d';
+      const candles = this.o.sources.market.lastCandles(id, tf, chart.bars ?? CARD_CHART.bars, now, now);
+      const spec = cardChartSpec(card, this.instrument(id), candles, chart.levels(id, now), { width: chart.width ?? CARD_CHART.width, height: chart.height ?? CARD_CHART.height });
+      return await chart.renderer.render(spec);
+    } catch (err) {
+      this.o.log?.warn({ card: card.id, err: (err as Error).message }, 'plan: card chart failed; the card goes without it');
+      return undefined;
+    }
   }
 
   /** Approve: TTL, drift and a fresh risk check, then the paper broker. */

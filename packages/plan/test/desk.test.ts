@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { D, floorToStep, ManualClock, type Book, type Instrument, type InstrumentId, type OutboundMessage } from '@alpha/core';
+import { D, floorToStep, ManualClock, type Book, type ChartRenderer, type ChartSpec, type Instrument, type InstrumentId, type OutboundMessage } from '@alpha/core';
 import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
 import { registerFamilies, SignalScanner, storeHistory, trend, type HistoryStore, type SignalFamily } from '@alpha/signals';
 import { buildLevels } from '@alpha/analysis';
-import { snapshot } from '@alpha/snapshot';
+import { overlay, snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
 import { capabilities } from '../../broker/test/helpers.ts';
 import { cardHtml, deskCommands, manageExits, parseCardButton, PlanDesk } from '../src/index.ts';
@@ -23,7 +23,7 @@ const INST: Instrument = {
 };
 
 /** A paper desk over the BTC daily fixture with trend in `paper`; the market is whatever `mark` says. */
-function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean } = {}) {
+function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean; renderer?: ChartRenderer } = {}) {
   const market = new MarketRepo(openDb(':memory:', 'market'));
   market.upsertVenue(VENUE, 'test', {}, 0);
   market.upsertInstruments([INST], 0);
@@ -52,6 +52,12 @@ function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unkno
       ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
     },
     cards, signals, families: o.families ?? [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 },
+    // the plan view's levels, as the server wires them: overlay(snapshot, 'plan')
+    ...(o.renderer ? { chart: { renderer: o.renderer, levels: (i: InstrumentId, t: number) => overlay(snapshot(snapSources(), i, t), 'plan').levels } } : {}),
+  });
+  const snapSources = (): SnapshotSources => ({
+    market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }),
+    pxRef: (i) => ({ ...marks.get(i)!, src: 'mark' }),
   });
   /** move time and the market: mark, a fresh depth sample, and paper's view of the price */
   const at = async (t: number, px: number | ReturnType<typeof D>) => {
@@ -62,7 +68,7 @@ function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unkno
     await paper.onMarkPrice(BTC_ID, p);
   };
   const scanner = new SignalScanner({ sources: { market, levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }) }, signals, families: [trend], venues: [VENUE], clock });
-  return { market, trading, signals, clock, paper, store, broker, desk, cards, sent, at, scanner };
+  return { market, trading, signals, clock, paper, store, broker, desk, cards, sent, at, scanner, snapSources };
 }
 
 /** the first long trend signal in the fixture after 2021 warm-up, and the next day's open */
@@ -267,6 +273,48 @@ describe('Telegram paper approvals', () => {
     const e2 = Number(o2.card.entryPrice);
     await s2.at(s2.clock.now() + 5_000, e2 - 0.24 * (e2 - Number(o2.card.stopPrice)));
     expect((await tap(o2.cmds, o2.msg.buttons![0]!.data)).html).toMatch(/Executed on paper/);
+  }, 60_000);
+
+  it('without a chart renderer the card goes as text only', async () => {
+    const { msg } = await ownerCard(setup());
+    expect(msg.image).toBeUndefined();
+  }, 60_000);
+
+  it('a card carries its chart: the card tf candles, the plan view levels in plain words, its entry, stop and targets', async () => {
+    const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const specs: ChartSpec[] = [];
+    const renderer: ChartRenderer = { id: 'fake', render: async (spec) => (specs.push(spec), PNG) };
+    const s = setup({ renderer });
+    const { msg, card } = await ownerCard(s);
+    expect(msg.image).toBe(PNG);
+    expect(specs).toHaveLength(1);
+    const spec = specs[0]!;
+    expect(spec).toMatchObject({ width: 960, height: 540, title: 'BTCUSDT 1d · LONG · trend@1.0.0 · paper' });
+    // the last (up to) 120 closed daily bars at the card time, oldest first
+    const closed = BARS.filter((b) => b.closeTime <= card.createdAt).slice(-120);
+    expect(spec.candles.length).toBeGreaterThan(60);
+    expect(spec.candles.map((c) => c.closeTime)).toEqual(closed.map((b) => b.closeTime));
+    expect(spec.candles.every((c) => c.tf === '1d')).toBe(true);
+    // the plan layer is the stored card's numbers
+    expect(spec.plan!.entry!.toFixed()).toBe(card.entryPrice);
+    expect(spec.plan!.stop!.toFixed()).toBe(card.stopPrice);
+    expect(spec.plan!.targets!.map((t) => t.toFixed())).toEqual(card.targetPrices);
+    // the levels are the plan view's (the ids the render prints), labelled in plain words, never raw ids or codes
+    const view = overlay(snapshot(s.snapSources(), BTC_ID, card.createdAt), 'plan').levels;
+    expect(view.length).toBeGreaterThan(0);
+    expect(spec.levels.map((l) => l.id)).toEqual(view.map((l) => l.id));
+    for (const l of spec.levels) {
+      expect(l.label).toMatch(/^(Resistance|Support|Swing high|Swing low|Open gap) (15m|1h|4h|daily|weekly)$|^(Yesterday's|Last week's|Today's|Most traded|Value area)/);
+      expect(l.label).not.toContain(l.id);
+    }
+  }, 60_000);
+
+  it('a renderer that fails never holds the card back', async () => {
+    const renderer: ChartRenderer = { id: 'broken', render: async () => { throw new Error('boom'); } };
+    const { msg, card } = await ownerCard(setup({ renderer }));
+    expect(msg.image).toBeUndefined();
+    expect(msg.html).toContain('LONG BTCUSDT');
+    expect(card.status).toBe('pending');
   }, 60_000);
 
   it('records Reject, and expires cards nobody answered', async () => {

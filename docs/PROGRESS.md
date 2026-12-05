@@ -60,6 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
+| 40 | ChartRenderer canvas adapter (`adapters/chart-canvas`, `@napi-rs/canvas`): candles, the plan view's levels in plain words, the plan layer (entry, stop, targets) to PNG; `/plan` cards go to Telegram as a photo with the card as caption; `CHART_RENDERER=canvas\|none` | Done, not tried live | WP-40 | 3 golden PNGs match within a pixel tolerance (0.1% of pixels, ≤ 40 in any 24 px window; a 0.5% stop move, a renamed label and a changed title fail it); ChartRenderer contract suite; desk test: the sent card carries a PNG drawn from its 1d bars, the overlay's level ids and its stored entry/stop/targets; server test: desk → canvas → Telegram adapter → fake Bot API gets `sendPhoto` (multipart) with a 960×540 PNG and the card caption; Linux x64 (Docker `node:24-slim`, amd64): the lockfile installs the prebuilt `linux-x64-gnu` binary with no build and the 3 golden PNGs match the macOS ones with 0 differing pixels |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -352,6 +353,50 @@ Changes, web only (the render and the copilot still use the ids and codes):
   `Events: listed N d ago · no delisting notice · unlocks unknown (no schedule stored)`.
 - Not done here: closing an open trade before a delisting (guardian, WP-17). On the very first server start the
   notices already in exchange info are recorded but not alerted (the notifier starts after the first sync).
+
+### Chart PNG renderer (WP-40)
+
+- **Library: `@napi-rs/canvas` 1.2.1** (pinned exactly), the design's choice. It is Skia with prebuilt binaries
+  shipped as per-platform optional packages (`@napi-rs/canvas-darwin-arm64`, `…-linux-x64-gnu`, both in the
+  lockfile): no install script, no node-gyp, no system cairo. node-canvas (`canvas` 3.x) was not taken: it installs
+  through an install script (`prebuild-install`, falling back to a node-gyp build), which pnpm 10 blocks unless
+  approved, downloads its binary from GitHub at install time (the corporate proxy is a risk), and needs cairo/pango
+  libraries for a source build. The library name appears only in `adapters/chart-canvas` (it was already on the
+  lint SDK list).
+- **Determinism.** Text uses a bundled font, DejaVu Sans Mono (`adapters/chart-canvas/fonts`, Bitstream Vera
+  licence, file included), registered under a private family name, so no system font is ever picked. Same spec →
+  same bytes on one machine (contract test). Across machines anti-aliasing may differ, so the golden check is
+  pixelmatch (anti-aliased pixels ignored, colour threshold 0.1) with at most 0.1% of pixels and at most 40 in any
+  24×24 window differing. A single changed glyph (≈18 px) is below that by design; label text is tested on the
+  spec. `UPDATE_GOLDEN=1` rewrites `adapters/chart-canvas/test/golden/*.png`; on a failure the actual and diff images
+  go to `$TMPDIR/alpha-chart-golden/`.
+  The goldens were made on macOS arm64 and checked on Linux x64 (Docker `node:24-slim` under emulation, 4–5 Dec): the
+  frozen install pulled the prebuilt binary and all 3 matched with no differing pixel (the contract suite there only
+  timed out under emulation; it passes natively).
+- **What the chart shows.** The card's timeframe, last 120 closed bars (960×540, dark theme); the plan view's levels
+  (`overlay(snapshot, 'plan').levels`, the same ids the render prints and the web chart draws) as dashed lines labelled
+  in the web desk's words plus the price ("Resistance 4h 110,500"; kinds whose name says the timeframe, such as
+  "Yesterday's high", get no tf); lines within 10 px share a label ("… +1 more"), the other labels are spread so
+  none overlap; a level beyond the candles and the plan by more than a quarter of their span is not zoomed to but
+  noted at the top or bottom edge ("↑ Last week's high 4,450.13"). The plan layer: solid lines, entry blue, stop red,
+  targets green, a name at the plot's right and a price tag on the axis, and risk (red) and reward (green) zones in
+  the empty space right of the candles. Prices print from the Decimal strings (no float noise); Decimal becomes a
+  number only for pixel positions.
+- **Port changes:** `ChartSpec.levels[]` gained an optional `label` (the adapter prints `label ?? kind`). The Notifier
+  port already had `OutboundMessage.image?: Uint8Array`; nothing else changed there.
+- **Desk:** `PlanDesk` takes an optional `chart: { renderer, levels(i, t), bars?, width?, height? }`
+  (`packages/plan/src/chart.ts`: `cardChartSpec`, `levelLabel`). `sendForApproval` (the `/plan` cards) attaches the
+  PNG; without a renderer, or when drawing fails (logged as a warning), the card goes as text as before. Auto-paper
+  cards are still not sent anywhere, so they draw nothing.
+- **Telegram:** the adapter already sent `image` with `sendPhoto` (grammy `InputFile`, multipart). Changed: the
+  1,024-character caption limit is now counted after parsing (tags free, an entity is one character), so a card with
+  markup still fits as a caption; longer text goes as the photo first, then the text with the buttons. Tested through
+  grammy with a fake `fetch` (`createTelegramNotifier` accepts `fetch` for that); nothing calls api.telegram.org.
+- **Config:** `CHART_RENDERER` is now `canvas` (default; local, no network) or `none` (empty means none); anything else
+  stops startup. `chartRenderer()` in `apps/server/src/runtime.ts` maps it; the paper-desk log line says which.
+- Not verified: a live send to Telegram (blocked on this laptop, open item 2). The levels' names are a second copy
+  of `apps/web/src/chart/names.ts` (the web app does not import workspace packages); keep the two in step or move
+  the table to a shared place.
 
 ### Family statistics (WP-18 core)
 
