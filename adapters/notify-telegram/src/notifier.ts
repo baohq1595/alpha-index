@@ -4,6 +4,9 @@ import { CAPTION_LIMIT, MESSAGE_LIMIT, splitHtml, visibleLength } from './html-s
 import { authorize, DEFAULT_GROUP_COMMANDS, parseUpdate, type BotIdentity, type PermissionPolicy } from './permissions.ts';
 import { realSleeper, type Sleeper, type TelegramApi, type TgUpdate, type UpdateSource } from './types.ts';
 
+/** Messages remembered per key for `replyTo` threads (the oldest are dropped). */
+const SENT_KEYS_KEPT = 500;
+
 /** Telegram's callback_data limit. */
 export const CALLBACK_DATA_MAX_BYTES = 64;
 
@@ -34,6 +37,8 @@ export class TelegramNotifier implements Notifier {
   private handler: Handler | null = null;
   private me: BotIdentity | null = null;
   private started = false;
+  /** alert key → chat → the first message id sent under it, for `replyTo` */
+  private readonly sentByKey = new Map<string, Map<number, number>>();
 
   constructor(private readonly o: TelegramNotifierOptions) {
     this.id = o.id ?? 'telegram';
@@ -72,7 +77,11 @@ export class TelegramNotifier implements Notifier {
 
   async send(msg: OutboundMessage): Promise<void> {
     validateButtons(msg.buttons);
-    const results = await Promise.allSettled(this.recipients(msg).map((chatId) => this.deliver(chatId, msg)));
+    const thread = msg.replyTo ? this.sentByKey.get(msg.replyTo) : undefined;
+    const results = await Promise.allSettled(this.recipients(msg).map(async (chatId) => {
+      const first = await this.deliver(chatId, msg, thread?.get(chatId));
+      if (msg.key && first !== undefined) this.remember(msg.key, chatId, first);
+    }));
     const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     for (const f of failed) this.log?.error({ err: f.reason, severity: msg.severity, key: msg.key }, 'notifier: send failed');
     if (failed.length === results.length) throw failed[0]!.reason;
@@ -83,23 +92,34 @@ export class TelegramNotifier implements Notifier {
    * With an image, text within Telegram's 1,024-character caption limit (counted after parsing) is the photo's caption
    * and the buttons sit under the photo; longer text follows the photo as messages, buttons on the last one.
    */
-  async deliver(chatId: number, msg: Pick<OutboundMessage, 'html' | 'image' | 'buttons' | 'severity'>, replyToMessageId?: number): Promise<void> {
+  async deliver(chatId: number, msg: Pick<OutboundMessage, 'html' | 'image' | 'buttons' | 'severity'>, replyToMessageId?: number): Promise<number | undefined> {
     const urgent = msg.severity === 'urgent';
     const buttons = msg.buttons?.length ? msg.buttons : undefined;
     let parts = msg.html.trim() === '' ? [] : splitHtml(msg.html, MESSAGE_LIMIT);
+    let first: number | undefined;
     if (msg.image) {
       const caption = parts.length === 1 && visibleLength(parts[0]!) <= CAPTION_LIMIT ? parts[0] : undefined;
       if (caption !== undefined) parts = [];
       const png = msg.image;
-      await this.pacer.enqueue(chatId, () => this.api.sendPhoto(chatId, png, { captionHtml: caption, replyToMessageId, buttons: parts.length === 0 ? buttons : undefined }), { urgent });
+      const photo = await this.pacer.enqueue(chatId, () => this.api.sendPhoto(chatId, png, { captionHtml: caption, replyToMessageId, buttons: parts.length === 0 ? buttons : undefined }), { urgent });
       replyToMessageId = undefined;
+      first = photo.messageId;
     }
     // queue every part at once so they keep their order; buttons go on the last part
-    await Promise.all(
+    const sent = await Promise.all(
       parts.map((html, i) =>
         this.pacer.enqueue(chatId, () => this.api.sendMessage(chatId, html, { replyToMessageId: i === 0 ? replyToMessageId : undefined, buttons: i === parts.length - 1 ? buttons : undefined }), { urgent }),
       ),
     );
+    return first ?? sent[0]?.messageId;
+  }
+
+  private remember(key: string, chatId: number, messageId: number): void {
+    const m = this.sentByKey.get(key) ?? new Map<number, number>();
+    if (!m.has(chatId)) m.set(chatId, messageId);
+    this.sentByKey.delete(key);
+    this.sentByKey.set(key, m);
+    while (this.sentByKey.size > SENT_KEYS_KEPT) this.sentByKey.delete(this.sentByKey.keys().next().value!);
   }
 
   /** Entry point for every update from long polling (and from tests). Resolves after any reply is sent. */

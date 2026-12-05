@@ -62,7 +62,9 @@ export interface GuardianOptions {
 }
 
 export interface FiredEvent { id: string; tradeId: string; symbol: string; kind: GuardianKind; key: string; text: string; detail: Record<string, unknown> }
-export interface TickResult { fired: FiredEvent[]; actions: Array<{ tradeId: string; action: 'close'; reason: 'delisting' }>; alerts: number; heldByCooldown: number }
+/** One alert sent: its notifier key (an annotation replies to it) and the events in it. */
+export interface SentAlert { symbol: string; key: string; eventIds: string[] }
+export interface TickResult { fired: FiredEvent[]; actions: Array<{ tradeId: string; action: 'close'; reason: 'delisting' }>; alerts: number; heldByCooldown: number; sent: SentAlert[] }
 
 interface Draft { kind: GuardianKind; key: string; text: string; detail?: Record<string, unknown>; protect?: 'close' }
 
@@ -98,17 +100,18 @@ export class Guardian {
       }
     }
     if (actions.length) await this.o.broker.idle();
-    const { alerts, held } = await this.alert(fired, now);
+    const { alerts, held, sent } = await this.alert(fired, now);
     if (fired.length) this.o.log?.info({ fired: fired.length, actions: actions.length, alerts, held }, 'guardian tick');
-    return { fired, actions, alerts, heldByCooldown: held };
+    return { fired, actions, alerts, heldByCooldown: held, sent };
   }
 
   /** One alert per symbol per tick; held back by the cooldown unless an always-alert kind is in it. */
-  private async alert(fired: FiredEvent[], now: number): Promise<{ alerts: number; held: number }> {
+  private async alert(fired: FiredEvent[], now: number): Promise<{ alerts: number; held: number; sent: SentAlert[] }> {
     const bySymbol = new Map<string, FiredEvent[]>();
     for (const f of fired) bySymbol.set(f.symbol, [...(bySymbol.get(f.symbol) ?? []), f]);
     let alerts = 0;
     let held = 0;
+    const sent: SentAlert[] = [];
     for (const [symbol, evs] of bySymbol) {
       const last = this.o.events.lastNotifiedAt(symbol);
       const cooling = last !== null && now - last < this.cfg.cooldownMs;
@@ -122,13 +125,15 @@ export class Guardian {
       // mark first: a slow or failing notifier never blocks the next tick or re-sends the same events
       this.o.events.markNotified(send.map((e) => e.id));
       alerts++;
+      const key = `guardian:${send.map((e) => e.id).join(',')}`;
+      sent.push({ symbol, key, eventIds: send.map((e) => e.id) });
       try {
-        await this.o.notify({ html, severity, key: `guardian:${send.map((e) => e.id).join(',')}`, audience: 'owner' });
+        await this.o.notify({ html, severity, key, audience: 'owner' });
       } catch (err) {
         this.o.log?.warn({ err: (err as Error).message, symbol }, 'guardian: alert failed');
       }
     }
-    return { alerts, held };
+    return { alerts, held, sent };
   }
 
   /** Every rule for one open trade; each returns drafts with a once-key. */

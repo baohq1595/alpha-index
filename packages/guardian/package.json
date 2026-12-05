@@ -6,6 +6,6 @@
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
     "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/broker": "workspace:*", "@alpha/signals": "workspace:*",
-    "@alpha/snapshot": "workspace:*", "@alpha/plan": "workspace:*", "@alpha/notify": "workspace:*"
+    "@alpha/snapshot": "workspace:*", "@alpha/plan": "workspace:*", "@alpha/notify": "workspace:*", "@alpha/llm": "workspace:*"
   }
 }

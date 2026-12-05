@@ -13,6 +13,11 @@ export interface OutboundMessage {
   audience: 'owner' | 'owner_and_groups';
   image?: Uint8Array;
   buttons?: Array<{ label: string; data: string }>;
+  /**
+   * Thread this message under the earlier message sent with this `key` (the guardian's annotation replies to its rule
+   * alert). An adapter that has no such message, or no threads, sends it as a plain message.
+   */
+  replyTo?: string;
 }
 
 export interface InboundCommand {

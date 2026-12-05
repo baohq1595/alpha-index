@@ -73,7 +73,9 @@ export function extractNumbers(text: string): NumberToken[] {
  */
 export function printedNumbers(rendered: string): number[] {
   const out = new Set<number>();
-  for (const m of rendered.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(k|K|M|B)?(?![\d])/g)) {
+  // ids carry digits that are not values: refs (L3f9a21) and prefixed ULIDs (trd_01J…)
+  const text = rendered.replace(/\b[LE][0-9a-f]{1,16}\b/g, ' ').replace(/\b(?:pln|trd|ord|sig|evt|llm)_[0-9A-HJKMNP-TV-Z]{26}\b/g, ' ');
+  for (const m of text.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(k|K|M|B)?(?![\d])/g)) {
     const [, int, frac, unit] = m;
     const parts = int!.includes(',') ? [int!.replace(/,/g, ''), ...int!.split(',')] : [int!];
     parts.forEach((p, i) => {

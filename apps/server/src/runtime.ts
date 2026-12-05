@@ -6,13 +6,13 @@ import {
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
 import { CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
-import { Guardian } from '@alpha/guardian';
+import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
-import { overlay, snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
+import { overlay, render, snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { accountNumbers, deskCommands, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference, type DeskChart } from '@alpha/plan';
+import { accountNumbers, deskCommands, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
@@ -113,7 +113,7 @@ export function createRuntime(cfg: Config, deps: {
   let server: Server | undefined;
   let busy = false;
   /** paper desk (MODE=paper only): one USDT-M venue, paper broker, plan cards; created at start, once instruments are loaded */
-  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore; guardian: Guardian; sources: ContextSources } | undefined;
+  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources } | undefined;
   /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
   const activeJobs = new Set<string>();
   const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
@@ -225,7 +225,7 @@ export function createRuntime(cfg: Config, deps: {
           const d = desk;
           await job(`exits:${id}`, async () => { for (const tf of due) await manageExits({ market, store: d.store, broker: d.broker, families, log }, tf, lastClosedBarClose(tf, t)); });
           // the guardian looks again after exits (a bar close is when structure events and trails change)
-          if (due.length) await job(`guardian:${id}`, async () => void (await d.guardian.tick()));
+          if (due.length) await job(`guardian:${id}`, () => guardianTick(d));
         }
       }
       freshness.check(clock.now());
@@ -299,6 +299,12 @@ export function createRuntime(cfg: Config, deps: {
     return { state, heatPct: 0, heatCapPct: trading.riskConfig().config.heatCapPct, newEntry: state === 'ACTIVE' ? ('ALLOWED' as const) : { blocked: [`state=${state}`] } };
   };
 
+  /** One guardian pass; its annotation runs after it and is not awaited, so the next tick never waits on the LLM. */
+  async function guardianTick(d: NonNullable<typeof desk>): Promise<void> {
+    const r = await d.guardian.tick();
+    if (r.fired.length) void d.annotator.annotate(r).catch((err: unknown) => log.warn({ err: (err as Error).message }, 'guardian annotation failed'));
+  }
+
   /**
    * The paper desk (WP-16): paper families' signals become cards that execute on the paper broker; /plan cards wait for
    * Approve. Paper only, on the first USDT-M venue (perps are what the families trade). Instruments listed later reach
@@ -328,13 +334,27 @@ export function createRuntime(cfg: Config, deps: {
       ...(chart ? { chart } : {}),
     });
     // the setup guardian (WP-17): typed events on open trades, protective actions by rule, alerts with cooldowns
+    const guardianEvents = new GuardianRepo(trading.db);
     const guardian = new Guardian({
-      market, trading, events: new GuardianRepo(trading.db), store, broker, families, clock, log, analysisVersion: cfg.ANALYSIS_VERSION,
+      market, trading, events: guardianEvents, store, broker, families, clock, log, analysisVersion: cfg.ANALYSIS_VERSION,
       mark: (i) => marks.get(i),
       staleFeeds: (i) => freshness.staleFeeds(clock.now()).filter((s) => s.instrument === i).map((s) => s.feed),
       notify: async (m) => { await alerts?.push(m); },
     });
-    desk = { venue: id, plan, paper, broker, store, guardian, sources };
+    // guardian annotations (WP-24): after a tick, one LLM call for every trade with a new event, each from its triage
+    // view with its position and invalidation lines; the verdict replies to the rule alert, which never waits for it
+    const annotator = new GuardianAnnotator({
+      llm, events: guardianEvents, store, log,
+      notify: async (m) => { await alerts?.push(m); },
+      view: (tr) => {
+        const i = tradeInstrument(tr);
+        const v = tradeViews(store, tr, tr.cardId ? cardRepo.get(tr.cardId) : undefined, marks.get(i)?.price);
+        if (!v) return undefined;
+        const s = snapshot({ ...snapshotSources, position: () => ({ position: v.position, ...(v.plan ? { plan: v.plan } : {}) }) }, i, clock.now());
+        return { snapshot: s, triage: render(s, 'triage').text, ...(v.stopLevelId ? { invalidationLevelId: v.stopLevelId } : {}), ...(v.stopPrice ? { stopPrice: v.stopPrice } : {}) };
+      },
+    });
+    desk = { venue: id, plan, paper, broker, store, guardian, annotator, sources };
     log.info({ venue: id, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, 'paper desk ready');
   }
 
@@ -443,7 +463,7 @@ export function createRuntime(cfg: Config, deps: {
       await loop();
       void derivSync();
       void depthSync();
-      if (desk) { const d = desk; timers.push(setInterval(() => void job(`guardian:${d.venue}`, async () => void (await d.guardian.tick())), GUARDIAN_MS)); }
+      if (desk) { const d = desk; timers.push(setInterval(() => void job(`guardian:${d.venue}`, () => guardianTick(d)), GUARDIAN_MS)); }
       void ledgerJob();
       timers.push(setInterval(() => void ledgerJob(), 60_000));
       if (context.length) {

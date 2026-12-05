@@ -45,6 +45,35 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-24 (5 Dec 2026): guardian annotations.
+
+- `guardianSpec` (`packages/llm/src/features/guardian.ts`, prompt `guardian@1`): every trade with a new event this
+  tick goes to the LLM in one call, each as `### SETUP tradeId side invalidation_ref` + its triage view + its new
+  alert lines (full ids in them shown as the view's refs). Output `GuardianOutput`, one verdict per setup.
+- Rules (`guardianRules`, a break is a schema failure and gets the one retry): exactly one verdict per setup; every
+  cite is a ref the setup printed (or a structure event its alerts name); the invalidation ref is cited when the trade
+  has one; no size, quantity, leverage or margin words; the stop price is never quoted (within a tick).
+- Keys: idempotency on the tick's `guardian_events` row ids; memo on the setups' text with as_of, ages and "bars ago"
+  removed and every % in a 0.25% bin, so the same picture on a later tick reuses the verdict at $0.
+- `GuardianAnnotator` (`packages/guardian/src/annotate.ts`): runs after `Guardian.tick()`, not awaited by the tick job
+  (the alert never waits). Verdicts go to `guardian_events.llm_verdict` / `llm_call_id`. One reply per alert that went
+  out, threaded under it, with the cited refs' prices rendered by code. An alert held by the cooldown gets its
+  verdict stored but no message. A template (cap, failure, LLM off) sends nothing: the rule alert stands alone.
+- Threads: `OutboundMessage.replyTo` (a key sent earlier); the Telegram adapter remembers the first message id per
+  key and chat (last 500 keys) and sends a plain message when it has none. So open item 5 (`editMessage`) is not
+  needed for annotations.
+- `tradeViews` (`packages/plan/src/views.ts`): a trade's position and plan lines for its snapshot. **Decision:** the
+  invalidation level is the card's stop level (`level:L…`); a trade with an ATR or owner stop has none (its stop
+  prints as `atr`) and its verdicts need only cite a printed ref. Only the annotator's snapshots get these lines;
+  scan snapshots are unchanged.
+- `Guardian.tick()` now returns `sent` (each alert's key and events); `GuardianRepo.setVerdict`/`verdictOf`.
+- Done-when met: a tick with 3 fired setups makes one call, and the same picture again is a memo hit with no call
+  (`packages/guardian/test/annotate.test.ts`). Smoke run on Vertex (`apps/server/scripts/llm-smoke.ts`, golden triage
+  view): valid verdict first time citing L2 and E9, 1,401 in + 94 out = $0.00049, then a memo hit.
+- Cost: about 1.4k input tokens per setup on 3.1-flash-lite, so the guardian's 150 calls a day bind before its $0.25.
+- Not tested live: a full server run with real trades and Telegram (blocked on this laptop).
+- Checks: typecheck, lint, vitest 76 files, 578 tests pass.
+
 WP-22 (5 Dec 2026): validation, number checker, templates (`packages/llm`).
 
 - Zod output schemas (`src/schemas.ts`): `GuardianOutput` (one verdict per setup: HOLD, TIGHTEN, TAKE_PARTIAL,
@@ -934,8 +963,8 @@ decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
-where the design is silent. Step 0, WP-21 and WP-22 are done (see "Where things stand"). Next are the
-parallel lanes in the plan: WP-24 guardian annotations, WP-27 briefs, WP-26 audits, WP-23 news reader, WP-25 chat. Blockers: S10 (host)
+where the design is silent. Step 0, WP-21, WP-22 and WP-24 are done (see "Where things stand"). Next
+lanes: WP-27 briefs, WP-26 audits, WP-23 news reader, WP-25 chat. Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map
@@ -958,7 +987,7 @@ stays pending until the R2 build is finished; S5 for live news.
 - `packages/ledger`: family statistics (`describe`, `blockBootstrapCi`, `deflatedSharpe`, `betaAlpha`,
   `promotionGate`), `dailySeries`, `runPlacebo`/`simulateTrade`, `familyReport`.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
-- `packages/guardian`: `Guardian` (rules, events, protective close, cooldowns); `packages/db` `GuardianRepo`.
+- `packages/guardian`: `Guardian` (rules, events, protective close, cooldowns), `GuardianAnnotator` (WP-24); `packages/db` `GuardianRepo`.
 - `packages/llm`: `createLlm` (`llm.run`), `callCost`, output schemas, number checker (`checkNumbers`, `allowedFor`),
   `parseJson`/`parseProse`, templates; `packages/db` `LlmRepo`. `apps/server/src/llm.ts` maps provider
   names to adapters (`adapters/llm-gemini`).
