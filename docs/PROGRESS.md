@@ -60,7 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
-| 13 | Scanner families on engine features only, registered in `research`: `dow`, `htf_candle`, `pattern_4h` | In progress (3 of 5; next oi_spike, confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89 signals, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 signals on Mar-Nov 2025 ETH 4h, two hand-checked; lookahead check on real-engine history; no-indicator check over every family module |
+| 13 | Scanner families on engine features only, registered in `research`: `dow`, `htf_candle`, `pattern_4h`, `oi_spike` | In progress (4 of 5; next confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89 signals, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 signals on Mar-Nov 2025 ETH 4h, two hand-checked; oi_spike: every regime on hand-made inputs, 17 signals on ETH 1h with synthetic OI; lookahead check on real-engine history (OI: synthetic OI and funding); no-indicator check over every family module |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -442,6 +442,32 @@ Shared by every WP-13 family:
   `CDL*` names needs migration 0004 (`ta_frames.patterns_json`, written by `AnalysisService` from the result it already
   gets) and a backfill of the patterns; `analysis@1.0.0` itself would not change.
 - Signals are frequent because levels are dense; that is the frozen rule, the ledger will judge it.
+
+**`oi_spike@1.0.0`** (1h, perp_all, both sides; n_trials 1)
+
+- Rules: at each 1h close, a surge in stored open interest (contracts, so price alone does not move it): +25% or more
+  over 24 h, or +15% or more over 12 h, and not already a surge at the previous close (one signal per surge). Each OI
+  reading must be a sample at most 30 minutes older than the time it stands for. Regime from the 24 h change of the
+  stored 1h closes and the last funding settlement per 8 h (the snapshot's `deriv.funding8h`):
+  `crowded_long_trap` (price +10% or more, funding ≥ 0.05%) → short; `short_squeeze_fuel` (price flat or down,
+  funding < 0) → long; `spot_led_build` (price up, funding ≤ the 0.01% base rate) → long; anything else
+  (`stealth_build` and mixed cases) → no signal.
+- Exit: stop 2 × ATR(14, 1h), one target at 2 R, no trail (squeezes are fast and give back). The backtest runner does
+  not simulate targets yet; this family has no OI history to backtest anyway.
+- Trials: 1.
+- Framework change: `ClosedBars.openInterest(at)` (the stored sample with the latest ts ≤ min(at, t)) so a family
+  can read the 12 h and 24 h OI; the snapshot carries only the 24 h change. The lookahead check's `HistoryStore` takes
+  optional `oi` (arrives at its ts) and `funding` (arrives 10 s after settlement).
+- Tests: every regime and every refusal (stale samples, no funding, a surge that started an hour earlier, the 12 h
+  rule) on hand-made inputs; on the ETH 1h recording with synthetic OI (surges every 36 h) and cycling funding, 17
+  signals (8 squeeze fuel, 9 spot-led), all on the bar where the surge crosses +15% in 12 h; hand-checked 6 Oct 2026
+  20:00. The lookahead check runs on that synthetic history.
+- Deviations and limits: no OI history exists (the venue keeps 30 days; the desk collects OI live from the server's
+  deriv sync), so the family can only be evaluated forward, on live or paper data; a backtest needs months of
+  collected OI first. `spot_led_build` needs spot vs perp flow, which is not stored; neutral funding while price rises
+  stands in for it. The old scanner's "low-cap" filter is the `perp_all` universe (it includes the majors; the
+  universe set has no "perp_all minus perp_core"). The old forward-return scorecard (+1h/+4h/+24h/+72h) is replaced by
+  the ledger.
 
 ### Family statistics (WP-18 core)
 

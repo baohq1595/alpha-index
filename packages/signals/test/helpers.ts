@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { barOpen, D, ManualClock, TF_MS, type AnalysisFrame, type Candle, type InstrumentId, type StructureEvent, type StructureKind, type Tf } from '@alpha/core';
+import { barOpen, D, ManualClock, TF_MS, type AnalysisFrame, type Candle, type FundingRow, type InstrumentId, type OiRow, type StructureEvent, type StructureKind, type Tf } from '@alpha/core';
 import { openDb, SignalRepo, type MarketRepo } from '@alpha/db';
 import { AnalysisService, backfillAnalysis } from '@alpha/analysis';
 import { FakeEngine, marketRepo } from '../../analysis/test/helpers.ts';
 import { storeHistory, type HistoryStore, type SignalFamily } from '../src/index.ts';
 
 export { loadBars, marketRepo } from '../../analysis/test/helpers.ts';
+import { loadBars } from '../../analysis/test/helpers.ts';
 
 export const VERSION = 'analysis@1.0.0';
 
@@ -152,11 +153,42 @@ export function leakyFamily(store: () => MarketRepo): SignalFamily<Record<string
 export const instOf = (h: HistoryStore): InstrumentId => h.candles[0]!.instrument;
 
 /**
+ * Synthetic open interest and funding for hourly bars (no OI history is stored anywhere: the venue keeps 30 days and
+ * the desk collects it live). OI in contracts: 1,000,000, and from hour 30 every 36 hours a surge of +5% an hour for
+ * six hours to +30%, held to hour 18, then back to the base. A sample one minute before each bar close. Funding
+ * settles at 00/08/16 UTC at 0.01%; settlements within -12..+24 h of a surge cycle through -0.03%, +0.08%, +0.005% and
+ * +0.03%, so the surges fall into different regimes.
+ */
+export function syntheticDerivs(bars: Candle[]): { oi: OiRow[]; funding: FundingRow[] } {
+  const H = TF_MS['1h'];
+  const CYCLE = ['-0.0003', '0.0008', '0.00005', '0.0003'];
+  const oi: OiRow[] = [];
+  const funding: FundingRow[] = [];
+  bars.forEach((b, h) => {
+    const k = h >= 30 ? Math.floor((h - 30) / 36) : -1;
+    const into = h >= 30 ? (h - 30) % 36 : -1;
+    const mult = into < 0 ? 1 : into <= 6 ? 1 + 0.05 * into : into <= 18 ? 1.3 : 1;
+    const contracts = D(1_000_000).mul(mult);
+    oi.push({ instrument: b.instrument, ts: b.closeTime - 59_999, oiContracts: contracts, oiUsd: contracts.mul(b.close) });
+    if (b.openTime % (8 * H) === 0) {
+      const near = [k, k + 1].find((j) => j >= 0 && h >= 30 + 36 * j - 12 && h <= 30 + 36 * j + 24);
+      funding.push({ instrument: b.instrument, fundingTime: b.openTime, rate: D(near === undefined ? '0.0001' : CYCLE[near % 4]!), markPrice: b.open, intervalH: 8 });
+    }
+  });
+  return { oi, funding };
+}
+
+/**
  * The history a family's lookahead check runs on: real engine frames and events (fixtures/history) for every
  * timeframe the family reads. Daily families get five years of ETH daily bars; 4h families get Mar-Nov 2025 4h bars
- * with the daily history around them.
+ * with the daily history around them; the 1h OI family gets the ETH 1h recording (fake-engine frames: it reads no
+ * frame value but the ATR) with synthetic open interest and funding.
  */
-export function familyHistory(f: SignalFamily<unknown>): HistoryStore {
+export async function familyHistory(f: SignalFamily<unknown>): Promise<HistoryStore> {
+  if (f.id === 'oi_spike') {
+    const bars = loadBars('ETHUSDT');
+    return { ...(await analysedHistory(bars, ['1h'])), ...syntheticDerivs(bars) };
+  }
   if (f.timeframes.includes('4h')) return engineHistory('ETHUSDT', ['1d', '4h']);
   if (f.timeframes.includes('1d')) return engineHistory('ETHUSDT', ['1d']);
   throw new Error(`no lookahead history for ${f.version}`);

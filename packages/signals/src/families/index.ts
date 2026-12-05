@@ -4,6 +4,7 @@
 import type { SignalFamily } from '../types.ts';
 import { dow } from './dow.ts';
 import { htfCandle } from './htf_candle.ts';
+import { oiSpike } from './oi_spike.ts';
 import { pattern4h } from './pattern_4h.ts';
 import { trend } from './trend.ts';
 
@@ -11,6 +12,7 @@ export { trend, type TrendParams } from './trend.ts';
 export { dow, type DowParams } from './dow.ts';
 export { htfCandle, type HtfCandleParams } from './htf_candle.ts';
 export { pattern4h, type Pattern4hParams } from './pattern_4h.ts';
+export { oiSpike, type OiSpikeParams } from './oi_spike.ts';
 export { dowReading, levelRejection, weekFromDays, weeklyShape, type AggCandle, type DowReading, type DowState, type WeeklyShape } from './shared.ts';
 
 export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [
@@ -18,4 +20,5 @@ export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [
   dow as SignalFamily<unknown>,
   htfCandle as SignalFamily<unknown>,
   pattern4h as SignalFamily<unknown>,
+  oiSpike as SignalFamily<unknown>,
 ];

@@ -27,6 +27,7 @@ export function closedBars(market: MarketRepo, instrument: InstrumentId, tf: Tf,
     candles: (btf, n) => market.lastCandles(instrument, btf, n, t, asOf),
     frames: (btf, n) => market.frames(instrument, btf, analysisVersion, t, n),
     events: (btf, n = DEFAULT_EVENTS) => market.eventsAsOf(instrument, btf, analysisVersion, t, n),
+    openInterest: (at) => market.oiAt(instrument, Math.min(at, t)),
   };
 }
 

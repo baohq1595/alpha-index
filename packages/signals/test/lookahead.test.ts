@@ -47,10 +47,10 @@ describe('every family in ALL_FAMILIES', () => {
   });
 
   for (const f of ALL_FAMILIES) {
-    it(`${f.version} passes the lookahead check`, () => {
+    it(`${f.version} passes the lookahead check`, async () => {
       expect(f.analysisVersion).toBe(VERSION);
       // real engine frames and events (fixtures/history) for the timeframes the family reads
-      const hist = familyHistory(f);
+      const hist = await familyHistory(f);
       const tf = f.timeframes[0]!;
       const r = checkNoLookahead({ family: f, openRepo: () => marketRepo(instOf(hist)), history: hist, ...range(hist, tf === '1d' ? 400 : 300, 48, tf), levels: buildLevels });
       expect(r.diffs).toEqual([]);
