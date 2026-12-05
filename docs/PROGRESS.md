@@ -66,6 +66,7 @@ Checks at the WP-50 commit:
 | 39 | Context sources: `ContextSource` port (+ `scope`, `refreshMs`), `CONTEXT_SOURCES` registry (`packages/context`, names mapped in `apps/server/src/context.ts`), `context_blocks` writes and point-in-time reads in `MarketRepo`, `ContextSync` job, `fear-greed` adapter (`adapters/ctx-fear-greed`), `sentiment` block in the snapshot (render 6); coinalyze skipped (needs a key) | Done | WP-39 | done-when test: the real adapter on its recorded response and a second source with the same numbers give the same snapshot except `sentiment.src`, and the same plan/triage/brief text; a renamed source reproduces all three golden files byte for byte; `ContextSource` contract suite; one live fetch and a server smoke run (block stored, `/api/snapshot` prints it) |
 | 19 | Python ledger sidecar (`tools/ledger-sidecar`, uv, numpy/pandas/scipy/statsmodels) recomputes every family statistic from a trading DB read-only, trades rebuilt from fills and funding; `pnpm ledger-check` compares it with the TS ledger read from the same DB (`tools/ledger-check`, `ledgerTrades`, `openDbReadOnly`) | Done | WP-19 | trend@1.0.0 fixture DB (59 trades): 55/55 rows pass (stats within 1e-12 + 1e-9·\|x\|, settings and integers exact), largest difference kurtosis 1.2e-13; bootstrap CI and placebo equal because both use the ledger's seeded draws; DB files byte-identical after the run; a 1e-6 shift fails the check; a tampered `net_r` shows in the reconciliation |
 | 40 | ChartRenderer canvas adapter (`adapters/chart-canvas`, `@napi-rs/canvas`): candles, the plan view's levels in plain words, the plan layer (entry, stop, targets) to PNG; `/plan` cards go to Telegram as a photo with the card as caption; `CHART_RENDERER=canvas\|none` | Done, not tried live | WP-40 | 3 golden PNGs match within a pixel tolerance (0.1% of pixels, ≤ 40 in any 24 px window; a 0.5% stop move, a renamed label and a changed title fail it); ChartRenderer contract suite; desk test: the sent card carries a PNG drawn from its 1d bars, the overlay's level ids and its stored entry/stop/targets; server test: desk → canvas → Telegram adapter → fake Bot API gets `sendPhoto` (multipart) with a 960×540 PNG and the card caption; Linux x64 (Docker `node:24-slim`, amd64): the lockfile installs the prebuilt `linux-x64-gnu` binary with no build and the 3 golden PNGs match the macOS ones with 0 differing pixels |
+| 13 | Scanner families on engine features only, registered in `research` (the owner promotes): `dow`, `htf_candle`, `pattern_4h`, `oi_spike`, `confluence` | Built (5 of 5); no backtest run yet; `pattern_4h` is not a faithful port (no stored candle patterns) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 on Mar-Nov 2025 ETH 4h, two hand-checked; oi_spike: every regime on hand-made inputs, 17 on ETH 1h with synthetic OI; confluence: 31 on Mar-Nov 2025, components agree with the dow and htf_candle families, two hand-checked; lookahead check for every family on real-engine history (OI: synthetic OI and funding); no-indicator check over every family module |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -516,6 +517,160 @@ Changes, web only (the render and the copilot still use the ids and codes):
 - Not verified: a live send to Telegram (blocked on this laptop, open item 2). The levels' names are a second copy
   of `apps/web/src/chart/names.ts` (the web app does not import workspace packages); keep the two in step or move
   the table to a shared place.
+
+### Scanner families (WP-13)
+
+The old desk's scanners ported as signal families. All are registered in **`research`**, not `paper`: the paper desk
+trades `paper` families automatically, and the trend benchmark's paper sample stays uncrowded. The owner promotes them.
+
+Shared by every WP-13 family:
+
+- **Engine features only.** A family reads frame values, the frame's structure state, structure events, the snapshot's
+  levels, stored candles and stored open interest/funding. Comparing stored values (a close against a level, a
+  percent change of stored OI) is allowed; an EMA, ATR or pattern written in TypeScript is not.
+  `test/no-indicators.test.ts` checks every file in `src/families`: allowed imports only, no transcendental or Decimal
+  maths, no folds over bars, no function named like an indicator or candle pattern. Readers shared by families
+  (`families/shared.ts`) fall under the same check.
+- **t+1:** every family evaluates at its bar's close; the earliest fill is the next bar (the framework's rule).
+- **`designTrials`** (new optional field on `SignalFamily`): the variants tried while designing a version. Registering
+  the version adds that many to `families.n_trials` (`SignalRepo.registerVersion` takes `trials`), so DSR counts them.
+  It is not part of the frozen definition (it changes no signal). No migration.
+- **Exit templates use ATR stops and trails** where a level stop would be the faithful choice, because the backtest
+  runner simulates only ATR stops and trails today (open item 10); each family can be backtested as it stands.
+- **Real-engine fixtures.** `tools/ta-fixtures/make_history.ts` replays a bars fixture through `AnalysisService` and
+  the worker bar by bar and writes `fixtures/history/<SYM>-<tf>.json` (frames + append-only events with their first
+  `finalAt`). Family tests and the lookahead check read these instead of starting the worker (the 1d file takes about
+  40 s to build); `adapters/analysis-talib-py/test/history.test.ts` recomputes sampled frames with the worker, so the
+  files cannot drift. The lookahead check for every family in `ALL_FAMILIES` now runs on these real frames (trend
+  included), not the fake engine.
+
+**`dow@1.0.0`** (1d, perp_core, both sides; n_trials 2)
+
+- Rules: the daily Dow state from the engine. `bear` = frame structure `down`, or `range` after a downward break;
+  `broken` = otherwise at or below the break floor (last confirmed 1d swing low); `intact` = structure `up` above the
+  floor; `watch` = `range` after an upward break, above the floor; `unknown` = no structure. Long when the state
+  becomes `intact` from watch/broken/bear; short when it becomes `bear` from intact/watch/broken. Leaving `unknown`
+  is not a signal. The direction of the last break is the latest bos/choch event known at t. Cites the floor, ceiling
+  and break events and their levels.
+- Exit: stop 2.5 × ATR(20), trail 3 × ATR(20) from the best close, no target.
+- Trials: (1) `range` always counted as watch: 97 signals on ETH, mostly range↔down whipsaws repeating `bear`;
+  (2) `range` after a downward break counts as bear (frozen). Only signal counts were looked at, no returns.
+- On the ETH daily fixture (Jan 2021 – Nov 2025): 67 signals (46 long, 21 short). Hand-checked 17 May 2022 (broken →
+  bear) and 21 Apr 2021 (bear → intact).
+- Deviations from the old scanner: the states come from the engine (smartmoneyconcepts break-of-structure state and
+  confirmed swings), not the old scanner's own code; the old scanner re-ran every 5 minutes, the family decides only
+  at the daily close; the challenge ceiling is reported (feature and event id) but gates nothing; the old scanner
+  classified, the family trades only the state changes into intact and bear.
+
+**`htf_candle@1.0.0`** (1d, perp_core, long only; n_trials 1)
+
+- Rules: at the daily close that ends a UTC week (Sunday close), build the week from its seven stored daily bars
+  (open of Monday, highest high, lowest low, Sunday close; all seven must be stored) and compare it with the previous
+  week's high and low from the engine (`pwh`/`pwl` in that day's 1d frame). `power_green`: a green week closing above
+  `pwh`. `wick_reversal`: a green week that trades below `pwl` and closes back above it. Long on either (power_green
+  first). Cites the `pwh` or `pwl` level.
+- Exit: stop 2 × ATR(20), trail 4 × ATR(20) from the best close (a weekly setup gets more room than trend), no target.
+- Trials: 1 (the rule was fixed before any signal was looked at).
+- On the ETH daily fixture: 89 signals (73 power_green, 16 wick_reversal), all on Sundays; the test also writes the
+  rule out over the raw bars (previous week aggregated by hand) and gets the same list, which also shows the engine's
+  `pwh`/`pwl` equal the previous week's high and low. Hand-checked 24 Jan 2021 (power_green) and 24 Aug 2025
+  (wick_reversal).
+- Deviations: the old screener ran on closed 1d, 3d, 1w, 1M and 3M candles; the candle store holds 15m/1h/4h/1d only,
+  so the family keeps the weekly candle (plain aggregation of stored daily OHLC, the one aggregation a family does;
+  it lives in `families/shared.ts`). 1d was dropped (a daily green close fires most days), 3d/1M/3M are not built
+  (1M/3M would give a handful of signals a year per coin). `green_close` and `inside_bar` are not signals: the first
+  is a weak shape that `power_green` contains, the second has no direction. The old shapes were judged on candle body
+  and wick proportions; those ratios would be a candle pattern written in TypeScript, so both shapes here are pure
+  comparisons with the previous week's range.
+
+**`pattern_4h@1.0.0`** (4h, perp_core, both sides; n_trials 1)
+
+- Rules: a level rejection on the closed 4h bar. Long: a green bar that opens above a level, trades below it and
+  closes above it; short: a red bar that opens below a level, trades above it and closes below it. Levels: the
+  snapshot's `sup`/`res` swing clusters, last `swing_h`/`swing_l`, `pdh`/`pdl` and `pwh`/`pwl`, of the 4h, 1d and 1w
+  timeframes (session open, value area and gaps are left out). Several qualifying levels: most touches, then nearest
+  to the close. Gate: the daily Dow state (the `dow` reading on the last closed daily frame) must not be `bear` for a
+  long or `intact` for a short. No signal before the 4h ATR is warm (the exits need it).
+- Exit: stop 1.5 × ATR(14, 4h), trail 2 × ATR(14, 4h), no target.
+- Trials: 1 (the ATR-warm condition is a data check added after seeing two warm-up signals without ATR; it changes no
+  rule).
+- On the new ETH 4h fixture (Mar–Nov 2025, `fixtures/bars/ETHUSDT-4h.json` recorded with `record_bars.py`, matches the
+  daily fixture's OHLC on all 275 days; engine history in `fixtures/history/ETHUSDT-4h.json`): 283 signals (98 long,
+  185 short), about one every 6 bars. Hand-checked 20 Aug 2025 12:00 (long off the previous week's low 4,164.23) and
+  3 Nov 2025 00:00 (short off a three-touch 4h resistance).
+- **Not a faithful port.** The old scanner fired on TA-Lib candlestick patterns. The worker computes `CDL*` patterns,
+  but they are not stored (`ta_frames` has no `patterns_json`, open item 4), and adding the column is a migration
+  (not done, per the brief); writing the patterns in TypeScript is not allowed. So the trigger is a level rejection
+  defined only by comparing the stored bar with a stored level (no body or wick ratios); it keeps the old scanner's
+  context (S/R level, Dow state, a retest of the level) and drops the pattern itself. A `pattern_4h@2.0.0` on stored
+  `CDL*` names needs migration 0004 (`ta_frames.patterns_json`, written by `AnalysisService` from the result it already
+  gets) and a backfill of the patterns; `analysis@1.0.0` itself would not change.
+- Signals are frequent because levels are dense; that is the frozen rule, the ledger will judge it.
+
+**`oi_spike@1.0.0`** (1h, perp_all, both sides; n_trials 1)
+
+- Rules: at each 1h close, a surge in stored open interest (contracts, so price alone does not move it): +25% or more
+  over 24 h, or +15% or more over 12 h, and not already a surge at the previous close (one signal per surge). Each OI
+  reading must be a sample at most 30 minutes older than the time it stands for. Regime from the 24 h change of the
+  stored 1h closes and the last funding settlement per 8 h (the snapshot's `deriv.funding8h`):
+  `crowded_long_trap` (price +10% or more, funding ≥ 0.05%) → short; `short_squeeze_fuel` (price flat or down,
+  funding < 0) → long; `spot_led_build` (price up, funding ≤ the 0.01% base rate) → long; anything else
+  (`stealth_build` and mixed cases) → no signal.
+- Exit: stop 2 × ATR(14, 1h), one target at 2 R, no trail (squeezes are fast and give back). The backtest runner does
+  not simulate targets yet; this family has no OI history to backtest anyway.
+- Trials: 1.
+- Framework change: `ClosedBars.openInterest(at)` (the stored sample with the latest ts ≤ min(at, t)) so a family
+  can read the 12 h and 24 h OI; the snapshot carries only the 24 h change. The lookahead check's `HistoryStore` takes
+  optional `oi` (arrives at its ts) and `funding` (arrives 10 s after settlement).
+- Tests: every regime and every refusal (stale samples, no funding, a surge that started an hour earlier, the 12 h
+  rule) on hand-made inputs; on the ETH 1h recording with synthetic OI (surges every 36 h) and cycling funding, 17
+  signals (8 squeeze fuel, 9 spot-led), all on the bar where the surge crosses +15% in 12 h; hand-checked 6 Oct 2026
+  20:00. The lookahead check runs on that synthetic history.
+- Deviations and limits: no OI history exists (the venue keeps 30 days; the desk collects OI live from the server's
+  deriv sync), so the family can only be evaluated forward, on live or paper data; a backtest needs months of
+  collected OI first. `spot_led_build` needs spot vs perp flow, which is not stored; neutral funding while price rises
+  stands in for it. The old scanner's "low-cap" filter is the `perp_all` universe (it includes the majors; the
+  universe set has no "perp_all minus perp_core"). The old forward-return scorecard (+1h/+4h/+24h/+72h) is replaced by
+  the ledger.
+
+**`confluence@1.0.0`** (1d, perp_core, long only; n_trials 1)
+
+- Rules: a 0–100 score at the daily close; long at 70 or more (every day the score holds, like trend's breakouts;
+  the paper desk and the runner keep one position per instrument). Frozen weights (part of the version's params):
+
+  | Component | Points | Reads |
+  |---|---|---|
+  | dow1d | 30 if the daily Dow state is intact, 10 if watch | `dow`'s reading |
+  | htf1w | 20 if the last closed week is power_green or wick_reversal | `htf_candle`'s shapes |
+  | trend1d | 15 if `ema50DistAtr` > 0 and `ema50SlopePct` > 0 | 1d frame |
+  | structure4h | 15 if the 4h structure state is `up` | 4h frame |
+  | rejection4h | 10 if the 4h bar closing with the day is a long level rejection | `pattern_4h`'s trigger (its level kinds and timeframes copied into the params; no Dow gate) |
+  | momentum1d | 10 if `rsi14` is between 50 and 70 | 1d frame |
+
+- Needs a 4h frame of the same close; without one it does not score (so a daily-only analysis backfill gives no
+  signals rather than a silently capped score). `pnpm analysis-backfill` must run `--tf 1d,4h` for its backtest.
+- Exit: stop 2 × ATR(20), trail 3 × ATR(20), no target.
+- Trials: 1.
+- On Mar–Nov 2025 ETH (275 scored days): 31 signals (scores 70–90). The test checks the score is the sum of its
+  components, that `htf1w` is 20 exactly when `htf_candle` signalled on the last week close, and that a `dow` long
+  day scores dow1d 30. Hand-checked 27 Jul 2025 (90) and 19 Aug 2025 (75).
+- Deviations: the old board also fused OI squeeze regimes, a smart-money (GXV) bias and best-venue liquidity. OI and
+  liquidity are left out so a backtest and live compute the same score (no OI history; depth is sampled live only;
+  liquidity is the risk engine's `LIQ_*` check). The GXV bias (sweeps, unfilled gaps, CISD) is replaced by the 1d
+  EMA 50 trend and the RSI band: sweeps are off in `analysis@1.0.0` (S15) and CISD is not computed. The old board
+  ranked symbols; the family signals per symbol on a fixed threshold.
+
+**Open items (WP-13)**
+
+1. No backtests yet: the families are built and frozen, not measured. `dow` and `htf_candle` run on daily frames
+   today; `pattern_4h` and `confluence` need 4h frames in the analysis backfill; `oi_spike` needs collected OI and
+   its target needs the runner to simulate targets (open item 10).
+2. `pattern_4h@2.0.0` with real candlestick patterns needs migration 0004 (`ta_frames.patterns_json`, filled by
+   `AnalysisService` from the result it already receives) and a pattern backfill (open item 4). Not done: the brief
+   allows no migration.
+3. Level stops (the faithful exit for `dow` floors and `pattern_4h` levels) wait for the runner to simulate them.
+4. `designTrials` is metadata in code; a later version of a family adds its own trials on registration, nothing
+   checks the number is honest.
 
 ### Family statistics (WP-18 core)
 

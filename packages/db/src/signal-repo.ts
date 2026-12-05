@@ -56,12 +56,12 @@ export class SignalRepo {
   constructor(readonly db: Db) {}
 
   /**
-   * Register a family version. A new version starts in `research` and adds 1 to the family's n_trials (every variant
-   * tried counts against the deflated Sharpe). Registering an existing version with a different definition throws:
+   * Register a family version. A new version starts in `research` and adds `trials` (default 1: the variants tried
+   * while designing it) to the family's n_trials (every variant tried counts against the deflated Sharpe). Registering an existing version with a different definition throws:
    * a version is frozen once written.
    */
   registerVersion(
-    v: { familyId: string; description: string; versionId: string; definitionJson: string; universe: string; analysisVersion: string },
+    v: { familyId: string; description: string; versionId: string; definitionJson: string; universe: string; analysisVersion: string; trials?: number },
     now: number,
   ): { created: boolean; nTrials: number } {
     return tx(this.db, () => {
@@ -73,7 +73,7 @@ export class SignalRepo {
       }
       this.db.prepare(`INSERT INTO family_versions (id, family_id, params_json, universe, analysis_version, status, created_at, status_changed_at)
         VALUES (?,?,?,?,?,'research',?,?)`).run(v.versionId, v.familyId, v.definitionJson, v.universe, v.analysisVersion, now, now);
-      this.db.prepare('UPDATE families SET n_trials = n_trials + 1 WHERE id=?').run(v.familyId);
+      this.db.prepare('UPDATE families SET n_trials = n_trials + ? WHERE id=?').run(v.trials ?? 1, v.familyId);
       this.audit('system', 'family.register', { version: v.versionId }, now);
       return { created: true, nTrials: this.nTrials(v.familyId) };
     });

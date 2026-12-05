@@ -1,5 +1,5 @@
 // Signal family contract (design: Signal families and edge ledger; F5).
-import type { AnalysisFrame, Candle, InstrumentId, Side, StructureEvent, Tf } from '@alpha/core';
+import type { AnalysisFrame, Candle, InstrumentId, OiRow, Side, StructureEvent, Tf } from '@alpha/core';
 import type { FamilyStatus } from '@alpha/db';
 import type { Snapshot } from '@alpha/snapshot';
 
@@ -32,6 +32,8 @@ export interface ClosedBars {
   frames(tf: Tf, n: number): AnalysisFrame[];
   /** structure events known at t (finalAt <= t), newest first */
   events(tf: Tf, n?: number): StructureEvent[];
+  /** the stored open-interest sample with the latest ts <= min(at, t); the caller checks how old it is */
+  openInterest(at: number): OiRow | undefined;
 }
 
 export interface SignalDraft {
@@ -62,6 +64,12 @@ export interface SignalFamily<P = Record<string, unknown>> {
   analysisVersion: string;
   params: P;
   exitTemplate: ExitTemplate;
+  /**
+   * Variants tried while designing this version before it was frozen (default 1). Registering the version adds this
+   * many to the family's n_trials, since every variant looked at counts against the deflated Sharpe. Not part of the
+   * frozen definition: it changes no signal.
+   */
+  designTrials?: number;
   /** pure: reads only the snapshot and `closed`; runs at bar close; the earliest fill is the next bar (t+1 rule) */
   evaluate(s: Snapshot, closed: ClosedBars): SignalDraft | null;
 }
