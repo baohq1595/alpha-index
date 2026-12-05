@@ -8,6 +8,9 @@ export interface Attempt {
   /** numbers in the answer's free text, and those the checker found nowhere in the input */
   emitted: number;
   bad: number;
+  /** the checker's message on a failed attempt, and the start of the answer it rejected */
+  error?: string;
+  answer?: string;
 }
 
 /** one run of a feature: an answer (llm) or the template */
@@ -22,6 +25,18 @@ export interface ChatObs { rep: number; question: number; toolCalls: number; sou
 
 /** classes with fewer items than this are reported and flagged, not gated */
 export const MIN_CLASS_ITEMS = 300;
+
+/** the most common failure messages per suite (ids and numbers folded so the same failure counts once) */
+export function topErrors(attempts: readonly Attempt[], n = 5): Record<string, Array<{ error: string; count: number }>> {
+  const out: Record<string, Map<string, number>> = {};
+  for (const a of attempts) {
+    if (!a.error) continue;
+    const key = a.error.replace(/\b(trd|L|E)[0-9A-Za-z_]{5,}\b/g, '$1…').replace(/\d+(\.\d+)?/g, 'N').slice(0, 200);
+    const m = (out[a.suite] ??= new Map());
+    m.set(key, (m.get(key) ?? 0) + 1);
+  }
+  return Object.fromEntries(Object.entries(out).map(([s, m]) => [s, [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([error, count]) => ({ error, count }))]));
+}
 
 export interface SuiteScore { attempts: number; schemaFail: number; ruleFail: number; numberFail: number; emitted: number; bad: number; runs: number; passed: number; passRate: number; ruleFollow: number; badNumberRate: number }
 
@@ -135,6 +150,7 @@ export interface Report {
   suites: Record<string, SuiteScore>;
   /** every provider call by feature and outcome; cutOff: answers that filled the output cap (thinking included) */
   calls: Record<string, Record<string, number>>;
+  errors?: Record<string, Array<{ error: string; count: number }>>;
   guardian?: GuardianScore;
   judge?: JudgeScore;
   chat?: ChatScore;

@@ -17,7 +17,7 @@ import { LLM_PROVIDERS } from '../../../apps/server/src/llm.ts';
 import { CHAT_FIXTURE_QUESTIONS, CHAT_FIXTURE_TOOLS } from './chat-fixture.ts';
 import { auditInput, briefInput, guardianSetup } from './inputs.ts';
 import type { RefLabel } from './labels.ts';
-import { callOutcomes, chatScores, gates, guardianScores, judgeScores, suiteScores, type Attempt, type CallRow, type ChatObs, type Final, type Gate, type GuardianObs, type JudgeObs, type Report } from './metrics.ts';
+import { callOutcomes, chatScores, topErrors, gates, guardianScores, judgeScores, suiteScores, type Attempt, type CallRow, type ChatObs, type Final, type Gate, type GuardianObs, type JudgeObs, type Report } from './metrics.ts';
 import { replayMarket, SET_VERSION, type ReplayItem } from './replay-set.ts';
 import { batches, guardianSample, rng, shuffle } from './sample.ts';
 
@@ -209,7 +209,7 @@ function evalLlm(o: { cfg: Config; trading: TradingRepo; map: LlmModelMap; maxUs
         const emitted = texts.reduce((a, t) => a + extractNumbers(t).length, 0);
         const listed = !p.ok && p.outcome === 'number_mismatch' ? (/not in the snapshot: (.*?)\. Use only/.exec(p.error)?.[1] ?? '').split(', ').filter(Boolean).length : 0;
         attempts.push({
-          suite, emitted, bad: listed,
+          suite, emitted, bad: listed, ...(p.ok ? {} : { error: p.error, answer: res.text.slice(0, 2000) }),
           outcome: p.ok ? 'ok' : p.outcome === 'number_mismatch' ? 'numbers' : SCHEMA_ERRORS.some((s) => p.error.startsWith(s)) ? 'schema' : 'rule',
         });
         return p;
@@ -390,11 +390,13 @@ export async function runCommand(cmd: string | undefined, ctx: RunContext): Prom
   });
 
   const calls = trading.db.prepare('SELECT feature, provider, model, outcome, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, cost_usd, latency_ms FROM llm_calls ORDER BY rowid').all() as unknown as CallRow[];
+  writeFileSync(join(dir, 'failures.jsonl'), e.attempts.filter((a) => a.error).map((a) => JSON.stringify(a)).join('\n') + '\n');
   writeFileSync(join(dir, 'calls.jsonl'), calls.map((c) => JSON.stringify(c)).join('\n') + '\n');
   const report: Report = {
     runId, setVersion: SET_VERSION, repeats: plan.repeats, spentUsd: round4(e.spent()), stopped: e.stopped(),
     models: Object.fromEntries(Object.entries(map.features).map(([f, v]) => [f, v.primary])),
     suites: suiteScores(e.attempts, e.finals),
+    errors: topErrors(e.attempts),
     calls: callOutcomes(calls, (f) => map.features[f as LlmFeature]?.maxOutputTokens ?? Infinity),
     ...(gObs.length ? { guardian: guardianScores(gObs) } : {}),
     ...(jObs.length ? { judge: judgeScores(jObs) } : {}),
@@ -438,7 +440,9 @@ function reportMd(r: Report, g: Gate[], base: Report | undefined, plan: Plan): s
     ...Object.entries(r.suites).map(([s, v]) => `| ${s} | ${v.runs} | ${v.passed} | ${v.attempts} | ${v.schemaFail} | ${v.ruleFail} | ${v.numberFail} | ${v.emitted} | ${v.bad} |`),
     '', 'Attempts count parsed answers; an answer cut off at the output cap is never parsed and is not retried (see the calls table).',
     '', '## Provider calls by outcome', '', '| Feature | Outcomes |', '|---|---|',
-    ...Object.entries(r.calls).map(([f, o]) => `| ${f} | ${Object.entries(o).map(([k, n]) => `${k} ${n}`).join(', ')} |`), '');
+    ...Object.entries(r.calls).map(([f, o]) => `| ${f} | ${Object.entries(o).map(([k, n]) => `${k} ${n}`).join(', ')} |`), '',
+    '## Most common failures', '', '| Suite | Count | Message (ids and numbers folded) |', '|---|---|---|',
+    ...Object.entries(r.errors ?? {}).flatMap(([s, es]) => es.map((x) => `| ${s} | ${x.count} | ${x.error.replace(/\|/g, '/')} |`)), '');
   return lines.join('\n');
 }
 

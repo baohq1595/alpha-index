@@ -108,6 +108,21 @@ WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | ru
     off; the pipeline never retries a cut-off. The baseline will measure the rate (the 99.5% schema gate would fail
     at that rate). Fix options: raise the judge cap, or low thinking. Not changed here.
 - New id prefixes: none. Checks: typecheck, lint, vitest 83 files, 630 tests pass.
+- **Baseline run (5 Dec 2026, owner approved, cap $5):** `data/replay/run_20261205T084459`, stored as
+  `data/replay/baseline.json`. Spent $3.46 (estimate $3.36). Later runs gate against it.
+  - **Guardian verdicts carry no information about what the price did next.** Accuracy 24.7% on a label-balanced
+    sample, where chance is 25%. The verdict follows the alert type, not the outcome: funding_flip → HOLD (80% of
+    HOLD items, 7% of the rest), stop_near and funding_extreme → TIGHTEN, invalidation_hit → INVALIDATED (98%).
+    TAKE_PARTIAL was given 6 times in 5,600 verdicts. The rows of the confusion matrix are nearly the same for every
+    reference label. Seed agreement 89.5%: the model is consistent, just not predictive.
+  - Guardian schema pass 97.9% (fails the 99.5% gate). Cause (diagnostic runs `run_20261205T090652`,
+    `…090717`, $0.05): when a setup shows nothing citable, `cites` still needs one ref, so the model cites the trade
+    id; the retry cannot fix it and the batch falls back to the template.
+  - Judge schema pass 94.2% (fails): 7 of 120 runs cut off at the 3,000-token cap (open item 16).
+  - Pass: numbers not found 0.1% (2 of 2,514, both in bull/bear arguments, fixed on retry); bull, bear and brief 100%.
+    Baseline values: judge flips 5% (1 of 20) when BEAR comes first, judge seed agreement 85%, guardian rule
+    following 98.9%, 1.00 tool call per chat answer.
+  - Run reports now list the most common failure messages and save rejected answers to `failures.jsonl`.
 
 WP-25 (5 Dec 2026): chat copilot.
 
@@ -1155,8 +1170,15 @@ Work to pick up, roughly in order of importance.
     No unlock provider (S6): only coins with an imported CSV have unlock facts; every other coin shows "unknown"
     and is not blocked.
 16. **Audit judge cut off at its output cap (WP-28 smoke).** Medium thinking spent 2,879 of 3,000 tokens on 1 of 4
-    judge runs; a cut-off is not retried, so that audit fails. Measure the rate in the replay baseline, then raise the
-    cap or lower the thinking.
+    judge runs; a cut-off is not retried, so that audit fails. Replay baseline: 7 of 120 judge runs (5.8%). Raise
+    the cap or lower the thinking, then rerun the eval.
+17. **Guardian `cites` needs at least one ref (WP-24 contract).** A setup with nothing citable makes the model cite
+    the trade id, and the batch falls back to the template (2.1% of guardian runs in the replay baseline). Allow an
+    empty list when the setup prints no ref; the invalidation-ref rule still applies when there is one.
+18. **Guardian verdicts are at chance (WP-28 baseline).** 24.7% against labels from the later price path, with the
+    verdict set by the alert type. As prompted, the annotation repeats the rule alert and adds no edge. Rework the
+    prompt or input (e.g. R open, distance to the stop in R, what each verdict means for the path), or drop the
+    verdict and keep only the explanation.
 
 ## Next work
 
@@ -1171,7 +1193,8 @@ decided early: Telegram and the 72 h stream run need that host.
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
 where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S13 are closed
-(see "Where things stand"). The WP-28 baseline run (about $3.36 on Vertex) waits for the owner's yes. Left in R2:
+(see "Where things stand"). The WP-28 baseline ran on 5 Dec ($3.46): guardian schema and judge cut-offs fail their
+gates, and guardian verdicts are at chance (open items 16 to 18). Left in R2:
 WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
