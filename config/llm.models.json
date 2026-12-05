@@ -5,7 +5,7 @@
     "brief":       { "primary": "gemini:gemini-3.1-flash-lite", "fallback": "gemini:gemini-3.5-flash-lite", "reasoning": "low",     "maxOutputTokens": 1200, "budget": "briefs" },
     "chat":        { "primary": "gemini:gemini-3.5-flash-lite", "fallback": "gemini:gemini-3.1-flash-lite", "reasoning": "low",     "maxOutputTokens": 2048, "budget": "chat" },
     "audit_argue": { "primary": "gemini:gemini-3.5-flash-lite", "fallback": "gemini:gemini-3.1-flash-lite", "reasoning": "low",     "maxOutputTokens": 800,  "budget": "audits" },
-    "audit_judge": { "primary": "gemini:gemini-3.8-flash",      "fallback": "gemini:gemini-4-hydrogen",     "reasoning": "medium",  "maxOutputTokens": 3000, "budget": "audits" },
+    "audit_judge": { "primary": "gemini:gemini-3.8-flash",      "fallback": "gemini:gemini-4-hydrogen",     "reasoning": "medium",  "maxOutputTokens": 6000, "budget": "audits" },
     "news":        { "primary": "gemini:gemini-3.1-flash-lite", "fallback": "gemini:gemini-3.5-flash-lite", "reasoning": "minimal", "maxOutputTokens": 300,  "budget": "news" },
     "vision":      { "primary": "gemini:gemini-3.5-flash-lite", "fallback": "gemini:gemini-3.8-flash",      "reasoning": "minimal", "maxOutputTokens": 800,  "budget": "charts" }
   },

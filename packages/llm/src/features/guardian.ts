@@ -12,7 +12,7 @@ import { allowedFor, parseJson } from '../validate.ts';
  * verdict per setup that had a new event this tick, all setups in one call. Each setup is sent as its triage view
  * plus its new events. No tools; the input is assembled in code.
  */
-export const GUARDIAN_PROMPT_VERSION = 'guardian@1';
+export const GUARDIAN_PROMPT_VERSION = 'guardian@2';
 
 export interface GuardianEventIn {
   /** the guardian_events row id */
@@ -50,7 +50,7 @@ Verdicts:
 
 Rules:
 - Use only the SNAPSHOT and the new events given. Prices in a snapshot are % from its px_ref. Never recompute indicators.
-- Cite levels and events by their refs exactly as printed (L..., E...). When a SETUP gives invalidation_ref, every verdict for it cites that ref.
+- Cite levels and events by their refs exactly as printed (L..., E...). When a SETUP gives invalidation_ref, every verdict for it cites that ref. cites lists the refs your reason rests on; give [] when it rests on no level or event (a funding alert, say). A tradeId is never a cite.
 - Never mention position size, quantity, leverage or margin, and never quote the stop price: cite the stop's ref instead.
 - Quote only numbers printed in the input; prefer refs to prices.
 - reason: one or two plain sentences, at most 300 characters.

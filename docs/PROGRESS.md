@@ -123,6 +123,23 @@ WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | ru
     Baseline values: judge flips 5% (1 of 20) when BEAR comes first, judge seed agreement 85%, guardian rule
     following 98.9%, 1.00 tool call per chat answer.
   - Run reports now list the most common failure messages and save rejected answers to `failures.jsonl`.
+- **Fixes after the baseline (5 Dec 2026):**
+  - Guardian `cites` may be empty (prompt `guardian@2`): the refs the reason rests on, [] for e.g. a funding alert; a
+    trade id never matches the ref pattern; the invalidation-ref rule still applies. The Telegram reply drops the
+    cites line when there are none.
+  - **Tried and reverted:** empty cites only when the setup prints no ref. Nearly every triage view prints levels,
+    and with empty cites allowed in the prompt the model left them empty anyway: 1,650 of 2,871 guardian attempts
+    broke that rule and the schema pass fell to 81.2% (`run_20261205T091212`).
+  - Audit judge `maxOutputTokens` 3,000 → 6,000: 117 of 117 judge runs valid, no cut-offs. Worst case per judge call
+    $0.0225 ($0.045 from 1 Jan 2027); 15 audits a day stay under the $1.00 audit budget.
+  - Check on 60 guardian items (`run_20261205T094123`, $0.019): 15 of 15 calls valid first time. 43 of the 60
+    verdicts now cite nothing.
+- **Rerun of the full baseline (`run_20261205T091212`, $4.76): stopped at the $5 cap before the chat suite, so not
+  stored as the baseline.** It ran with the reverted rule, so its guardian numbers do not count. Judge: 6 of 117 runs
+  timed out at 30 s with the longer cap and went to the fallback model; flips 5 of 20 (was 1 of 20) and seed agreement
+  65% (was 85%). On 20 audits that difference is within noise, but it needs watching.
+- `data/replay/baseline.json` is still `run_20261205T084459`. A full rerun with the fixes (about $3.4) needs the
+  owner's yes.
 
 WP-25 (5 Dec 2026): chat copilot.
 
@@ -1170,11 +1187,10 @@ Work to pick up, roughly in order of importance.
     No unlock provider (S6): only coins with an imported CSV have unlock facts; every other coin shows "unknown"
     and is not blocked.
 16. **Audit judge cut off at its output cap (WP-28 smoke).** Medium thinking spent 2,879 of 3,000 tokens on 1 of 4
-    judge runs; a cut-off is not retried, so that audit fails. Replay baseline: 7 of 120 judge runs (5.8%). Raise
-    the cap or lower the thinking, then rerun the eval.
-17. **Guardian `cites` needs at least one ref (WP-24 contract).** A setup with nothing citable makes the model cite
-    the trade id, and the batch falls back to the template (2.1% of guardian runs in the replay baseline). Allow an
-    empty list when the setup prints no ref; the invalidation-ref rule still applies when there is one.
+    judge runs; a cut-off is not retried, so that audit fails. Replay baseline: 7 of 120 judge runs (5.8%). **Fixed
+    5 Dec:** cap 6,000, 117 of 117 valid. New: 6 of 117 judge calls timed out at 30 s and went to the fallback.
+17. ~~**Guardian `cites` needs at least one ref (WP-24 contract).**~~ Fixed 5 Dec (`guardian@2`, empty cites
+    allowed). Side effect: 43 of 60 verdicts in the check cite nothing, so fewer replies show the levels behind them.
 18. **Guardian verdicts are at chance (WP-28 baseline).** 24.7% against labels from the later price path, with the
     verdict set by the alert type. As prompted, the annotation repeats the rule alert and adds no edge. Rework the
     prompt or input (e.g. R open, distance to the stop in R, what each verdict means for the path), or drop the
@@ -1194,7 +1210,8 @@ R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It co
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
 where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S13 are closed
 (see "Where things stand"). The WP-28 baseline ran on 5 Dec ($3.46): guardian schema and judge cut-offs fail their
-gates, and guardian verdicts are at chance (open items 16 to 18). Left in R2:
+gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed; a full rerun (about
+$3.4) needs the owner's yes. Left in R2:
 WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 

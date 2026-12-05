@@ -16,7 +16,8 @@ export const GuardianOutput = z.object({
   verdicts: z.array(z.object({
     tradeId: z.string().min(1),
     verdict: z.enum(GUARDIAN_VERDICTS),
-    cites: z.array(ref).min(1).max(4),
+    /** the refs the reason rests on; may be empty (a funding alert has none), except the invalidation ref rule */
+    cites: z.array(ref).max(4),
     reason,
   }).strict()).min(1),
 }).strict();

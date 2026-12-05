@@ -81,7 +81,8 @@ export class GuardianAnnotator {
         .filter((v) => byTrade.get(v.tradeId)?.some((e) => sent.eventIds.includes(e.id)))
         .map((v) => {
           const s = setups.find((x) => x.tradeId === v.tradeId)!.snapshot;
-          return `<i>Copilot</i> · <b>${v.verdict}</b>: ${escapeHtml(v.reason)}\n<code>${escapeHtml(v.cites.map((c) => citeText(s, c)).join(' · '))}</code>`;
+          const cites = v.cites.length ? `\n<code>${escapeHtml(v.cites.map((c) => citeText(s, c)).join(' · '))}</code>` : '';
+          return `<i>Copilot</i> · <b>${v.verdict}</b>: ${escapeHtml(v.reason)}${cites}`;
         });
       if (!lines.length) continue;
       try {

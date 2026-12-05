@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { D, type Level } from '@alpha/core';
 import type { Snapshot } from '@alpha/snapshot';
-import { guardianMemoInput, guardianRules, guardianSpec, type GuardianBatch, type GuardianOutput } from '../src/index.ts';
+import { GuardianOutput, guardianMemoInput, guardianRules, guardianSpec, type GuardianBatch } from '../src/index.ts';
 
 const lvl = (id: string, price: string): Level => ({ id, kind: 'sup', price: D(price), distPct: -1, distAtr: 1, tf: '1h', touches: 2 }) as Level;
 const snap = { instrument: 'v1:XYZUSDT', pxRef: D('100'), tickSize: D('0.1'), levels: { items: [lvl('L2', '98'), lvl('L3f9a21bc0d', '95')] }, structure: { recent: [] } } as unknown as Snapshot;
@@ -22,6 +22,14 @@ describe('guardian rules', () => {
     expect(guardianRules(batch(), out({ reason: 'Move the stop off 95.0 now.' }))).toMatch(/never quote the stop price/);
     expect(guardianRules(batch(), out({ reason: 'Cut the position size by half.' }))).toMatch(/never mention position size/);
     expect(guardianRules(batch(), out({ cites: ['L3f9a21', 'Ldeadbe'] }))).toMatch(/Ldeadbe is not a ref/);
+  });
+  it('cites may be empty (unless an invalidation ref is given); a trade id is never a cite', () => {
+    const bare = batch({ invalidationLevelId: undefined, triage: '## SNAPSHOT v1:XYZUSDT perp\npx_ref=100\nlevels: none\nstructure: none', events: [{ id: 'evt_1', kind: 'funding_flip', text: 'Funding flipped to 0.010%: the trade now pays it.' }] });
+    expect(guardianRules(bare, out({ cites: [], reason: 'Funding now costs the trade.' }))).toBeNull();
+    expect(guardianRules(batch({ invalidationLevelId: undefined }), out({ cites: [], reason: 'Weaker.' }))).toBeNull();
+    expect(guardianRules(batch(), out({ cites: [], reason: 'Weaker.' }))).toMatch(/cite the invalidation ref L3f9a21/);
+    expect(GuardianOutput.safeParse({ verdicts: [{ tradeId: 'trd_A', verdict: 'HOLD', cites: ['trd_01ABC'], reason: 'x' }] }).success).toBe(false);
+    expect(GuardianOutput.safeParse({ verdicts: [{ tradeId: 'trd_A', verdict: 'HOLD', cites: [], reason: 'x' }] }).success).toBe(true);
   });
   it('exactly one verdict per setup', () => {
     expect(guardianRules(batch(), { verdicts: [] })).toMatch(/exactly one verdict per SETUP/);
