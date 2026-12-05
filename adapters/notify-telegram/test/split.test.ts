@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { MESSAGE_LIMIT, splitHtml } from '../src/index.ts';
+import { MESSAGE_LIMIT, splitHtml, visibleLength } from '../src/index.ts';
 
 /** Tags balance and nest within the chunk (what Telegram's HTML parser requires). */
 function balanced(html: string): boolean {
@@ -71,5 +71,13 @@ describe('splitHtml', () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('visibleLength', () => {
+  it('counts text as Telegram does after parsing: tags are free, an entity is one character', () => {
+    expect(visibleLength('<b>LONG</b> <code>100</code>')).toBe(8);
+    expect(visibleLength('a &lt; b &amp;&#39;')).toBe(8);
+    expect(visibleLength('plain')).toBe(5);
   });
 });

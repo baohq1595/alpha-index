@@ -2,19 +2,20 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
-  DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
+  DAY_MS, lastClosedBarClose, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
 import { CardRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
-import { snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
+import { overlay, snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { deskCommands, journalClosedTrades, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference } from '@alpha/plan';
+import { deskCommands, journalClosedTrades, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
+import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
 import { contextSources } from './context.ts';
 import { createApp, type FeedHealth } from './http.ts';
@@ -43,6 +44,11 @@ export interface AnalysisHook {
   close(): Promise<void>;
 }
 export const noAnalysis: AnalysisHook = { healthy: () => false, onBarClose: async () => {}, levels: () => [], close: async () => {} };
+
+/** CHART_RENDERER picks the adapter that draws card charts; 'none' sends cards as text. */
+export function chartRenderer(name: Config['CHART_RENDERER']): ChartRenderer | undefined {
+  return name === 'canvas' ? new CanvasChartRenderer() : undefined;
+}
 
 /** Venue ids from config map to adapter kinds here, in the composition root only. */
 const VENUE_KINDS: Record<string, BinanceKind> = { 'binance-usdm': 'usdm', 'binance-spot': 'spot' };
@@ -297,6 +303,9 @@ export function createRuntime(cfg: Config, deps: {
     const paper = new PaperExecution({ venue: id, capabilities: binanceVenueCapabilities.usdm, instruments, fees: trading, clock, books: v.data });
     const store = new BrokerStore(trading.db);
     const broker = new TradeBroker({ mode: 'paper', execution: paper, store, clock, instruments });
+    // a card's chart draws the levels the plan view prints (the same ids the render and the web chart show)
+    const renderer = chartRenderer(cfg.CHART_RENDERER);
+    const chart: DeskChart | undefined = renderer && { renderer, levels: (i, t) => overlay(snapshot(snapshotSources, i, t), 'plan').levels };
     const plan = new PlanDesk({
       sources: {
         market, trading, store, mark: (i) => marks.get(i),
@@ -306,6 +315,7 @@ export function createRuntime(cfg: Config, deps: {
       },
       cards: cardRepo, signals, families, broker, clock, log,
       notify: async (m) => { await alerts?.push(m); },
+      ...(chart ? { chart } : {}),
     });
     // the setup guardian (WP-17): typed events on open trades, protective actions by rule, alerts with cooldowns
     const guardian = new Guardian({
@@ -315,7 +325,7 @@ export function createRuntime(cfg: Config, deps: {
       notify: async (m) => { await alerts?.push(m); },
     });
     desk = { venue: id, plan, paper, broker, store, guardian };
-    log.info({ venue: id, instruments: instruments.length }, 'paper desk ready');
+    log.info({ venue: id, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, 'paper desk ready');
   }
 
   /**

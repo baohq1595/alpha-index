@@ -54,6 +54,12 @@ describe('config', () => {
     expect(c.OWNER_TELEGRAM_USER_ID).toBeUndefined();
     expect(() => loadConfig({ ...base, NOTIFIERS: 'telegram', TELEGRAM_BOT_TOKEN: '', OWNER_TELEGRAM_USER_ID: '' })).toThrow(/OWNER_TELEGRAM_USER_ID/);
   });
+  it('CHART_RENDERER: canvas by default, empty or none turns card charts off, anything else stops startup', () => {
+    expect(loadConfig(base).CHART_RENDERER).toBe('canvas');
+    expect(loadConfig({ ...base, CHART_RENDERER: '' }).CHART_RENDERER).toBe('none');
+    expect(loadConfig({ ...base, CHART_RENDERER: 'none' }).CHART_RENDERER).toBe('none');
+    expect(() => loadConfig({ ...base, CHART_RENDERER: 'quickchart' })).toThrow(/CHART_RENDERER/);
+  });
   it('applies defaults', () => {
     const c = loadConfig(base);
     expect(c.MODE).toBe('paper');
