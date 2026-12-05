@@ -34,7 +34,14 @@ export interface TradeRow {
   netPnl: Decimal | null;
   grossR: number | null;
   netR: number | null;
+  /** journal (WP-20), filled after the close: delay cost, worst and best excursion in R, and whether the plan's exits ran */
+  delayCostR: number | null;
+  maeR: number | null;
+  mfeR: number | null;
+  followedPlan: boolean | null;
 }
+
+export interface JournalFields { delayCostR: number; maeR: number | null; mfeR: number | null; followedPlan: boolean | null }
 
 export interface OrderRow {
   id: string;
@@ -97,6 +104,8 @@ function tradeRow(r: Row): TradeRow {
     openedAt: (r.opened_at as number) ?? null, closedAt: (r.closed_at as number) ?? null, exitReason: (r.exit_reason as ExitReason) ?? null,
     grossPnl: dec(r.gross_pnl), feeEntry: dec(r.fee_entry), feeExit: dec(r.fee_exit), slipEntry: dec(r.slip_entry), slipExit: dec(r.slip_exit),
     fundingTotal: dec(r.funding_total), netPnl: dec(r.net_pnl), grossR: (r.gross_r as number) ?? null, netR: (r.net_r as number) ?? null,
+    delayCostR: (r.delay_cost_r as number) ?? null, maeR: (r.mae_r as number) ?? null, mfeR: (r.mfe_r as number) ?? null,
+    followedPlan: r.followed_plan === null || r.followed_plan === undefined ? null : r.followed_plan === 1,
   };
 }
 
@@ -164,6 +173,21 @@ export class BrokerStore {
       params.push(venue);
     }
     return (this.db.prepare(sql + ' ORDER BY id').all(...params) as Row[]).map(tradeRow);
+  }
+
+  /** Closed trades with closed_at in [from, to], oldest first. */
+  closedTrades(from: number, to: number): TradeRow[] {
+    return (this.db.prepare("SELECT * FROM trades WHERE state='closed' AND closed_at BETWEEN ? AND ? ORDER BY closed_at, id").all(from, to) as Row[]).map(tradeRow);
+  }
+
+  /** Closed trades the journal has not filled yet (delay_cost_r is always set by it). */
+  unjournaled(limit = 100): TradeRow[] {
+    return (this.db.prepare("SELECT * FROM trades WHERE state='closed' AND delay_cost_r IS NULL ORDER BY closed_at, id LIMIT ?").all(limit) as Row[]).map(tradeRow);
+  }
+
+  setJournal(id: string, j: JournalFields): void {
+    this.db.prepare('UPDATE trades SET delay_cost_r=?, mae_r=?, mfe_r=?, followed_plan=? WHERE id=?')
+      .run(j.delayCostR, j.maeR, j.mfeR, j.followedPlan === null ? null : j.followedPlan ? 1 : 0, id);
   }
 
   orders(tradeId: string): OrderRow[] {

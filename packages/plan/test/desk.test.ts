@@ -7,7 +7,7 @@ import { buildLevels } from '@alpha/analysis';
 import { snapshot } from '@alpha/snapshot';
 import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
 import { capabilities } from '../../broker/test/helpers.ts';
-import { cardHtml, deskCommands, manageExits, parseCardButton, PlanDesk } from '../src/index.ts';
+import { cardHtml, deskCommands, journalClosedTrades, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
 
 const VENUE = 'binance-usdm';
 const BTC_ID = 'binance-usdm:BTCUSDT' as InstrumentId;
@@ -241,6 +241,41 @@ describe('Telegram paper approvals', () => {
     // a second tap cannot act twice
     expect((await tap(cmds, msg.buttons![0]!.data)).html).toMatch(/already executed/);
     expect(approve.action).toBe('a');
+  }, 60_000);
+
+  it('journal: the tap latency becomes a delay cost; an owner close is not the plan; /pnl adds it up (WP-20)', async () => {
+    const s = setup();
+    const { cmds, msg, card, next } = await ownerCard(s);
+    // the price runs 0.1% away from the card while the owner takes 42 s to tap
+    await s.at(s.clock.now() + 42_000, next.open.mul(1.001));
+    await tap(cmds, msg.buttons![0]!.data);
+    const tradeId = s.cards.get(card.id)!.tradeId!;
+    await s.at(s.clock.now() + 3_600_000, next.open.mul(1.004));
+    await s.broker.closeTrade(tradeId, 'owner');
+    await s.broker.idle();
+    expect(s.store.trade(tradeId)!.state).toBe('closed');
+    expect(journalClosedTrades({ store: s.store, cards: s.cards, market: s.market })).toBe(1);
+    expect(journalClosedTrades({ store: s.store, cards: s.cards, market: s.market })).toBe(0); // once
+    const t = s.store.trade(tradeId)!;
+    const en = s.store.fills(tradeId).filter((f) => f.role === 'en');
+    const qty = en.reduce((a, f) => a + f.qty.toNumber(), 0);
+    const rUnit = t.riskAmount.toNumber() / qty;
+    // delay = (mid at the tap − card entry) in R, by hand
+    const expected = (en[0]!.midAtDecision!.toNumber() - Number(card.entryPrice)) / rUnit;
+    expect(expected).toBeGreaterThan(0);
+    expect(t.delayCostR).toBeCloseTo(expected, 3);
+    expect(t.followedPlan).toBe(false);
+    expect(t.mfeR).toBeGreaterThan(0); // the exit was above the entry
+    expect(t.maeR).toBeLessThanOrEqual(0);
+    const p = pnlSummary(s.store, s.clock.now(), 7);
+    expect(p).toMatchObject({ trades: 1, followed: 0, judged: 1 });
+    expect(p.netUsd).toBeCloseTo(t.netPnl!.toNumber(), 6);
+    expect(p.feesUsd).toBeCloseTo(t.feeEntry!.plus(t.feeExit!).toNumber(), 6);
+    expect(p.delayCostR).toBeCloseTo(t.delayCostR!, 6);
+    const html = pnlHtml(p, 'paper');
+    expect(html).toContain('1 closed trade');
+    expect(html).toContain('Plan followed on 0 of 1');
+    expect(html).toMatch(/Waiting for approval: −0\.\d\d R/);
   }, 60_000);
 
   it('refuses an approval after the 10-minute TTL', async () => {

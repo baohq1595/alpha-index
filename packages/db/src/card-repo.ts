@@ -96,6 +96,11 @@ export class CardRepo {
   }
 
   /** pending cards whose TTL has passed */
+  byTrade(tradeId: string): CardRow | undefined {
+    const r = this.db.prepare('SELECT * FROM plan_cards WHERE trade_id=?').get(tradeId) as Row | undefined;
+    return r ? toCard(r) : undefined;
+  }
+
   expiredPending(now: number): CardRow[] {
     return (this.db.prepare("SELECT * FROM plan_cards WHERE status='pending' AND expires_at < ? ORDER BY expires_at").all(now) as Row[]).map(toCard);
   }

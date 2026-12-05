@@ -12,7 +12,7 @@ import { snapshot, type LevelInput, type SnapshotSources } from '@alpha/snapshot
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { deskCommands, ledgerFamilies, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference } from '@alpha/plan';
+import { deskCommands, journalClosedTrades, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, type BacktestReference } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { ContextSync } from '@alpha/context';
@@ -76,6 +76,7 @@ export function createRuntime(cfg: Config, deps: {
   trading.seedDefaults(clock.now());
   const signals = new SignalRepo(trading.db);
   const ledger = new LedgerRepo(trading.db);
+  const cardRepo = new CardRepo(trading.db);
   const families = deps.families ?? ALL_FAMILIES;
   registerFamilies(signals, families, clock.now());
   const analysis = deps.analysis?.(market) ?? noAnalysis;
@@ -303,7 +304,7 @@ export function createRuntime(cfg: Config, deps: {
         // level exits read the same levels the snapshot (and so the render and the chart) shows
         levels: (i, t) => snapshot(snapshotSources, i, t).levels.items,
       },
-      cards: new CardRepo(trading.db), signals, families, broker, clock, log,
+      cards: cardRepo, signals, families, broker, clock, log,
       notify: async (m) => { await alerts?.push(m); },
     });
     // the setup guardian (WP-17): typed events on open trades, protective actions by rule, alerts with cooldowns
@@ -344,10 +345,13 @@ export function createRuntime(cfg: Config, deps: {
   let ledgerDay = -1;
   /** once a day after 00:10 UTC (and once at startup when that time has passed): stats, gate and kill rules */
   async function ledgerJob(): Promise<void> {
+    if (!desk) return;
+    const d = desk;
+    // the journal (WP-20) runs every minute: closed trades get delay cost, MAE/MFE and plan adherence
+    await job('journal', async () => void journalClosedTrades({ store: d.store, cards: cardRepo, market, log }));
     const now = clock.now();
     const day = Math.floor((now - LEDGER_AT_MS) / DAY_MS);
-    if (day === ledgerDay || !desk) return;
-    const d = desk;
+    if (day === ledgerDay) return;
     await job('ledger-stats', async () => {
       runLedgerJob({
         market, store: d.store, ledger, signals, families, now, riskPct: trading.riskConfig().config.baseRiskPct,
@@ -372,6 +376,8 @@ export function createRuntime(cfg: Config, deps: {
     router.on('scorecard', async () => ({ html: scorecardHtml(ledger, signals) }), 'family results, gate and kill rules');
     if (desk) {
       const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
+      const s = desk.store;
+      router.on('pnl', async (cmd) => ({ html: pnlHtml(pnlSummary(s, clock.now(), pnlWindow(cmd.args)), cfg.MODE) }), 'net PnL in R and USD with fees, slippage, funding [7d|30d|all]');
       router.on('plan', c.plan, 'plan card for a symbol, sent with Approve / Reject (paper)').on('callback', c.callback);
     }
     notifier.onCommand(router.handle);

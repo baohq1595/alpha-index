@@ -16,8 +16,8 @@ R0 (Foundations) code is built, plus WP-47/48/49 (the TA-Lib analysis engine), W
 WP-12 code (`trend@1.0.0` + backtest runner), the core of WP-18 (family statistics and the promotion gate in every
 backtest report), WP-14 (risk engine), WP-16 (plan builder, plan cards, paper auto-execution, Telegram paper
 approvals) WP-50 (render 4, level exits, chart overlays with the render's ids, token cost measured), WP-15 (event-risk
-blocks: listing age, delisting notices, token unlocks), WP-17 (setup guardian) and the rest of WP-18 (daily ledger job,
-kill rules, Scorecard screen, `/scorecard`) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
+blocks: listing age, delisting notices, token unlocks), WP-17 (setup guardian), the rest of WP-18 (daily ledger job,
+kill rules, Scorecard screen, `/scorecard`), WP-20 (journal, `/pnl`) and WP-39 (context sources, fear-greed) from R1, and the archive loader for old delisted perps (no survivorship bias in backtests). The full
 perp_core backtest waits for the full backfill run. R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
@@ -57,6 +57,7 @@ Checks at the WP-50 commit:
 | 11 | Signal family framework: `SignalFamily`, registry with frozen versions and `n_trials`, lifecycle, scanner, lookahead check | Done | WP-11 | a deliberately leaky family fails `checkNoLookahead`; a changed definition under an old version is refused |
 | 12 | `trend@1.0.0`, backtest runner on the paper broker with a simulated clock, `analysis-backfill` and `backtest` tools | Built; full perp_core run pending the backfill | WP-12 | trend signals equal an independent count over 5 years of ETH; lookahead check on real signals; runner: hand-checked fills and costs, a later bar never changes an earlier trade, delisting exit; 5-coin smoke run 58 s |
 | 18 (core) | `packages/ledger`: describe stats, block bootstrap CI, 2× costs, daily MTM returns, Sharpe, DSR, beta-adjusted alpha vs BTC (Newey–West), placebo, promotion gate; in every backtest report | Built: daily ledger job (stats, gate, kill rules on paper/live trades), `/api/ledger/families`, owner status changes gated on a passed gate, `/scorecard`, Scorecard screen | WP-18 | DSR = 0.900 on the paper's worked example; alpha, HAC errors, skew, kurtosis match statsmodels/scipy; 20 trades hand-checked in `describe`; the placebo simulator replays every runner trade (same exit, time, price; net R within 0.001) |
+| 20 | Journal: `journalClosedTrades` fills `delay_cost_r` (from the card price to the mid at the tap, `approvals.latency_ms` later), `mae_r`/`mfe_r` (finest stored bars inside the trade + fills), `followed_plan` (by exit reason); runs every minute; `/pnl [7d\|30d\|all]` (net USD and R, fees, slippage, funding, delay, plan adherence, by strategy) | Done | WP-20 | desk case: a 42 s tap while the price moves 0.1% → the hand-computed delay cost in R, an owner close → not the plan, `/pnl` totals equal the trade's columns; unit cases for long/short excursions, delay sign, every exit reason |
 | 14 | Risk engine: `checkDraft` (13 checks in the design order, 24 rejection codes, multipliers), trading-state machine and store, `risk_config` keys and validation | Done (wired by WP-16) | WP-14 | every code has a unit case; one card hand-checked; fast-check: an approved card never breaks a limit (≈8% of 2,000 random drafts approved), HALTED/REDUCING approve nothing, HALTED leaves only by a clean /resume |
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
@@ -480,6 +481,23 @@ Changes, web only (the render and the copilot still use the ids and codes):
   average R, 95% range, gate checks passed, warning); a click shows each gate check as a sentence with its value,
   the kill reasons, and a "Start paper trading" button for research families. `/scorecard` in Telegram sends the same table.
 
+### Journal and /pnl (WP-20)
+
+- `packages/plan/src/journal.ts`. The server runs `journalClosedTrades` every minute (job `journal`); it fills each
+  closed trade once (`delay_cost_r` is always written, so it marks the trade as done).
+- **R unit** = risk amount / quantity, the same unit as `net_r`.
+- **Delay cost** = the adverse move from the card's entry price (the price when the card was made) to the entry
+  fill's mid-at-decision (the price `approvals.latency_ms` later, at the tap), in R. Positive is a cost. Slippage is
+  measured from that later mid, so the two never count the same move. Auto paper trades: 0.
+- **MAE / MFE**: worst (≤ 0) and best (≥ 0) move from the average entry, on the finest stored bars that lie wholly
+  inside the trade (15m in the live store) plus the fill prices. Moves inside the partial bars at entry and exit are
+  missed, so they can be understated but never overstated.
+- **Plan followed**: yes for stop, target, trail, time, rule, delisting, emergency; no for owner, panic,
+  liquidation (the stop should have gone first), ADL, external. The desk cannot move a stop by hand yet, so a
+  manual close is the only owner deviation it can see.
+- **`/pnl [7d|30d|N|all]`** (owner only, default 7 days): net USD and R, before-cost result, fees, slippage and
+  funding as costs, total delay cost, plan followed on x of n, average MAE/MFE, and one line per strategy.
+
 ### Delisted perps (archive loader)
 
 - exchangeInfo omits USDT-M perps delisted before mid-2022, so the live API alone gives a 2021–2022 universe of
@@ -552,7 +570,7 @@ Work to pick up, roughly in order of importance.
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → ~~WP-18~~ done → then the rest of the R1 build plan (WP-19/20, WP-13, WP-39, WP-40). Spike S10 (hosting) should be
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → ~~WP-18~~ done → ~~WP-20~~ done → ~~WP-39~~ done → then the rest of the R1 build plan (WP-19, WP-13, WP-40). Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
 ## Repository map
