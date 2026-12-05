@@ -12,6 +12,20 @@ export const DEFAULT_FEES: Array<{ venue: VenueId; liquidity: 'maker' | 'taker';
   { venue: 'binance-spot', liquidity: 'taker', rate: '0.001', bnbDiscount: 0.25 },
 ];
 
+/**
+ * LLM prices, USD per 1M tokens (R2 step 0). Gemini paid tier, Standard, from ai.google.dev/pricing and the per-model
+ * pages read on 3 Dec 2026 (research notes, hyperliquid_gemini_facts.md B1). Output includes thinking tokens.
+ * gemini-3.8-flash doubles on 1 Jan 2027, so it has a second dated row. Prices change often: add a dated row, never
+ * edit one (llm_calls cost is computed from the row in force at the call).
+ */
+export const DEFAULT_LLM_PRICES: Array<{ provider: string; model: string; effectiveFrom: number; input: number; cached: number; output: number }> = [
+  { provider: 'gemini', model: 'gemini-3.1-flash-lite', effectiveFrom: 0, input: 0.25, cached: 0.025, output: 1.5 },
+  { provider: 'gemini', model: 'gemini-3.5-flash-lite', effectiveFrom: 0, input: 0.3, cached: 0.03, output: 2.5 },
+  { provider: 'gemini', model: 'gemini-3.8-flash', effectiveFrom: 0, input: 0.75, cached: 0.075, output: 3.75 },
+  { provider: 'gemini', model: 'gemini-3.8-flash', effectiveFrom: Date.UTC(2027, 0, 1), input: 1.5, cached: 0.15, output: 7.5 },
+  { provider: 'gemini', model: 'gemini-4-hydrogen', effectiveFrom: 0, input: 1.5, cached: 0.075, output: 7.5 },
+];
+
 /** Default risk_config v1 (design: Risk engine). Every change is a new version. */
 export const DEFAULT_RISK_CONFIG = {
   baseRiskPct: 0.5, maxRiskPct: 1, heatCapPct: 3, dailyLossR: 3, weeklyLossR: 6, maxNewEntriesPerDay: 6,
@@ -34,7 +48,16 @@ export class TradingRepo {
       for (const f of DEFAULT_FEES) fee.run(f.venue, f.liquidity, f.rate, f.bnbDiscount);
       this.db.prepare('INSERT OR IGNORE INTO risk_config (version, config_json, changed_by, changed_at) VALUES (1,?,?,?)')
         .run(JSON.stringify(DEFAULT_RISK_CONFIG), 'seed', now);
+      const price = this.db.prepare('INSERT OR IGNORE INTO llm_prices (provider, model, effective_from, usd_per_m_input, usd_per_m_cached, usd_per_m_output) VALUES (?,?,?,?,?,?)');
+      for (const p of DEFAULT_LLM_PRICES) price.run(p.provider, p.model, p.effectiveFrom, p.input, p.cached, p.output);
     });
+  }
+
+  /** USD per 1M tokens for a provider's model, in force at t; undefined when no row covers it. */
+  llmPrice(provider: string, model: string, t: number): { input: number; cached: number; output: number } | undefined {
+    const r = this.db.prepare('SELECT usd_per_m_input, usd_per_m_cached, usd_per_m_output FROM llm_prices WHERE provider=? AND model=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1')
+      .get(provider, model, t) as Row | undefined;
+    return r && { input: r.usd_per_m_input as number, cached: r.usd_per_m_cached as number, output: r.usd_per_m_output as number };
   }
 
   /** Fee rate for a venue and liquidity side, effective at t. */

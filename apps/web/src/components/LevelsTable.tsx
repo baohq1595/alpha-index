@@ -12,18 +12,20 @@ interface Props {
   pxRef: string | null;
   /** ids the chart draws (the plan view's levels) */
   onChart: Set<string>;
+  /** full id -> the short ref the render and the copilot print (render 7) */
+  refs?: Record<string, string>;
   now: number;
   error: string | null;
 }
 
-function LevelRow({ row, onChart }: { row: Row; onChart: Set<string> }) {
+function LevelRow({ row, onChart, refs }: { row: Row; onChart: Set<string>; refs?: Record<string, string> }) {
   const lead = row.items[0]!;
   const drawn = row.items.some((l) => onChart.has(l.id));
   const tested = Math.max(...row.items.map((l) => l.touches));
   // a floor the price has fallen through now sits above it (and a broken ceiling below): say so, the colour alone misleads
   const side = levelSide(lead.kind);
   const broken = (side === 'sup' && row.distPct >= 0) || (side === 'res' && row.distPct < 0);
-  const tip = row.items.map((l) => `${levelName(l.kind)} (${tfName(l.tf)}): ${levelAbout(l.kind)} [${l.id}]`).join('\n');
+  const tip = row.items.map((l) => `${levelName(l.kind)} (${tfName(l.tf)}): ${levelAbout(l.kind)} [${refs?.[l.id] ?? l.id}]`).join('\n');
   return (
     <tr className="border-t border-zinc-900 hover:bg-zinc-900/60" title={tip}>
       <td className="py-1.5 pl-3 pr-1 align-top">
@@ -46,7 +48,7 @@ function LevelRow({ row, onChart }: { row: Row; onChart: Set<string> }) {
   );
 }
 
-export function LevelsTable({ levels, asOf, stale, pxRef, onChart, now, error }: Props) {
+export function LevelsTable({ levels, asOf, stale, pxRef, onChart, refs, now, error }: Props) {
   const [all, setAll] = useState(false);
   const priceRow = useRef<HTMLTableRowElement>(null);
   // expanding adds far levels above the price: keep the price row in view
@@ -75,7 +77,7 @@ export function LevelsTable({ levels, asOf, stale, pxRef, onChart, now, error }:
             {above.length > 0 && (
               <tr><td colSpan={4} className="px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-zinc-500">Above the price</td></tr>
             )}
-            {above.map((r) => <LevelRow key={r.items[0]!.id} row={r} onChart={onChart} />)}
+            {above.map((r) => <LevelRow key={r.items[0]!.id} row={r} onChart={onChart} refs={refs} />)}
             {pxRef && (
               <tr ref={priceRow} className="bg-sky-950/60">
                 <td colSpan={2} className="px-3 py-1.5 font-semibold text-sky-200">Price now</td>
@@ -86,7 +88,7 @@ export function LevelsTable({ levels, asOf, stale, pxRef, onChart, now, error }:
             {below.length > 0 && (
               <tr><td colSpan={4} className="px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-zinc-500">Below the price</td></tr>
             )}
-            {below.map((r) => <LevelRow key={r.items[0]!.id} row={r} onChart={onChart} />)}
+            {below.map((r) => <LevelRow key={r.items[0]!.id} row={r} onChart={onChart} refs={refs} />)}
             {levels.length === 0 && !error && (
               <tr><td colSpan={4} className="px-3 py-2 text-zinc-500">No levels yet.</td></tr>
             )}

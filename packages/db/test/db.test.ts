@@ -91,6 +91,19 @@ describe('migrations', () => {
     expect((db.prepare('PRAGMA table_info(family_stats)').all() as Array<{ name: string }>).map((c) => c.name)).toContain('detail_json');
     db.close();
   });
+  it('apply trading 0005 on a copy of the 0004 schema: the LLM output tables exist and keep their checks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'paper.db');
+    const all = loadMigrations('trading');
+    openDb(path, 'trading', all.slice(0, 4)).close();
+    const db = openDb(path, 'trading', all);
+    expect(schemaVersion(db)).toBe(all.length);
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((r) => r.name);
+    expect(tables).toEqual(expect.arrayContaining(['llm_memo', 'briefs', 'audits', 'chat_messages']));
+    expect(() => db.prepare("INSERT INTO briefs (id, slot, t, render_version, text, source, created_at) VALUES ('b1', 'noon', 0, 7, 'x', 'llm', 0)").run()).toThrow(/CHECK/);
+    expect(() => db.prepare("INSERT INTO llm_memo (memo_key, feature, llm_call_id, output_json, created_at) VALUES ('k', 'guardian', 'no-such-call', '{}', 0)").run()).toThrow(/FOREIGN KEY/);
+    db.close();
+  });
   it('newer-DB guard refuses to start', () => {
     const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
     const path = join(dir, 'market.db');
@@ -164,5 +177,15 @@ describe('trading repo', () => {
     expect(t.tradingState()).toBe('ACTIVE');
     t.setTradingState('HALTED', 'panic', 'owner', 5);
     expect(t.tradingState()).toBe('HALTED');
+  });
+  it('seeds LLM prices once and reads the row in force at t', () => {
+    const t = new TradingRepo(openDb(':memory:', 'trading'));
+    t.seedDefaults(0);
+    t.seedDefaults(0);
+    expect((t.db.prepare('SELECT COUNT(*) AS n FROM llm_prices').get() as { n: number }).n).toBe(5);
+    expect(t.llmPrice('gemini', 'gemini-3.1-flash-lite', Date.UTC(2026, 11, 5))).toEqual({ input: 0.25, cached: 0.025, output: 1.5 });
+    expect(t.llmPrice('gemini', 'gemini-3.8-flash', Date.UTC(2026, 11, 31, 23, 59))?.input).toBe(0.75);
+    expect(t.llmPrice('gemini', 'gemini-3.8-flash', Date.UTC(2027, 0, 1))?.input).toBe(1.5);
+    expect(t.llmPrice('gemini', 'no-such-model', 0)).toBeUndefined();
   });
 });

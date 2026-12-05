@@ -2,6 +2,7 @@ import type { Level, StructureEvent } from '@alpha/core';
 import { barsAgo } from './build.ts';
 import { sha256 } from './canonical.ts';
 import { canon, fixed, hms, iso, money, pct, pricePct } from './format.ts';
+import { refOf } from './refs.ts';
 import type { Block, MtfRow, Snapshot, View } from './types.ts';
 
 /**
@@ -11,8 +12,10 @@ import type { Block, MtfRow, Snapshot, View } from './types.ts';
  * no schedule is stored (it said "none"), adds the team+investor total, and a delist notice carries its date.
  * 6 (WP-39): a `sentiment:` line (market-wide fear and greed) in the plan view and the brief; "unknown" when no context
  * source has a block. The source's name is not printed, so swapping sources leaves the text unchanged.
+ * 7 (R2 step 0): level and event ids print as short refs (letter + 6 hex, longer only on a clash in the snapshot,
+ * see refs.ts); stored ids are unchanged and `resolveRef` maps a ref back.
  */
-export const RENDER_VERSION = 6;
+export const RENDER_VERSION = 7;
 export const PLAN_LEVELS = 8;
 const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
 
@@ -100,14 +103,14 @@ function mtfCsv(r: MtfRow): string {
 function levelText(l: Level, s: Snapshot): string {
   // the source event id stays in the snapshot, not the text: at ~8 tokens an id it cost ~40 tokens per plan view (WP-50 measurement)
   const extra = l.touches > 1 ? `${l.tf},${l.touches} touches` : l.tf;
-  return `${l.id} ${l.kind} ${pricePct(l.price, s.pxRef)} (${extra})`;
+  return `${refOf(s, l.id)} ${l.kind} ${pricePct(l.price, s.pxRef)} (${extra})`;
 }
 const levelsLine = (s: Snapshot, items: Level[]): string =>
   `levels: ${items.length ? items.map((l) => levelText(l, s)).join(' | ') : 'none'} ${stamp(s, s.levels)}`;
 
 function eventText(e: StructureEvent, s: Snapshot): string {
   const n = barsAgo(e, s.t);
-  return `${e.id} ${e.kind} ${e.tf} ${pricePct(e.price, s.pxRef)} (${n} bar${n === 1 ? '' : 's'} ago)`;
+  return `${refOf(s, e.id)} ${e.kind} ${e.tf} ${pricePct(e.price, s.pxRef)} (${n} bar${n === 1 ? '' : 's'} ago)`;
 }
 const structureLine = (s: Snapshot, evs: StructureEvent[]): string =>
   `structure: ${evs.length ? evs.map((e) => eventText(e, s)).join(' | ') : 'none'} ${stamp(s, s.structure)}`;
@@ -153,10 +156,10 @@ function decisive(s: Snapshot): string[] {
   const p = s.position;
   if (p) {
     const liq = p.liqDistPct === null ? 'n/a' : pct(p.liqDistPct);
-    const tgts = p.targetLevelIds.map((id, i) => ` tgt${i + 1}=${id}`).join('');
-    out.push(`position: ${p.id} ${p.side} entry=${pricePct(p.entry, s.pxRef)} stop=${p.stopLevelId}${tgts} R_open=${fixed(p.rOpen, 2, true)} liq_dist=${liq} risk=${p.riskPct.toFixed(2)}%`);
+    const tgts = p.targetLevelIds.map((id, i) => ` tgt${i + 1}=${refOf(s, id)}`).join('');
+    out.push(`position: ${p.id} ${p.side} entry=${pricePct(p.entry, s.pxRef)} stop=${refOf(s, p.stopLevelId)}${tgts} R_open=${fixed(p.rOpen, 2, true)} liq_dist=${liq} risk=${p.riskPct.toFixed(2)}%`);
   }
-  if (s.plan) out.push(`invalidation: ${JSON.stringify(s.plan.invalidation)} (${s.plan.levelId})`);
+  if (s.plan) out.push(`invalidation: ${JSON.stringify(s.plan.invalidation)} (${refOf(s, s.plan.levelId)})`);
   return out;
 }
 

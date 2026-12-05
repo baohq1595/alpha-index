@@ -1,10 +1,12 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { D, lastClosedBarClose, MARKET_WIDE, pctFrom, TF_MS, type Instrument, type Level, type StructureEvent, type Tf } from '@alpha/core';
 import { MarketRepo, openDb } from '@alpha/db';
-import { canonicalJson, overlay, render, renderBrief, RENDER_VERSION, snapshot, snapshotHash, type LevelInput, type Snapshot, type SnapshotSources } from '../src/index.ts';
+import { canonicalJson, overlay, refOf, render, renderBrief, RENDER_VERSION, resolveRef, snapshot, snapshotHash, type LevelInput, type Snapshot, type SnapshotSources } from '../src/index.ts';
 
+const sha = (x: string) => createHash('sha256').update(x).digest('hex');
 const V = 'analysis@1.0.0';
 const T = Date.UTC(2026, 11, 3, 8, 15, 4); // 08:15:04Z
 const inst: Instrument = {
@@ -145,7 +147,7 @@ const views = (s: Snapshot) => ({
 
 describe('renderer v6 golden files', () => {
   const s = snapshot(sources(seed()), inst.id, T);
-  it('is render 6', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=6 \|/));
+  it('is render 7', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=7 \|/));
   for (const [name, text] of Object.entries(views(s))) it(name, () => golden(name, text));
 });
 
@@ -212,6 +214,36 @@ describe('overlay: what the chart draws is what the view prints', () => {
     expect(o.events.map((e) => e.kind)).toEqual(['sweep_low', 'bos_up', 'choch_down']);
     expect(o.events.map((e) => e.kind)).not.toContain('swing_low');
     expect(render(s, 'plan').text).toContain('L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches)');
-    expect(RENDER_VERSION).toBe(6);
+    expect(RENDER_VERSION).toBe(7);
+  });
+});
+
+describe('short refs on real hash ids (render 7)', () => {
+  const base = snapshot(sources(seed()), inst.id, T);
+  // the fixture uses short test ids; give every level and event a hash id like the stored ones
+  const full = (id: string) => (id.startsWith('L') ? 'L' : 'E') + sha(id).slice(0, id.startsWith('L') ? 10 : 12);
+  const s: Snapshot = {
+    ...base,
+    levels: { ...base.levels, items: base.levels.items.map((l) => ({ ...l, id: full(l.id) })) },
+    structure: { ...base.structure, recent: base.structure.recent.map((e) => ({ ...e, id: full(e.id), levelId: e.levelId && full(e.levelId) })) },
+  };
+  for (const view of ['plan', 'triage'] as const) {
+    it(`${view}: prints refs, and they map back to the overlay's full ids`, () => {
+      const o = overlay(s, view);
+      const lines = render(s, view).text.split('\n');
+      const line = (k: string) => lines.find((l) => l.startsWith(k))!;
+      const levelRefs = idsIn(line('levels:'), 'L');
+      const eventRefs = idsIn(line('structure:'), 'E');
+      expect(levelRefs).toEqual(o.levels.map((l) => refOf(s, l.id)));
+      expect(eventRefs).toEqual(o.events.map((e) => refOf(s, e.id)));
+      for (const r of [...levelRefs, ...eventRefs]) expect(r).toHaveLength(7);
+      expect(levelRefs.map((r) => resolveRef(s, r))).toEqual(o.levels.map((l) => l.id));
+      expect(eventRefs.map((r) => resolveRef(s, r))).toEqual(o.events.map((e) => e.id));
+    });
+  }
+  it('a full id resolves to itself; an unknown ref to nothing', () => {
+    const id = s.levels.items[0]!.id;
+    expect(resolveRef(s, id)).toBe(id);
+    expect(resolveRef(s, 'Lffffff')).toBeUndefined();
   });
 });

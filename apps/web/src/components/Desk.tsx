@@ -45,7 +45,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   // Fetched data is tagged with the market it belongs to, so a switch never shows old data under the new name.
   const [series, setSeries] = useState<{ key: string; bars: ChartBar[] } | null>(null);
   const [barsError, setBarsError] = useState<string | null>(null);
-  const [snapState, setSnapState] = useState<{ instrument: string; snapshot: SnapshotResponse['snapshot']; overlay: SnapshotResponse['overlay'] } | null>(null);
+  const [snapState, setSnapState] = useState<{ instrument: string; snapshot: SnapshotResponse['snapshot']; overlay: SnapshotResponse['overlay']; refs?: SnapshotResponse['refs'] } | null>(null);
   const [snapError, setSnapError] = useState<string | null>(null);
   const [tick, setTick] = useState<ChartTick | null>(null);
   const [lastPrice, setLastPrice] = useState<string | null>(null);
@@ -113,7 +113,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       if (!instrument) return;
       try {
         const res = await api.snapshot(instrument, signal);
-        setSnapState({ instrument, snapshot: res.snapshot, overlay: res.overlay });
+        setSnapState({ instrument, snapshot: res.snapshot, overlay: res.overlay, refs: res.refs });
         setSnapError(null);
       } catch (e) {
         if (!isAbort(e)) setSnapError(`snapshot: ${errMsg(e)}`);
@@ -219,6 +219,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
             stale={snap?.levels.stale ?? false}
             pxRef={snap?.pxRef ?? null}
             onChart={onChart}
+            refs={snapState?.instrument === instrument ? snapState.refs : undefined}
             now={now}
             error={snapError}
           />

@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { AppError, isTf, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
-import { canonicalJson, overlay, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
+import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { SseHub } from './sse.ts';
 
 export interface FeedHealth { venue: string; connected: boolean; lastEventAgeMs: number | null; stale: string[] }
@@ -112,6 +112,7 @@ export function createApp(d: ServerDeps): express.Express {
     res.json({
       snapshot: JSON.parse(canonicalJson(s)), rendered: r.text, hash: r.hash, renderVersion: r.renderVersion,
       overlay: JSON.parse(canonicalJson({ levels: o.levels, events: o.events })),
+      refs: Object.fromEntries([...refMap(s)].sort(([a], [b]) => a.localeCompare(b))),
     });
   });
 

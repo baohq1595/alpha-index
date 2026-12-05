@@ -87,6 +87,8 @@ export interface SnapshotResponse {
   hash: string;
   renderVersion: number;
   overlay: Overlay;
+  /** full level/event id -> the short ref the rendered text prints (render 7) */
+  refs?: Record<string, string>;
 }
 
 // /stream event payloads

@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-04 (branch `main`, pushed to github.com/baohq1595/alpha-index).
+- Last updated: 2026-12-05 (branch `main`, pushed to github.com/baohq1595/alpha-index).
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -23,6 +23,27 @@ archive loader for old delisted perps (no survivorship bias in backtests). **Eve
 R1 is not exited: no family has a backtest on the full perp_core history yet (the trend run was stopped on 4 Dec and
 waits for a rerun), there is no 4-week paper sample, and Telegram has not been tried live (blocked on this laptop). R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
+
+R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
+
+- Short refs, render 7 (closes open item 14). Stored ids are unchanged (`L` + 10 hex, `E` + 12 hex); views print
+  the letter + 6 hex, longer only when two ids in one snapshot clash (`packages/snapshot/src/refs.ts`: `refsFor`,
+  `refMap`, `refOf`, `resolveRef`). `/api/snapshot` returns `refs` (full id → ref); the levels table tooltip shows
+  the ref. Goldens moved to `render_v=7`. Token saving not re-measured with `pnpm render-cost`.
+- `ReasoningLevel` (`off`, `minimal`, `low`, `medium`, `high`) on `LlmRequest`.
+- Migration trading 0005: `llm_memo`, `briefs`, `audits`, `chat_messages`. `seedDefaults` seeds `llm_prices` (5 Gemini
+  rows, paid Standard tier, read 3 Dec 2026, including the 3.8-flash price change on 1 Jan 2027); `llmPrice(provider,
+  model, t)` returns the row in force.
+- Model map `config/llm.models.json`, checked by `parseModelMap` (`packages/core/src/llm-models.ts`): every feature
+  present, budgets known, fallback ≠ primary, judge on a different model from bull and bear, budgets ≤ the global
+  cap. Budgets add up to $2.00/day. Decisions where the design is silent: news gets $0.05 and 150 calls a day;
+  audits get 45 calls (15 audits × 3 calls).
+- Vertex smoke test (3 tiny calls, service account kept outside the repo, referenced only from the git-ignored
+  `.env`): `gemini-3.1-flash-lite` OK 1.5 s, `gemini-3.5-flash-lite` OK 0.9 s, `gemini-3.8-flash` OK with 87
+  thinking tokens on a one-word answer (an output cap of 16 failed: thinking spends the cap first). That credential
+  is for smoke tests only; any bigger LLM run needs a cost estimate and the owner's yes first.
+- Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
+  `pnpm --filter @alpha/web build` succeeds.
 
 Checks at the WP-13 merge (5 Dec 2026, all R1 WPs on main):
 
@@ -840,9 +861,7 @@ Work to pick up, roughly in order of importance.
 13. **Depth bands are capped by the book size.** The depth sample reads a 500-level book, which for BTC reaches only
     about 0.1% from mid, so `depth_1pct` = `depth_2pct` (both $10.8M on 4 Dec). Thin coins are fine; majors are
     understated, which only makes the liquidity check stricter. Fix: a 1,000-level book or the band capped and flagged.
-14. **Render ids cost tokens (WP-50).** 112 of 752 plan-view tokens are L/E hashes. Shorter stable ids (6 hex
-    characters is plenty per instrument) would save ~40 tokens per view; change it before the LLM layer (R2) starts
-    storing ids, since cards and memos keep them.
+14. ~~**Render ids cost tokens (WP-50).**~~ Closed 5 Dec 2026 by render 7 short refs (R2 step 0).
 15. **Event-risk data gaps (WP-15).** No announcements feed (S5): spot delistings and Alpha changes are not seen.
     No unlock provider (S6): only coins with an imported CSV have unlock facts; every other coin shows "unknown"
     and is not blocked.
@@ -856,6 +875,12 @@ the perp_core run follows the backfill) →
 backtests of trend, `dow` and `htf_candle` (then `pattern_4h` and `confluence` after a 1d+4h analysis backfill), and the
 paper sample. Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
+
+R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
+`minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
+where the design is silent. Step 0 is done (see "Where things stand"); next is WP-21 (`packages/llm` +
+Gemini adapter, with a Vertex backend for smoke tests), then WP-22, then the parallel lanes. Blockers: S10 (host)
+stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map
 

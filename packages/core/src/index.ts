@@ -4,6 +4,7 @@ export * from './ids.ts';
 export * from './time.ts';
 export * from './errors.ts';
 export * from './config.ts';
+export * from './llm-models.ts';
 export * from './logger.ts';
 export * from './bus.ts';
 export * from './ports/index.ts';
