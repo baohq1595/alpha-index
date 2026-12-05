@@ -54,6 +54,21 @@ export default tseslint.config(
     files: ['apps/server/**/*.ts', 'tools/**/*.ts'],
     rules: { 'no-restricted-imports': ['error', { patterns: sdkPatterns }] },
   },
+  // The chat tools (WP-25) are read-only: no value import of the broker or the desk, and no call that could approve,
+  // execute, place or cancel. draft_plan_card goes through PlanDesk.draftFromLevels, which only drafts.
+  {
+    files: ['apps/server/src/chat.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { paths: [
+        { name: '@alpha/broker', allowTypeImports: true, message: 'Chat tools are read-only: types only from the broker.' },
+        { name: '@alpha/plan', importNames: ['PlanDesk', 'deskCommands', 'stateCommands', 'manageExits'], allowTypeImports: true, message: 'Chat tools are read-only: no desk commands.' },
+      ] }],
+      'no-restricted-syntax': ['error', {
+        selector: 'CallExpression[callee.property.name=/^(approve|decline|execute|onSignal|planSymbol|sendForApproval|placeOrder|place|cancel|cancelAll|close|closeTrade|flatten|halt|resume|setStatus)$/]',
+        message: 'Chat tools are read-only: they may draft a card (draftFromLevels) but never act on orders, trades or state.',
+      }],
+    },
+  },
   {
     files: ['**/test/**/*.ts'],
     rules: { 'no-restricted-syntax': 'off', '@typescript-eslint/no-explicit-any': 'off' },

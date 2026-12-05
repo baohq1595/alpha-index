@@ -21,11 +21,14 @@ export function cardHtml(c: CardRow, inst?: Instrument): string {
   const sym = escapeHtml(inst?.venueSymbol ?? c.instrument);
   const mult = (c.detail.multipliers as Array<{ name: string; value: number }> | undefined) ?? [];
   const lines = [
-    `<b>${c.side === 'long' ? 'LONG' : 'SHORT'} ${sym}</b> · ${escapeHtml(c.familyVersionId ?? 'owner')} · paper`,
+    `<b>${c.side === 'long' ? 'LONG' : 'SHORT'} ${sym}</b> · ${escapeHtml(c.familyVersionId ?? (c.draftedBy === 'llm' ? 'chat' : 'owner'))} · paper`,
     `Entry <code>${escapeHtml(c.entryPrice)}</code> (market) · Stop <code>${escapeHtml(c.stopPrice)}</code>${c.targetPrices.length ? ` · Targets ${c.targetPrices.map((t) => `<code>${escapeHtml(t)}</code>`).join(', ')}` : ' · trailing, no target'}`,
     `Size <code>${escapeHtml(c.qty ?? 'n/a')}</code> · risk ${n(c.riskPct, 3)}% = <code>${escapeHtml(c.riskAmount ?? 'n/a')}</code> · ${c.leverage ?? 'n/a'}x, liq ≈ ${n(c.liqDistPct, 1)}% away`,
     `Expected cost ${n(c.expCostR, 3)} R · heat after ${n(c.detail.heatPct as number | null, 2)}%${mult.length ? ` · multipliers ${mult.map((m) => `${m.name} ${m.value}`).join(', ')}` : ''}`,
   ];
+  // a chat card (WP-25) carries the thesis and invalidation it was drafted with
+  if (typeof c.detail.thesis === 'string') lines.push(`Thesis: ${escapeHtml(c.detail.thesis)}`);
+  if (typeof c.detail.invalidation === 'string') lines.push(`Invalid if: ${escapeHtml(c.detail.invalidation)}`);
   const ev = c.detail.events as EventFacts | undefined;
   if (ev) lines.push(`Events: ${eventsText(ev)}`);
   if (c.verdict === 'rejected') lines.push(`<b>Rejected:</b> ${c.rejectCodes.map(escapeHtml).join(', ')}`);

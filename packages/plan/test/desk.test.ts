@@ -479,3 +479,65 @@ describe('daily and weekly loss stops end to end (R1 exit)', () => {
     expect((await cmds.resume(owner('resume'))).html).toMatch(/now <b>ACTIVE<\/b>/);
   }, 60_000);
 });
+
+/** The first long signal is a breakout with no level above it: put the mark halfway between the two highest levels under it. */
+async function insideRange(s: ReturnType<typeof setup>, open: ReturnType<typeof D>) {
+  await s.at(s.clock.now() + 1_000, open);
+  const under = s.sources.levels!(BTC_ID, s.clock.now()).filter((l) => l.price.lt(open)).sort((a, b) => b.price.comparedTo(a.price));
+  const px = floorToStep(under[0]!.price.plus(under[1]!.price).div(2), INST.tickSize);
+  await s.at(s.clock.now() + 1_000, px);
+  return px;
+}
+
+describe('chat cards (WP-25)', () => {
+  it('a card from level refs carries exactly the risk engine numbers, goes out with Approve / Reject and executes on Approve', async () => {
+    const s = setup({ levels: true });
+    const { next } = firstLong(s);
+    s.signals.setStatus('trend@1.0.0', 'paused', 'test', 'no auto cards', s.clock.now());
+    const px = await insideRange(s, next.open);
+    const now = s.clock.now();
+    const levels = s.sources.levels!(BTC_ID, now);
+    const below = levels.filter((l) => l.price.lt(px)).sort((a, b) => b.price.comparedTo(a.price));
+    const above = levels.filter((l) => l.price.gt(px)).sort((a, b) => a.price.comparedTo(b.price));
+    // the nearest levels on each side: a stop under the price and a target over it
+    const stopL = below[0]!;
+    const tgtL = above[0]!;
+    const out = await s.desk.draftFromLevels({ instrument: BTC_ID, side: 'long', stopLevelId: stopL.id, targetLevelIds: [tgtL.id], thesis: 'Reclaim of the range.', invalidation: 'Daily close below the stop level.' });
+    const c = out.card!;
+    expect(c).toMatchObject({ draftedBy: 'llm', signalId: null, familyVersionId: null, entryRef: 'mark', stopRef: `level:${stopL.id}`, targetRefs: [`level:${tgtL.id}`] });
+    // the same draft through the risk engine directly gives the same numbers
+    const { checkDraft } = await import('@alpha/risk');
+    const { accountContext, beta60d, marketContext } = await import('../src/context.ts');
+    const { config, version } = s.trading.riskConfig();
+    const want = checkDraft({
+      draft: { instrument: INST, side: 'long', entry: D(c.entryPrice), stop: D(c.stopPrice), targets: c.targetPrices.map((t) => D(t)), broker: 'paper', draftedBy: 'owner', medianHoldHours: 240, family: null },
+      market: marketContext(s.sources, INST, now), configVersion: version, config,
+      account: accountContext(s.sources, now, (i) => beta60d(s.market, i, `${VENUE}:BTCUSDT` as InstrumentId, now)),
+    });
+    const w = want.verdict === 'ok' ? want.card : want.partial;
+    expect([c.qty, c.riskAmount, c.leverage, c.riskPct, c.verdict]).toEqual([w.qty?.toFixed() ?? null, w.riskAmount?.toFixed() ?? null, w.leverage ?? null, w.riskPct ?? null, want.verdict]);
+    expect(c.entryPrice).toBe(floorToStep(px, INST.tickSize).toFixed());
+    expect([c.verdict, c.rejectCodes]).toEqual(['ok', []]);
+    if (c.verdict === 'ok') {
+      const msg = s.sent.at(-1)!;
+      expect(msg.html).toContain('· chat · paper');
+      expect(msg.html).toContain('Thesis: Reclaim of the range.');
+      expect(msg.buttons!.map((b) => b.label)).toEqual(['Approve', 'Reject']);
+      const r = await deskCommands(s.desk, VENUE, 'telegram').callback({ command: 'callback', args: msg.buttons![0]!.data, userId: 1, chatId: 1, isGroup: false, messageId: 3 });
+      expect(r.html).toMatch(/Executed on paper/);
+    } else {
+      expect(c.rejectCodes.length).toBeGreaterThan(0);
+    }
+  }, 60_000);
+
+  it('an unknown level or a stop on the wrong side is refused with a code and no card', async () => {
+    const s = setup({ levels: true });
+    const { next } = firstLong(s);
+    const px = await insideRange(s, next.open);
+    const above = s.sources.levels!(BTC_ID, s.clock.now()).find((l) => l.price.gt(px))!;
+    expect(await s.desk.draftFromLevels({ instrument: BTC_ID, side: 'long', stopLevelId: 'L0000000000', targetLevelIds: [above.id], thesis: 't', invalidation: 'i' }))
+      .toMatchObject({ card: null, skipped: expect.stringMatching(/^NO_LEVEL: L0000000000/) });
+    expect(await s.desk.draftFromLevels({ instrument: BTC_ID, side: 'long', stopLevelId: above.id, targetLevelIds: [above.id], thesis: 't', invalidation: 'i' }))
+      .toMatchObject({ card: null, skipped: expect.stringMatching(/^BAD_GEOMETRY: the stop must be below the entry/) });
+  }, 60_000);
+});

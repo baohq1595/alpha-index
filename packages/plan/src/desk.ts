@@ -4,12 +4,12 @@
 // its TTL has passed or the price moved more than maxDriftR × the stop distance from the planned entry. Every decision
 // is written to `approvals` with its latency. There is no live broker before R3: every card executes on paper.
 import { randomBytes } from 'node:crypto';
-import { D, newId, ZERO, type Clock, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
+import { D, floorToStep, newId, ZERO, type Clock, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
 import type { ApprovalChannel, CardRepo, CardRow, SignalRepo } from '@alpha/db';
 import type { TradeBroker } from '@alpha/broker';
 import { checkDraft, type PlanCard, type Rejection, type RiskInput } from '@alpha/risk';
 import type { SignalFamily } from '@alpha/signals';
-import { buildDraft, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
+import { buildDraft, roundAway, roundToward, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
 import { accountContext, beta60d, marketContext, type ContextSources } from './context.ts';
 import { cardHtml } from './render.ts';
 import { CARD_CHART, cardChartSpec, type DeskChart } from './chart.ts';
@@ -128,6 +128,58 @@ export class PlanDesk {
     };
     if (!this.o.cards.insert(row)) return { skipped: `a card for signal ${sig.id} already exists` };
     return { card: this.o.cards.get(row.id)!, result };
+  }
+
+  /**
+   * A card asked for in chat (WP-25): a market entry, the stop at one of the snapshot's levels (rounded a tick away
+   * from the entry, no ATR buffer) and 1 to 3 level targets (rounded toward the entry). No family: the owner approves
+   * it, so the risk engine checks it as an owner card, and it carries the thesis and invalidation in its detail. An
+   * accepted card goes to the owner with Approve / Reject like a /plan card; nothing here executes.
+   */
+  async draftFromLevels(d: { instrument: InstrumentId; side: 'long' | 'short'; stopLevelId: string; targetLevelIds: readonly string[]; thesis: string; invalidation: string }): Promise<DeskOutcome> {
+    const now = this.o.clock.now();
+    const inst = this.instrument(d.instrument);
+    if (!inst) return { card: null, skipped: `UNKNOWN_INSTRUMENT: ${d.instrument}` };
+    const mid = this.o.sources.mark(inst.id)?.price;
+    if (!mid?.gt(0)) return { card: null, skipped: `NO_PRICE: no mark price for ${inst.venueSymbol}` };
+    const levels = this.o.sources.levels?.(inst.id, now) ?? [];
+    const level = (id: string) => levels.find((l) => l.id === id);
+    const stopL = level(d.stopLevelId);
+    const targetLs = d.targetLevelIds.map(level);
+    const missing = [d.stopLevelId, ...d.targetLevelIds].filter((id) => !level(id));
+    if (!stopL || missing.length) return { card: null, skipped: `NO_LEVEL: ${missing.join(', ')} is not a level of ${inst.venueSymbol} now` };
+    const tick = inst.tickSize;
+    const entry = floorToStep(mid, tick);
+    const stop = roundAway(stopL.price, d.side, tick, 'stop');
+    const targets = targetLs.map((l) => roundToward(l!.price, d.side, tick));
+    const long = d.side === 'long';
+    const wrong = [
+      ...(long ? stop.gte(entry) : stop.lte(entry)) ? [`the stop must be ${long ? 'below' : 'above'} the entry`] : [],
+      ...targets.some((t) => (long ? t.lte(entry) : t.gte(entry))) ? [`every target must be ${long ? 'above' : 'below'} the entry`] : [],
+    ];
+    if (wrong.length) return { card: null, skipped: `BAD_GEOMETRY: ${wrong.join('; ')} (entry ${entry.toFixed()})` };
+    const input = this.riskInput({ instrument: inst, side: d.side, entry, stop, targets, broker: 'paper', draftedBy: 'owner', medianHoldHours: 240, family: null }, inst, now);
+    const result = checkDraft(input);
+    const c: Partial<PlanCard> = result.verdict === 'ok' ? result.card : result.partial;
+    const rejections: Rejection[] = result.verdict === 'ok' ? [] : result.rejections;
+    const row: Omit<CardRow, 'tradeId'> = {
+      id: newId('pln', now), signalId: null, familyVersionId: null, instrument: inst.id, venue: inst.venue, side: d.side,
+      entryRef: 'mark', stopRef: `level:${stopL.id}`, targetRefs: targetLs.map((l) => `level:${l!.id}`),
+      entryPrice: entry.toFixed(), stopPrice: stop.toFixed(), targetPrices: targets.map((t) => t.toFixed()),
+      qty: c.qty?.toFixed() ?? null, leverage: c.leverage ?? null, riskPct: c.riskPct ?? null, riskAmount: c.riskAmount?.toFixed() ?? null,
+      expCostR: c.expCostR !== undefined && Number.isFinite(c.expCostR) ? c.expCostR : null, liqDistPct: c.liqDistPct ?? null,
+      verdict: result.verdict === 'ok' ? 'ok' : 'rejected', rejectCodes: rejections.map((r) => r.code), draftedBy: 'llm',
+      snapshotHash: `chat:${now}`, riskConfigVersion: input.configVersion, createdAt: now, expiresAt: now + input.config.cardTtlMs,
+      nonce: randomBytes(5).toString('hex'), status: result.verdict === 'ok' ? 'pending' : 'rejected',
+      detail: {
+        rejections, multipliers: c.multipliers ?? [], heatPct: c.heatPct ?? null, stopDistPct: c.stopDistPct ?? null, notional: c.notional?.toFixed() ?? null,
+        mid: entry.toFixed(), tf: stopL.tf, thesis: d.thesis, invalidation: d.invalidation, events: eventFacts(this.o.sources.market, inst, now),
+      },
+    };
+    this.o.cards.insert(row);
+    const card = this.o.cards.get(row.id)!;
+    if (card.status === 'pending') await this.sendForApproval(card);
+    return { card };
   }
 
   /** A new signal: paper families get a card that executes at once; other statuses wait for a broker (R3). */

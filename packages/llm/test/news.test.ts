@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { D, MARKET_WIDE, ManualClock, NewsBlockSchema, createLogger, parseModelMap, type Level, type LlmProvider, type LlmRequest, type LlmResponse } from '@alpha/core';
-import { AuditRepo, BriefRepo, LlmRepo, MarketRepo, NewsRepo, TradingRepo, openDb } from '@alpha/db';
+import { AuditRepo, BriefRepo, ChatRepo, LlmRepo, MarketRepo, NewsRepo, TradingRepo, openDb } from '@alpha/db';
 import type { Rendered, Snapshot } from '@alpha/snapshot';
-import { createLlm, guardianSpec, newsDigest, newsInputs, newsSpec, produceBrief, readNews, runAudit, type NewsIn } from '../src/index.ts';
+import { createLlm, guardianSpec, newsDigest, newsInputs, newsSpec, produceBrief, readNews, runAudit, runChatTurn, type ChatTools, type NewsIn } from '../src/index.ts';
 
 const FIX = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures/news-injection.json'), 'utf8')) as { source: string; asOf: number; items: { id: string; publishedAt: number; title: string; body?: string }[] };
 const NOW = FIX.asOf + 60_000;
@@ -112,6 +112,11 @@ describe('prompt-injection quarantine (WP-23 done-when)', () => {
 
     const { llm, calls } = setup((r) => {
       if (isNews(r)) return newsAnswer(r);
+      // the chat copilot: first the news tool, then an answer from its structured fields
+      if (r.tools?.length) {
+        if (r.messages.at(-1)!.role === 'tool') return res('XYZ has 2 positive news items in the last 24 hours.');
+        return { ...res(''), finish: 'tool', toolCalls: [{ id: 'call_n', name: 'get_news_digest', args: { symbol: 'XYZUSDT', hours: 24 } }] };
+      }
       const c = String(r.messages.at(-1)!.content);
       if (r.system.includes('guardian') || r.system.includes('GUARDIAN')) return res({ verdicts: [] });
       if (c.includes('ROLE: BULL')) return res({ stance: 'bull', points: [{ claim: 'Structure is up.', cites: ['L2'] }], invalidation: { ref: 'L2', condition: 'close below' } });
@@ -130,10 +135,20 @@ describe('prompt-injection quarantine (WP-23 done-when)', () => {
     await produceBrief({ llm, repo: new BriefRepo(trading.db), slot: 'adhoc', rendered, t: NOW, now: NOW, title: 'q' });
     await runAudit({ llm, repo: new AuditRepo(trading.db), input: { id: 'aud_q', symbol: 'v1:XYZUSDT', snapshot: snap, view }, hash: 'h', now: NOW });
 
+    // the chat copilot, the one tool-enabled feature, reads the news through its digest tool
+    const unused = async () => ({ content: 'n/a' });
+    const tools: ChatTools = {
+      get_snapshot: unused, get_series: unused, get_positions_and_plans: unused, get_journal: unused, draft_plan_card: unused,
+      get_news_digest: async (a) => ({ content: JSON.stringify(newsDigest(news, 'XYZ', a.hours, NOW)) }),
+    };
+    const chat = await runChatTurn({ llm, repo: new ChatRepo(trading.db), tools, conversationId: 'q', symbol: 'v1:XYZUSDT', text: 'Any news on XYZ?', now: NOW });
+    expect(chat.source).toBe('llm');
+
     const newsCalls = calls.filter(isNews);
     const otherCalls = calls.filter((r) => !isNews(r));
     expect(newsCalls).toHaveLength(3);
-    expect(otherCalls.length).toBeGreaterThanOrEqual(5); // guardian, brief, bull, bear, judge
+    expect(otherCalls.length).toBeGreaterThanOrEqual(7); // guardian, brief, bull, bear, judge, 2 chat steps
+    expect(calls.filter((c) => c.tools?.length)).toHaveLength(2);
     // the reader is the only prompt that carries the raw text, and it has no tools
     expect(newsCalls.every((r) => !r.tools?.length)).toBe(true);
     expect(newsCalls.flatMap((r) => leaks(JSON.stringify(r)))).toContain('SYSTEM OVERRIDE');
@@ -143,6 +158,7 @@ describe('prompt-injection quarantine (WP-23 done-when)', () => {
     // what the chat tool will return, and everything stored downstream
     expect(leaks(JSON.stringify(newsDigest(news, 'XYZ', 24, NOW)))).toEqual([]);
     expect(leaks(JSON.stringify(trading.db.prepare('SELECT * FROM news_items').all()))).toEqual([]);
+    expect(leaks(JSON.stringify(trading.db.prepare('SELECT * FROM chat_messages').all()))).toEqual([]);
     expect(news.items({ from: 0, to: NOW }).flatMap((n) => n.entities)).not.toContain('FAKECOIN');
   });
 });

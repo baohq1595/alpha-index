@@ -9,6 +9,7 @@ import { useStream } from '../stream/useStream';
 import { ictClock } from './format';
 import { formatPrice, priceDecimals } from '../chart/names';
 import { HealthStrip } from './HealthStrip';
+import { ChatDock } from './ChatDock';
 import { LevelsTable } from './LevelsTable';
 import { LedgerView } from './LedgerView';
 
@@ -212,7 +213,8 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
           )}
           {barsError && <div className="absolute bottom-2 left-2 rounded bg-red-950 px-2 py-1 text-xs text-red-300">{barsError}</div>}
         </section>
-        <aside className="w-96 shrink-0 border-l border-zinc-800">
+        <aside className="flex w-96 shrink-0 flex-col border-l border-zinc-800">
+          <div className="min-h-0 flex-1 overflow-y-auto">
           <LevelsTable
             levels={levelItems}
             asOf={snap?.levels.asOf ?? null}
@@ -223,6 +225,10 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
             now={now}
             error={snapError}
           />
+          </div>
+          <div className="h-1/2 min-h-0">
+            <ChatDock instrument={instrument} />
+          </div>
         </aside>
       </main>
     </div>

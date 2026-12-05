@@ -9,3 +9,4 @@ export * from './llm-repo.ts';
 export * from './brief-repo.ts';
 export * from './audit-repo.ts';
 export * from './news-repo.ts';
+export * from './chat-repo.ts';

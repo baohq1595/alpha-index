@@ -45,6 +45,61 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-25 (5 Dec 2026): chat copilot.
+
+- `runChatTurn` (`packages/llm/src/features/chat.ts`, prompt `chat@1`, `gemini-3.5-flash-lite`, low thinking): one
+  turn is a loop of model steps, each its own `llm.run` (budget check, log row, one retry with the error). The model
+  either calls tools or answers. At most 6 steps a turn, then a template answer.
+- **The fixed six tools**, declared in `packages/llm` (`CHAT_TOOLS`, Zod argument schemas) and implemented by the
+  server (`apps/server/src/chat.ts`), which injects them as functions. `packages/llm` still has no import path to the
+  plan desk or the broker.
+  - `get_snapshot(symbol, view)`: the plan or triage view, with the open position when there is one.
+  - `get_series(symbol, tf, fields, bars ≤ 50)`: CSV, prices in % from the last close.
+  - `get_positions_and_plans()`: the `/pos` text and pending cards.
+  - `get_journal(symbol?, n ≤ 10)`: closed trades with net R and exit reasons.
+  - `get_news_digest(symbol?, hours)`: the WP-23 digest.
+  - `draft_plan_card(symbol, side, entry_ref, stop_ref, target_refs, thesis, invalidation)`.
+- **`draft_plan_card` never executes.** It resolves the printed refs to level ids on the current snapshot and calls
+  `PlanDesk.draftFromLevels`.
+  - The card is a market entry, a stop at the level (rounded a tick away, **decision:** no ATR buffer) and 1 to 3
+    level targets.
+  - No family: the risk engine checks it as an owner card. It is stored with `drafted_by = 'llm'` and goes to the
+    owner with Approve / Reject like a `/plan` card.
+  - `entry_ref` can only be `mark`. **Decision:** the desk has no limit entries yet.
+  - The card is shown in Telegram and in the dock as code renders it (`cardHtml`, now with `chat`, the thesis and the
+    invalidation), never as the model retells it.
+- **Done-when checks:**
+  - A test pins the tool list to the six names, none of them order-capable, and `entry_ref` to `mark`.
+  - A lint rule on `apps/server/src/chat.ts` allows only type imports of the broker and of `PlanDesk`, and refuses any
+    call named approve, execute, cancel, close, halt and similar. A probe file showed both rules fire.
+  - A desk test drafts a chat card and checks that its size, risk, leverage and verdict equal `checkDraft` on the same
+    draft, that it goes out with Approve / Reject, and that Approve executes it on paper.
+- **Answers pass the number check** against everything the model was shown this turn: tool results, history, notes,
+  rules and the question. A computed number gets one retry, then the template answer.
+- **History:** the last 6 turns go into the prompt as question and answer only, and old tool rounds are dropped.
+  Beyond 6 turns, older turns are merged into `symbol_notes` (thesis, invalidation, decisions; one extra chat call,
+  number-checked) and marked compacted. Notes and standing rules go into the system prompt.
+- **Storage:** every step is stored in `chat_messages`. Tool-call steps are assistant rows with
+  `tool_name = 'tool_calls'` and their provider state (Gemini thought signatures).
+- **Web:** a chat dock under the levels table. `POST /api/chat` streams `start`, `tool`, `card`, `answer` and `done`
+  as server-sent events on the same response. `GET /api/chat/:id` returns the history. The dock shows a drafted card
+  as plain text and never injects server HTML. **Not checked in a browser** (no live server here); the web build and
+  the HTTP tests pass.
+- **Telegram (owner only):** `/remember RULE` adds a standing rule; `/memory` lists them; `/memory forget N` turns one
+  off.
+- The news quarantine test now includes a chat turn that calls `get_news_digest`: no raw news text in the chat
+  prompts, the tool-enabled requests, or `chat_messages`.
+- **Spike S13 closed (5 Dec 2026):** a 7-turn tool chat on Vertex (`apps/server/scripts/chat-s13.ts`, fixture tools,
+  with a hard stop at $0.10).
+  - All 7 tool steps carried provider state, and every following step was accepted, so thought signatures survive
+    tool rounds and turns.
+  - All 7 turns were answered by the model. One step failed validation once and passed on retry.
+  - Turn 7 compacted turn 1 into notes.
+  - 16 calls, $0.0091 in total, about $0.0013 a turn. Prompts were 0.9k to 2.2k tokens, so there are no implicit
+    cache hits.
+- New id prefix `msg_`.
+- Checks: typecheck, lint, vitest 80 files, 610 tests pass; web 21 tests pass; web build succeeds.
+
 WP-23 (5 Dec 2026): quarantined news reader.
 
 - Raw news arrives as a `news` context block (`NewsBlockSchema` in `packages/core/src/ports/context.ts`: item id,
@@ -1048,8 +1103,8 @@ decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
-where the design is silent. Step 0, WP-21, WP-22, WP-23, WP-24, WP-26 and WP-27 are done, and spike S8 is closed
-(see "Where things stand"). Next: WP-25 chat. Blockers: S10 (host)
+where the design is silent. Step 0, WP-21 to WP-27 are done, and spikes S8 and S13 are closed
+(see "Where things stand"). Left in R2: WP-28 (`tools/replay-eval`) and WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map

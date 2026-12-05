@@ -5,12 +5,12 @@ import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
 } from '@alpha/core';
-import { AuditRepo, BriefRepo, CardRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
+import { AuditRepo, BriefRepo, CardRepo, ChatRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
 import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
-import { AlertQueue, CommandRouter, statusCommand, type StatusSnapshot } from '@alpha/notify';
+import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
 import { accountNumbers, deskCommands, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
@@ -19,7 +19,8 @@ import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
 import { contextSources } from './context.ts';
 import { buildLlm } from './llm.ts';
-import { briefHtml, dueSlot, newsInputs, produceBrief, readNews, runAudit, type AuditIn, type Llm, type NewsIn } from '@alpha/llm';
+import { chatTools } from './chat.ts';
+import { briefHtml, dueSlot, newsInputs, produceBrief, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
@@ -444,18 +445,38 @@ export function createRuntime(cfg: Config, deps: {
   // budget has no room for all three calls the audit is stored as queued and reruns the next UTC day on a fresh snapshot.
   const audits = new AuditRepo(trading.db);
   let auditBusy = false;
-  /** The plan view of an instrument now, with the open trade's position and plan lines when there is one. */
-  function auditInput(id: string, instrument: InstrumentId, now: number): { input: AuditIn; hash: string } | undefined {
+  /** An instrument's snapshot now, with the open trade's position and plan lines when there is one; throws without data. */
+  function positionSnapshot(instrument: InstrumentId, now: number): Snapshot {
     const d = desk;
     const tr = d?.store.activeTrades().find((t) => tradeInstrument(t) === instrument);
     const v = d && tr ? tradeViews(d.store, tr, tr.cardId ? cardRepo.get(tr.cardId) : undefined, marks.get(instrument)?.price) : undefined;
+    return snapshot(v ? { ...snapshotSources, position: () => ({ position: v.position, ...(v.plan ? { plan: v.plan } : {}) }) } : snapshotSources, instrument, now);
+  }
+  /** The plan view of an instrument now, for an audit. */
+  function auditInput(id: string, instrument: InstrumentId, now: number): { input: AuditIn; hash: string } | undefined {
     try {
-      const s = snapshot(v ? { ...snapshotSources, position: () => ({ position: v.position, ...(v.plan ? { plan: v.plan } : {}) }) } : snapshotSources, instrument, now);
+      const s = positionSnapshot(instrument, now);
       return { input: { id, symbol: instrument, snapshot: s, view: render(s, 'plan').text }, hash: snapshotHash(s) };
     } catch {
       return undefined; // no price or no data
     }
   }
+
+  // chat (WP-25): the web dock's copilot; the six read-only tools are implemented in ./chat.ts and injected
+  const chatRepo = new ChatRepo(trading.db);
+  const chat = {
+    async turn(req: { conversationId: string; symbol: string | null; text: string }, send: (event: string, data: unknown) => void): Promise<void> {
+      const venue = desk?.venue ?? venues.keys().next().value ?? '';
+      const tools = chatTools({
+        market, news: newsRepo, cards: cardRepo, now: () => clock.now(), venue, snapshot: positionSnapshot,
+        ...(desk ? { desk: { plan: desk.plan, store: desk.store, sources: desk.sources } } : {}),
+      });
+      await runChatTurn({ llm, repo: chatRepo, tools, ...req, now: clock.now(), log, onEvent: (e) => send(e.type, e) });
+    },
+    history: (id: string) => chatRepo.open(id)
+      .filter((m) => m.role === 'user' || (m.role === 'assistant' && m.toolName !== TOOL_CALLS_ROW))
+      .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content, ts: m.ts })),
+  };
   async function audit(id: string, instrument: InstrumentId): Promise<void> {
     const now = clock.now();
     const a = auditInput(id, instrument, now);
@@ -526,6 +547,19 @@ export function createRuntime(cfg: Config, deps: {
       const now = clock.now();
       return { html: briefHtml({ slot: 'adhoc', text: briefRendered(now).text, source: 'template' }, briefTitle(now, 'adhoc')) };
     }, 'the latest brief (07:05 and 19:05 ICT)');
+    router.on('remember', async (cmd) => {
+      const rule = cmd.args.trim();
+      if (!rule) return { html: 'Usage: /remember RULE (e.g. /remember never suggest longs on coins listed under 30 days)' };
+      if (rule.length > 300) return { html: 'A rule must be under 300 characters.' };
+      const id = chatRepo.addRule(rule, clock.now());
+      return { html: `Rule ${id} saved; the chat copilot follows it from the next question.` };
+    }, 'add a standing rule for the chat copilot');
+    router.on('memory', async (cmd) => {
+      const forget = /^forget\s+(\d+)$/.exec(cmd.args.trim());
+      if (forget) return { html: chatRepo.forgetRule(Number(forget[1])) ? `Rule ${forget[1]} removed.` : `No active rule ${forget[1]}.` };
+      const rules = chatRepo.rules();
+      return { html: rules.length ? `<b>Standing rules</b>\n${rules.map((r) => `${r.id}. ${escapeHtml(r.rule)}`).join('\n')}\n(/memory forget N removes one)` : 'No standing rules. Add one with /remember RULE.' };
+    }, 'list the standing rules (/memory forget N removes one)');
     router.on('audit', async (cmd) => {
       const sym = cmd.args.trim().split(/\s+/)[0];
       if (!sym) return { html: 'Usage: /audit SYMBOL (e.g. /audit BTCUSDT)' };
@@ -597,7 +631,7 @@ export function createRuntime(cfg: Config, deps: {
       timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
       await startNotifier();
       const app = createApp({
-        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds,
+        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },

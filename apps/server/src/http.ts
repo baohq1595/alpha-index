@@ -26,6 +26,14 @@ export interface ServerDeps {
     families(): unknown[];
     setStatus(version: string, to: string, reason: string): void;
   };
+  /**
+   * The chat copilot (WP-25): runs one turn and calls `send` for each event (a tool call, a drafted card, the answer).
+   * Absent when the server has no LLM wiring.
+   */
+  chat?: {
+    turn(req: { conversationId: string; symbol: string | null; text: string }, send: (event: string, data: unknown) => void): Promise<void>;
+    history(conversationId: string): Array<{ role: 'user' | 'assistant'; content: string; ts: number }>;
+  };
   /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
   webDist?: string;
 }
@@ -136,6 +144,34 @@ export function createApp(d: ServerDeps): express.Express {
       throw err;
     }
     res.json({ ok: true });
+  });
+
+  // chat (WP-25): POST a question, the answer streams back as server-sent events on the same response
+  const CONV = /^[A-Za-z0-9_-]{1,64}$/;
+  app.post('/api/chat', guard, async (req, res) => {
+    if (!d.chat) throw new HttpError(404, 'NOT_FOUND', 'chat is not wired in this server');
+    const body = (req.body ?? {}) as { conversationId?: unknown; symbol?: unknown; text?: unknown };
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text || text.length > 2000) throw new HttpError(400, 'BAD_BODY', 'text must be 1 to 2000 characters');
+    const conversationId = typeof body.conversationId === 'string' && CONV.test(body.conversationId) ? body.conversationId : `c${d.clock.now().toString(36)}`;
+    const symbol = typeof body.symbol === 'string' && /^[A-Za-z0-9:_-]{2,40}$/.test(body.symbol) ? body.symbol : null;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    const send = (event: string, data: unknown) => { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+    send('start', { conversationId });
+    try {
+      await d.chat.turn({ conversationId, symbol, text }, send);
+    } catch (err) {
+      d.log.warn({ err: (err as Error).message }, 'chat turn failed');
+      send('error', { message: 'the chat turn failed' });
+    }
+    send('done', {});
+    res.end();
+  });
+  app.get('/api/chat/:conversationId', guard, (req, res) => {
+    if (!d.chat) throw new HttpError(404, 'NOT_FOUND', 'chat is not wired in this server');
+    const id = String(req.params.conversationId ?? '');
+    if (!CONV.test(id)) throw new HttpError(400, 'BAD_CONVERSATION', 'bad conversation id');
+    res.json({ conversationId: id, messages: d.chat.history(id) });
   });
 
   app.get('/stream', guard, (_req, res) => d.hub.attach(res));

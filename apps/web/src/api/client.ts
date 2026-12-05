@@ -76,3 +76,45 @@ export const api = {
   snapshot: (instrument: string, signal?: AbortSignal) =>
     apiGet<SnapshotResponse>(`/api/snapshot/${encodeURIComponent(instrument)}?view=plan`, signal),
 };
+
+export interface ChatMessage { role: 'user' | 'assistant'; content: string; ts: number }
+
+/**
+ * POST a chat question; the server streams the turn back as server-sent events on the same response (start, tool,
+ * card, answer, error, done). EventSource cannot POST, so the stream is read by hand.
+ */
+export async function chatStream(
+  body: { conversationId?: string; symbol?: string | null; text: string },
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${BASE_URL}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...authHeaders() },
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok || !res.body) {
+    if (res.status === 401) notifyUnauthorized();
+    throw new ApiError(res.status, `HTTP_${res.status}`, res.statusText || 'chat request failed');
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1] ?? 'message';
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      onEvent(event, data ? (JSON.parse(data) as Record<string, unknown>) : {});
+    }
+  }
+}
+
+export const chatHistory = (conversationId: string, signal?: AbortSignal) =>
+  apiGet<{ conversationId: string; messages: ChatMessage[] }>(`/api/chat/${encodeURIComponent(conversationId)}`, signal);

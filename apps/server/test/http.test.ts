@@ -19,6 +19,7 @@ let server: Server;
 let base: string;
 let hub: SseHub;
 const clock = new ManualClock(T);
+const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
 
 beforeAll(async () => {
   const market = new MarketRepo(openDb(':memory:', 'market'));
@@ -42,6 +43,15 @@ beforeAll(async () => {
     feeds: () => [{ venue: 'v1', connected: true, lastEventAgeMs: 120, stale: [] }],
     analysisHealthy: () => true,
     ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as 'paper', reason, clock.now()) },
+    // a stand-in chat turn: one tool event, one answer
+    chat: {
+      async turn(req, send) {
+        chatSeen.push(req);
+        send('tool', { type: 'tool', name: 'get_snapshot', args: { symbol: 'BTCUSDT', view: 'plan' } });
+        send('answer', { type: 'answer', text: `echo: ${req.text}`, source: 'llm' });
+      },
+      history: (id) => (id === 'c1' ? [{ role: 'user', content: 'hi', ts: T }, { role: 'assistant', content: 'hello', ts: T }] : []),
+    },
   });
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
@@ -130,5 +140,28 @@ describe('ledger API (WP-18)', () => {
     expect(await bad.json()).toMatchObject({ code: 'FAMILY_TRANSITION' });
     expect((await post('/api/ledger/families/trend@1.0.0/status', { to: 'paper' })).status).toBe(400);
     expect((await (await get('/api/ledger/families')).json()).families[0].status).toBe('paper');
+  });
+});
+
+describe('chat (WP-25)', () => {
+  const chat = (body: unknown, token = TOKEN) => fetch(`${base}/api/chat`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('streams the turn as server-sent events: start with the conversation id, the events, done', async () => {
+    const r = await chat({ conversationId: 'c1', symbol: 'v1:BTCUSDT', text: '  how is BTC?  ' });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toMatch(/text\/event-stream/);
+    const events = (await r.text()).trim().split('\n\n').map((b) => ({ event: /^event: (.*)$/m.exec(b)![1], data: JSON.parse(/^data: (.*)$/m.exec(b)![1]!) }));
+    expect(events.map((e) => e.event)).toEqual(['start', 'tool', 'answer', 'done']);
+    expect(events[0]!.data).toEqual({ conversationId: 'c1' });
+    expect(events[2]!.data.text).toBe('echo: how is BTC?');
+    expect(chatSeen.at(-1)).toEqual({ conversationId: 'c1', symbol: 'v1:BTCUSDT', text: 'how is BTC?' });
+  });
+
+  it('needs the token and a question; a bad conversation id gets a new one; history reads back', async () => {
+    expect((await chat({ text: 'x' }, 'wrong')).status).toBe(401);
+    expect((await chat({ text: '   ' })).status).toBe(400);
+    const r = await chat({ conversationId: '../etc', text: 'hi' });
+    expect(/"conversationId":"(c[0-9a-z]+)"/.exec(await r.text())?.[1]).toMatch(/^c[0-9a-z]+$/);
+    expect(await (await get('/api/chat/c1')).json()).toEqual({ conversationId: 'c1', messages: [{ role: 'user', content: 'hi', ts: T }, { role: 'assistant', content: 'hello', ts: T }] });
   });
 });

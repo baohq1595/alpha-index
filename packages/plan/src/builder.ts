@@ -32,7 +32,7 @@ export function roundAway(px: Decimal, side: Side, tick: Decimal, kind: 'stop' |
 }
 
 /** round a level target toward the entry: it fills a tick early rather than a tick past the level */
-const roundToward = (px: Decimal, side: Side, tick: Decimal): Decimal => {
+export const roundToward = (px: Decimal, side: Side, tick: Decimal): Decimal => {
   const down = floorToStep(px, tick);
   const up = down.eq(px) ? down : down.plus(tick);
   return side === 'long' ? down : up;
