@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { createLogger, loadConfig, systemClock } from '@alpha/core';
 import { TradingRepo, openDb } from '@alpha/db';
-import type { FeatureSpec } from '@alpha/llm';
+import { GuardianOutput, guardianTemplate, jsonSchemaOf, parseJson, printedNumbers, type FeatureSpec } from '@alpha/llm';
 import { buildLlm } from '../src/llm.ts';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
@@ -13,38 +13,23 @@ const trading = new TradingRepo(openDb(':memory:', 'trading'));
 trading.seedDefaults(systemClock.now());
 const llm = buildLlm(cfg, { trading, clock: systemClock, log: createLogger({ level: 'warn', name: 'llm-smoke' }) });
 
-const schema = {
-  type: 'object',
-  properties: {
-    verdict: { type: 'string', enum: ['HOLD', 'TIGHTEN', 'TAKE_PARTIAL', 'INVALIDATED'] },
-    cites: { type: 'array', items: { type: 'string' } },
-    reason: { type: 'string' },
-  },
-  required: ['verdict', 'cites', 'reason'],
-};
-type V = { verdict: string; cites: string[]; reason: string };
+type V = GuardianOutput;
 let n = 0;
 const spec: FeatureSpec<string, V> = {
   feature: 'guardian',
-  promptVersion: 'smoke-1',
+  promptVersion: 'smoke-2',
   key: (view) => ({ symbol: 'BTCUSDT', eventId: `smoke-${Date.now()}-${n++}`, renderVersion: 7, memoInput: view }),
   prompt: (view) => ({
-    system: 'You annotate a rule alert on an open long. Answer with the JSON schema only. Cite level refs as printed.',
+    system: 'You annotate a rule alert on open trades. Answer with the JSON schema only. Cite level and event refs as printed. Quote only numbers printed in the input.',
     messages: [{ role: 'user', content: view }],
-    output: { jsonSchema: schema },
+    output: { jsonSchema: jsonSchemaOf(GuardianOutput) },
   }),
-  parse: (r) => {
-    try {
-      const v = JSON.parse(r.text) as V;
-      return typeof v.verdict === 'string' ? { ok: true, value: v } : { ok: false, outcome: 'schema_fail', error: 'no verdict' };
-    } catch {
-      return { ok: false, outcome: 'schema_fail', error: 'not JSON' };
-    }
-  },
-  template: (_v, why) => ({ verdict: 'HOLD', cites: [], reason: `template (${why})` }),
+  // no snapshot here: the allowed numbers are the ones printed in the view
+  parse: (r, view) => parseJson(r, GuardianOutput, { numbers: (v) => v.verdicts.map((x) => ({ text: x.reason, allowed: { printed: printedNumbers(view), prices: [] } })) }),
+  template: (_v, why) => guardianTemplate(why),
 };
 
-const view = 'BTCUSDT long, entry 96,800, stop L3f9a21 at 95,900. Event E7c01d2: 4h close below L8b22e0 (97,100), now 96,950.';
+const view = 'trade P-0412 BTCUSDT long, entry -0.15% from px_ref 96,950, stop L3f9a21 -1.08%, invalidation L8b22e0 +0.15%. Event E7c01d2: 4h close below L8b22e0.';
 for (const i of [1, 2]) {
   const t0 = Date.now();
   const r = await llm.run(spec, view);

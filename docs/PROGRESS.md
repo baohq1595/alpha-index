@@ -45,6 +45,28 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-22 (5 Dec 2026): validation, number checker, templates (`packages/llm`).
+
+- Zod output schemas (`src/schemas.ts`): `GuardianOutput` (one verdict per setup: HOLD, TIGHTEN, TAKE_PARTIAL,
+  INVALIDATED, 1–4 cited refs, a reason), `AuditArgument` (bull or bear, 1–5 points with cites, the invalidating
+  ref), `AuditJudge` (lean, confidence, stronger side, summary, cites), `NewsItemOutput` (event type, sentiment,
+  entities; strict, so an injected extra field fails). Cites must look like printed refs (`L3f9a21`); a price can
+  never be a cite. `jsonSchemaOf` gives the provider schema (no `$schema` key); Gemini accepted it on Vertex.
+- Number checker (`src/numbers.ts`, `allowedFor` in `src/validate.ts`). Allowed: every number printed in the views
+  the model saw, px_ref, and the prices behind the refs it cites (`resolveRef`). Tolerance 0.05 pp for %, one tick
+  for prices, exact for other numbers; signs ignored. Not numbers: level/event refs, other ids (`P-0412`),
+  timeframes and windows (`4h`, `30d`), dates, clock times, list counters, ordinals, versions, digits inside words.
+  **Decisions:** printed numbers are read loosely, so digits inside words count (`ema20` allows "20 EMA"); a cite that
+  resolves to nothing comes back in `unknown` for the feature to treat as a schema failure.
+- `parseJson` (JSON → schema → feature rules → number check) and `parseProse` (briefs); every failure names what was
+  wrong, so the pipeline's one retry can fix it. A number mismatch takes the same retry as a schema failure.
+- Templates (`src/templates.ts`): guardian = no annotation (the rule alert already went out), brief = the rendered
+  brief, chat, audit ("Audit queued for tomorrow" at the cap), news = not stored, vision = image declined.
+- Done-when met: a planted wrong price and a planted wrong % are caught, a correct output passes, a `length` finish
+  becomes the template (tests in `packages/llm/test/validate.test.ts`, on the golden triage view). Smoke run on
+  Vertex with the real guardian schema: valid first time, $0.000265, then a memo hit.
+- Checks: typecheck, lint, vitest 72 files, 562 tests pass.
+
 WP-21 (5 Dec 2026): `packages/llm` + the Gemini adapter.
 
 - `createLlm` (`packages/llm/src/llm.ts`), one entry point `llm.run(spec, input)`. A `FeatureSpec` gives the key
@@ -912,8 +934,8 @@ decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
-where the design is silent. Step 0 and WP-21 are done (see "Where things stand"); next is WP-22
-(schemas, number checker, templates), then the parallel lanes. Blockers: S10 (host)
+where the design is silent. Step 0, WP-21 and WP-22 are done (see "Where things stand"). Next are the
+parallel lanes in the plan: WP-24 guardian annotations, WP-27 briefs, WP-26 audits, WP-23 news reader, WP-25 chat. Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map
@@ -937,7 +959,8 @@ stays pending until the R2 build is finished; S5 for live news.
   `promotionGate`), `dailySeries`, `runPlacebo`/`simulateTrade`, `familyReport`.
 - `packages/notify`: `AlertQueue`, `CommandRouter`, `/status` formatter.
 - `packages/guardian`: `Guardian` (rules, events, protective close, cooldowns); `packages/db` `GuardianRepo`.
-- `packages/llm`: `createLlm` (`llm.run`), `callCost`; `packages/db` `LlmRepo`. `apps/server/src/llm.ts` maps provider
+- `packages/llm`: `createLlm` (`llm.run`), `callCost`, output schemas, number checker (`checkNumbers`, `allowedFor`),
+  `parseJson`/`parseProse`, templates; `packages/db` `LlmRepo`. `apps/server/src/llm.ts` maps provider
   names to adapters (`adapters/llm-gemini`).
 - `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`, `adapters/llm-gemini`: the only places SDKs,
   child processes and venue names may appear (lint enforces it).
