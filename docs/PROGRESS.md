@@ -45,6 +45,70 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | run`).
+
+- **The replay set** (`build`, no LLM calls): the real guardian rules (`Guardian.rules`) replayed over the backtest
+  trades on a simulated clock. For each closed trade of the newest run per family (dow, htf_candle, trend of 5 Dec), at
+  every 4h close while it was open, the rules read `market.db` as of that moment and the run's own `backtest.db` as it
+  stood then (`AsOfStore`: orders created later are hidden; a stop that ended later is still working). The events new
+  for the trade form one item, as one guardian tick would send them. `stale_feed` is skipped (feeds were never stale
+  in a backtest).
+  - `guardian-set@1+labels@1`: 3,536 trades → 48,155 items, 49,628 events, in 385 s. 41 ticks had events but no item
+    (33 no 1h bar for the mark, 8 no bar after t).
+  - By class (items): funding_flip 23,710, invalidation_near 13,513, stop_near 7,353, funding_extreme 4,676,
+    invalidation_hit 292. By label: TIGHTEN 16,349, INVALIDATED 13,457, TAKE_PARTIAL 11,570, HOLD 6,779.
+  - Classes with no items: `target_touched` (no target orders in these runs), `vol_anomaly` (no 1h `ta_frames` in
+    history), `delist_notice` and `unlock_near` (none during these trades), `risk_state` (`risk_state_log` is empty in
+    backtests). `invalidation_hit` has 292, under the 300 the gate needs. The report gates on what exists and flags
+    the rest; nothing is synthesised (as R2.md planned).
+- **Reads ignore the ingestion horizon** (`replayMarket`): backfilled rows were ingested in Dec 2026, so a
+  point-in-time read at a 2021 tick saw no candles and no mark, and the first build had 0 items. The backtest runs
+  read the same way (their `asOf` is the run time). It also caches `instrument()` (a full table scan per call) and
+  each trade's 1h bars are loaded once; the build went from about 2 s a trade to 0.11 s.
+- **Labels (`labels@1`, `src/labels.ts`), fixed before any model run.** From the event to the trade's exit:
+  INVALIDATED if the stop working at the event is reached before the price moves +1 R from the event price;
+  TAKE_PARTIAL if +1 R came first and half the best move was then given back (the exit counts); TIGHTEN if the trade
+  finished below its event-time R; HOLD otherwise.
+  - **Decision:** "the stop" is the stop working at the event, not "the trade's stop closed it". Every backtest trade
+    exits on a stop or a trailing stop, so the literal rule made almost everything INVALIDATED or TAKE_PARTIAL (5
+    HOLD and 0 TIGHTEN in a 120-trade trial). With the event-time stop all four labels occur.
+  - Within one bar the stop is checked before the +1 R move (a stop fills on the way through); the give-back check
+    starts on the bar after the +1 R move.
+- **The eval** (`run`): every suite goes through the production specs and `createLlm` (fallback, one retry, number
+  check, template) on an in-memory trading DB. Memo and idempotency replays are off, so each repeat is a fresh call.
+  - Guardian: up to 400 items per class (`--per-class`), seeded and balanced across the four labels, at most one item
+    per trade while other trades remain, batched 4 setups a call (`--batch`, one setup per trade in a call), 3 repeats.
+    Each setup is the triage view at t with the position line, built as the runtime builds it (`buildLevels`).
+  - Audit: 20 plan views at sampled item times (one per instrument); bull and bear once, then the judge 3 times with
+    BULL first and 3 times with BEAR first (the same prompt with the two lines swapped).
+  - Brief: 5 briefs over the stored perp_core watch list on the last days, 3 repeats each.
+  - Chat: the S13 fixture (tools and seven questions, `src/chat-fixture.ts`), one conversation per repeat.
+  - Gates (`src/metrics.ts`, design "Testing strategy"): guardian accuracy per class against the reference label (a
+    template counts as wrong), no drop beyond 2 pp; numbers not found < 1% of emitted numbers; schema pass after one
+    retry ≥ 99.5%; rule following and seed agreement no regression; judge flips ≤ baseline + 5 pp; tool calls per
+    chat answer ≤ baseline × 1.25. The first run with `--baseline` sets `data/replay/baseline.json`; later runs compare
+    to it. A class under 300 items is flagged, not gated.
+  - **Spend:** `run` needs `--max-usd`. Before each call its worst case (prompt chars / 1.5 as input, the full output
+    cap, 3 attempts) is reserved; the run stops before the reservations pass the cap. `estimate` prices the real
+    prompts with no calls. Output: `data/replay/<run>/report.md`, `report.json`, `outputs.jsonl`, `calls.jsonl`.
+- **Estimate of the full baseline** (`pnpm replay-eval estimate`, default options): 1,892 guardian items in 501 calls
+  × 3 repeats, 20 audits, 5 briefs, 7 chat questions. About **$3.36** expected (guardian $2.19, judge $0.98, chat
+  $0.10, bull and bear $0.06, brief $0.03); worst case $21.09. Not run: it waits for the owner's yes.
+- **Replay fidelity gaps** (the same in every run, so relative gates still compare like with like):
+  - History has no 15m or 1h `ta_frames`, so the views show only the 4h and 1d rows and mark mtf, levels and
+    structure `[STALE]`; the liquidity line shows $0 depth. In the smoke, the judge cited the $0 depth as a reason to
+    stand aside.
+  - Backtest trades have no plan card: no invalidation level (the "cite the invalidation ref" rule is not tested)
+    and risk 0%; R open is computed from the first stop.
+- Vertex smoke (tiny, `--limit 4 --repeats 2 --audits 1 --briefs 1 --chat-questions 2`): $0.0422, 18 calls; then a
+  one-brief check of the report, $0.0009.
+  - Guardian, brief, bull, bear and chat answers all valid; 0 of 80 numbers not found; guardian seed agreement 3 of 4
+    items.
+  - **Finding:** 1 of 4 judge runs failed. Medium thinking spent 2,879 of the 3,000-token cap and the answer was cut
+    off; the pipeline never retries a cut-off. The baseline will measure the rate (the 99.5% schema gate would fail
+    at that rate). Fix options: raise the judge cap, or low thinking. Not changed here.
+- New id prefixes: none. Checks: typecheck, lint, vitest 83 files, 630 tests pass.
+
 WP-25 (5 Dec 2026): chat copilot.
 
 - `runChatTurn` (`packages/llm/src/features/chat.ts`, prompt `chat@1`, `gemini-3.5-flash-lite`, low thinking): one
@@ -1090,6 +1154,9 @@ Work to pick up, roughly in order of importance.
 15. **Event-risk data gaps (WP-15).** No announcements feed (S5): spot delistings and Alpha changes are not seen.
     No unlock provider (S6): only coins with an imported CSV have unlock facts; every other coin shows "unknown"
     and is not blocked.
+16. **Audit judge cut off at its output cap (WP-28 smoke).** Medium thinking spent 2,879 of 3,000 tokens on 1 of 4
+    judge runs; a cut-off is not retried, so that audit fails. Measure the rate in the replay baseline, then raise the
+    cap or lower the thinking.
 
 ## Next work
 
@@ -1103,8 +1170,9 @@ decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
-where the design is silent. Step 0, WP-21 to WP-27 are done, and spikes S8 and S13 are closed
-(see "Where things stand"). Left in R2: WP-28 (`tools/replay-eval`) and WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
+where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S13 are closed
+(see "Where things stand"). The WP-28 baseline run (about $3.36 on Vertex) waits for the owner's yes. Left in R2:
+WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 
 ## Repository map
@@ -1115,6 +1183,8 @@ stays pending until the R2 build is finished; S5 for live news.
 - `packages/analysis`: `AnalysisService`, `buildLevels`, `checkReplayEqualsLive`.
 - `packages/snapshot`: `snapshot()`, `eventFacts()`, `render()`, `renderBrief()`, `overlay()` (what a view prints = what the chart
   draws), golden files in `test/golden`. `tools/render-cost` (`pnpm render-cost`) measures view tokens on real data.
+- `tools/replay-eval` (`pnpm replay-eval`): the guardian replay set from the backtest runs (`buildGuardianSet`,
+  `labelEvent`), the LLM eval suites, gates and reports (`data/replay/`).
 - `packages/signals`: `SignalFamily`, `registerFamilies`, `changeFamilyStatus`, `evaluateFamily`, `SignalScanner`,
   `checkNoLookahead`, `ALL_FAMILIES` (`src/families/`). `packages/db` `SignalRepo` holds families, versions and signals.
 - `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.

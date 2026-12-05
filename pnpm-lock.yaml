@@ -551,6 +551,39 @@ importers:
         specifier: ^4.1.2
         version: 4.1.2
 
+  tools/replay-eval:
+    dependencies:
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../../packages/analysis
+      '@alpha/broker':
+        specifier: workspace:*
+        version: link:../../packages/broker
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@alpha/guardian':
+        specifier: workspace:*
+        version: link:../../packages/guardian
+      '@alpha/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
+      '@alpha/marketdata':
+        specifier: workspace:*
+        version: link:../../packages/marketdata
+      '@alpha/plan':
+        specifier: workspace:*
+        version: link:../../packages/plan
+      '@alpha/signals':
+        specifier: workspace:*
+        version: link:../../packages/signals
+      '@alpha/snapshot':
+        specifier: workspace:*
+        version: link:../../packages/snapshot
+
 packages:
 
   '@babel/code-frame@7.29.17':

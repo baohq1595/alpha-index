@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { REF_LABELS, type RefLabel } from '../src/labels.ts';
+import { callOutcomes, chatScores, gates, guardianScores, judgeScores, suiteScores, type GuardianObs, type Report } from '../src/metrics.ts';
+import type { ReplayItem } from '../src/replay-set.ts';
+import { batches, guardianSample } from '../src/sample.ts';
+
+const item = (k: number, kind: string, label: RefLabel, tradeId = `trd_${k}`): ReplayItem => ({
+  id: `run:${tradeId}:${k}`, run: 'run', tradeId, familyVersion: null, instrument: 'v1:BTCUSDT', side: 'long', t: k * 1000, mark: '100',
+  entry: '100', initialStop: '90', stop: '90', events: [{ kind: kind as ReplayItem['events'][number]['kind'], key: `${k}`, text: '', detail: {} }],
+  label, eventR: 0, exitR: 0, peakR: 0,
+});
+
+describe('guardianSample', () => {
+  const set = [
+    ...Array.from({ length: 200 }, (_, k) => item(k, 'funding_flip', k % 10 === 0 ? 'HOLD' : 'TIGHTEN')),
+    ...Array.from({ length: 12 }, (_, k) => item(1000 + k, 'invalidation_hit', REF_LABELS[k % 4]!)),
+  ];
+
+  it('caps each class, balances labels, is seeded and sorted by time', () => {
+    const a = guardianSample(set, { perClass: 20, seed: 1 });
+    const flips = a.filter((x) => x.events[0]!.kind === 'funding_flip');
+    expect(flips).toHaveLength(20);
+    // 20 HOLD items exist: round-robin takes 10 HOLD and 10 TIGHTEN
+    expect(flips.filter((x) => x.label === 'HOLD')).toHaveLength(10);
+    expect(a.filter((x) => x.events[0]!.kind === 'invalidation_hit')).toHaveLength(12);
+    expect(guardianSample(set, { perClass: 20, seed: 1 }).map((x) => x.id)).toEqual(a.map((x) => x.id));
+    expect(guardianSample(set, { perClass: 20, seed: 2 }).map((x) => x.id)).not.toEqual(a.map((x) => x.id));
+    expect(a.map((x) => x.t)).toEqual([...a.map((x) => x.t)].sort((x, y) => x - y));
+  });
+
+  it('batches hold one setup per trade, up to the size', () => {
+    const xs = [item(1, 'stop_near', 'HOLD', 'A'), item(2, 'stop_near', 'HOLD', 'B'), item(3, 'stop_near', 'HOLD', 'A'), item(4, 'stop_near', 'HOLD', 'C'), item(5, 'stop_near', 'HOLD', 'D')];
+    expect(batches(xs, 3).map((b) => b.map((x) => x.tradeId))).toEqual([['A', 'B'], ['A', 'C', 'D']]);
+  });
+});
+
+describe('scores and gates', () => {
+  const obs = (itemId: string, kinds: string[], label: RefLabel, verdicts: Array<RefLabel | null>): GuardianObs[] =>
+    verdicts.map((verdict, rep) => ({ itemId, kinds, label, rep, verdict }));
+
+  it('guardian: accuracy per class and label, templates count as wrong, seed agreement over answered repeats', () => {
+    const s = guardianScores([
+      ...obs('a', ['stop_near'], 'INVALIDATED', ['INVALIDATED', 'INVALIDATED', 'INVALIDATED']),
+      ...obs('b', ['stop_near'], 'HOLD', ['TIGHTEN', 'HOLD', null]),
+      ...obs('c', ['funding_flip'], 'HOLD', ['HOLD', 'HOLD', 'HOLD']),
+    ]);
+    expect(s.byClass.stop_near!.accuracy).toBeCloseTo(4 / 6);
+    expect(s.byClass.stop_near!.recall.HOLD).toBeCloseTo(1 / 3);
+    expect(s.byClass.stop_near!.recall.TAKE_PARTIAL).toBeNull();
+    expect(s.confusion.HOLD).toMatchObject({ HOLD: 4, TIGHTEN: 1, none: 1 });
+    expect(s.seedAgreement).toBeCloseTo(2 / 3);
+  });
+
+  it('judge: a flip is a different most-common answer between the two orders', () => {
+    const j = judgeScores([
+      { auditId: 'x', order: 'bull_first', rep: 0, stronger: 'bull', lean: 'long' },
+      { auditId: 'x', order: 'bull_first', rep: 1, stronger: 'bull', lean: 'long' },
+      { auditId: 'x', order: 'bear_first', rep: 0, stronger: 'bear', lean: 'short' },
+      { auditId: 'y', order: 'bull_first', rep: 0, stronger: 'neither', lean: 'stand_aside' },
+      { auditId: 'y', order: 'bull_first', rep: 1, stronger: 'bull', lean: 'long' },
+      { auditId: 'y', order: 'bear_first', rep: 0, stronger: 'neither', lean: 'stand_aside' },
+    ]);
+    expect(j).toMatchObject({ audits: 2, compared: 2, flips: 1, flipRate: 0.5, seedAgreement: 0.5 });
+  });
+
+  it('suites: pass after retry, rule following among checked attempts, numbers not found', () => {
+    const s = suiteScores(
+      [
+        { suite: 'guardian', outcome: 'rule', emitted: 2, bad: 0 },
+        { suite: 'guardian', outcome: 'numbers', emitted: 4, bad: 1 },
+        { suite: 'guardian', outcome: 'ok', emitted: 4, bad: 0 },
+        { suite: 'guardian', outcome: 'schema', emitted: 0, bad: 0 },
+      ],
+      [{ suite: 'guardian', source: 'llm' }, { suite: 'guardian', source: 'template', reason: 'failed' }],
+    );
+    expect(s.guardian).toMatchObject({ attempts: 4, ruleFail: 1, numberFail: 1, schemaFail: 1, emitted: 10, bad: 1, runs: 2, passed: 1, passRate: 0.5 });
+    expect(s.guardian!.ruleFollow).toBeCloseTo(2 / 3);
+    expect(chatScores([{ rep: 0, question: 0, toolCalls: 2, source: 'llm' }, { rep: 0, question: 1, toolCalls: 1, source: 'template' }]).toolCallsPerAnswer).toBe(2);
+  });
+
+  const report = (acc: number, items = 400): Report => ({
+    runId: 'r', setVersion: 'v', models: {}, repeats: 3, spentUsd: 0, stopped: null,
+    calls: {},
+    suites: { guardian: { attempts: 10, schemaFail: 0, ruleFail: 0, numberFail: 0, emitted: 200, bad: 1, runs: 1000, passed: 996, passRate: 0.996, ruleFollow: 1, badNumberRate: 0.005 } },
+    guardian: { ...guardianScores([]), byClass: { stop_near: { items, obs: items * 3, accuracy: acc, recall: { HOLD: null, TIGHTEN: null, TAKE_PARTIAL: null, INVALIDATED: null }, n: { HOLD: 0, TIGHTEN: 0, TAKE_PARTIAL: 0, INVALIDATED: 0 } } } },
+  });
+
+  it('gates: the first run sets the baseline; a drop beyond 2 pp fails; small classes are flagged; absolute gates always apply', () => {
+    const first = gates(report(0.6));
+    expect(first.find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('baseline');
+    expect(first.find((g) => g.name === 'numbers not found in the snapshot')!.status).toBe('pass');
+    expect(first.find((g) => g.name === 'schema pass after one retry: guardian')!.status).toBe('pass');
+    expect(gates(report(0.585), report(0.6)).find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('pass');
+    expect(gates(report(0.57), report(0.6)).find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('fail');
+    expect(gates(report(0.1, 120), report(0.6)).find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('flag');
+  });
+
+  it('a score with nothing behind it is skipped, not shown as 0%', () => {
+    const r = { ...report(0.6), judge: judgeScores([{ auditId: 'x', order: 'bull_first', rep: 0, stronger: 'bull', lean: 'long' }]) };
+    expect(gates(r).find((g) => g.name === 'seed agreement: judge')!.status).toBe('skip');
+    expect(gates(r).find((g) => g.name === 'judge flips when bull and bear swap')!.status).toBe('skip');
+  });
+
+  it('calls by outcome count the answers cut off at the output cap', () => {
+    const rows = [
+      { feature: 'audit_judge', outcome: 'ok', output_tokens: 160, reasoning_tokens: 900 },
+      { feature: 'audit_judge', outcome: 'schema_fail', output_tokens: 107, reasoning_tokens: 2879 },
+      { feature: 'audit_judge', outcome: 'schema_fail', output_tokens: 300, reasoning_tokens: 0 },
+    ];
+    expect(callOutcomes(rows, () => 3000)).toEqual({ audit_judge: { ok: 1, schema_fail: 2, cutOff: 1 } });
+  });
+});
