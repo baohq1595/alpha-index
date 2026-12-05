@@ -1,6 +1,6 @@
 // Readers shared by the scanner families (WP-13). Everything here reads engine outputs (frame values, the frame's
 // structure state, structure events) or compares stored prices with each other; nothing computes an indicator.
-import type { AnalysisFrame, Candle, Decimal, StructureEvent } from '@alpha/core';
+import type { AnalysisFrame, Candle, Decimal, Level, StructureEvent } from '@alpha/core';
 
 /** a frame value as a finite number, else null */
 export const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -103,4 +103,23 @@ export function weeklyShape(w: AggCandle, pwh: number | null, pwl: number | null
   if (pwh !== null && w.close.gt(pwh)) return 'power_green';
   if (pwl !== null && w.low.lt(pwl) && w.close.gt(pwl)) return 'wick_reversal';
   return null;
+}
+
+/**
+ * A level rejection on one closed bar, by comparison only: long when the bar is green, opens above the level, trades
+ * below it and closes above it; short when it is red, opens below, trades above and closes below. Among the levels of
+ * the given kinds and timeframes that qualify, the most touched wins, then the nearest to the close, then the id.
+ */
+export function levelRejection(
+  bar: Candle, levels: readonly Level[], kinds: readonly Level['kind'][], tfs: readonly string[],
+): { side: 'long' | 'short'; level: Level } | null {
+  const green = bar.close.gt(bar.open);
+  const red = bar.close.lt(bar.open);
+  if (!green && !red) return null;
+  const hits = levels.filter((l) => kinds.includes(l.kind) && tfs.includes(l.tf) && (green
+    ? bar.open.gt(l.price) && bar.low.lt(l.price) && bar.close.gt(l.price)
+    : bar.open.lt(l.price) && bar.high.gt(l.price) && bar.close.lt(l.price)));
+  if (!hits.length) return null;
+  hits.sort((a, b) => b.touches - a.touches || a.price.sub(bar.close).abs().comparedTo(b.price.sub(bar.close).abs()) || a.id.localeCompare(b.id));
+  return { side: green ? 'long' : 'short', level: hits[0]! };
 }

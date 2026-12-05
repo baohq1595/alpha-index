@@ -60,7 +60,7 @@ Checks at the WP-50 commit:
 | 16 | `packages/plan`: plan builder (exit template → entry/stop/targets), risk context from the stores, `PlanDesk` (cards, paper auto-execution, `/plan` cards with Approve/Reject, TTL and drift refusal, expiry), trail management; `CardRepo` + migration 0003; server wiring (paper mode) | Done (paper only) | WP-16 | end to end on the BTC daily fixture: a real trend signal → stored card → open paper trade with the card's stop working, once; rejected card stored with codes; Approve executes with the tap latency; refusal after the 10-min TTL and at 0.26 R drift (0.24 R accepted); forged nonce, Reject, expiry sweep; the trail ratchets on the Oct 2023 trade until it exits; an open trade blocks a second card (`POSITION_OPEN`) |
 | 50 | Snapshot and render on the engine: render 4, `overlay(view)` (the ids a view prints = the ids the chart draws), `ExitTemplate` level stops and targets from the snapshot's levels, chart event markers, `pnpm render-cost` | Done | WP-50 | golden files updated (v4); a test checks the rendered L/E ids equal the overlay for plan and triage; level stop/target unit cases and a desk case on real BTC levels; plan view measured on 10 real perps: 752 tokens mean ([`docs/measurements/render-cost-2026-12-04.md`](measurements/render-cost-2026-12-04.md)); browser: chart labels = render ids |
 | 15 | Event-risk facts (F4): listing and delisting calendar from every exchange-info sync (`recordListingEvents`), unlock schedule import (`pnpm unlocks-import`, CSV; market migration 0003), `eventFacts` in the snapshot (render 5) and on every card; delist alerts | Done (S5, S6 open: fallbacks ship) | WP-15 | desk cases on the BTC fixture: listed 10 d ago → `EVENT_LISTING_AGE`; a delist notice → `EVENT_DELIST_NOTICE`, but not when announced after the card time; a 2% team unlock in 10 d → `EVENT_UNLOCK` (0.5% passes); the Telegram card prints the events line; listing recorder: idempotent, point-in-time notices, past delist time is not a notice |
-| 13 | Scanner families on engine features only, registered in `research`: `dow`, `htf_candle` | In progress (2 of 5; next pattern_4h, oi_spike, confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89 signals, equal to the rule written out over raw bars, two hand-checked; lookahead check on real-engine history; no-indicator check over every family module |
+| 13 | Scanner families on engine features only, registered in `research`: `dow`, `htf_candle`, `pattern_4h` | In progress (3 of 5; next oi_spike, confluence) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89 signals, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 signals on Mar-Nov 2025 ETH 4h, two hand-checked; lookahead check on real-engine history; no-indicator check over every family module |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -418,6 +418,30 @@ Shared by every WP-13 family:
   is a weak shape that `power_green` contains, the second has no direction. The old shapes were judged on candle body
   and wick proportions; those ratios would be a candle pattern written in TypeScript, so both shapes here are pure
   comparisons with the previous week's range.
+
+**`pattern_4h@1.0.0`** (4h, perp_core, both sides; n_trials 1)
+
+- Rules: a level rejection on the closed 4h bar. Long: a green bar that opens above a level, trades below it and
+  closes above it; short: a red bar that opens below a level, trades above it and closes below it. Levels: the
+  snapshot's `sup`/`res` swing clusters, last `swing_h`/`swing_l`, `pdh`/`pdl` and `pwh`/`pwl`, of the 4h, 1d and 1w
+  timeframes (session open, value area and gaps are left out). Several qualifying levels: most touches, then nearest
+  to the close. Gate: the daily Dow state (the `dow` reading on the last closed daily frame) must not be `bear` for a
+  long or `intact` for a short. No signal before the 4h ATR is warm (the exits need it).
+- Exit: stop 1.5 × ATR(14, 4h), trail 2 × ATR(14, 4h), no target.
+- Trials: 1 (the ATR-warm condition is a data check added after seeing two warm-up signals without ATR; it changes no
+  rule).
+- On the new ETH 4h fixture (Mar–Nov 2025, `fixtures/bars/ETHUSDT-4h.json` recorded with `record_bars.py`, matches the
+  daily fixture's OHLC on all 275 days; engine history in `fixtures/history/ETHUSDT-4h.json`): 283 signals (98 long,
+  185 short), about one every 6 bars. Hand-checked 20 Aug 2025 12:00 (long off the previous week's low 4,164.23) and
+  3 Nov 2025 00:00 (short off a three-touch 4h resistance).
+- **Not a faithful port.** The old scanner fired on TA-Lib candlestick patterns. The worker computes `CDL*` patterns,
+  but they are not stored (`ta_frames` has no `patterns_json`, open item 4), and adding the column is a migration
+  (not done, per the brief); writing the patterns in TypeScript is not allowed. So the trigger is a level rejection
+  defined only by comparing the stored bar with a stored level (no body or wick ratios); it keeps the old scanner's
+  context (S/R level, Dow state, a retest of the level) and drops the pattern itself. A `pattern_4h@2.0.0` on stored
+  `CDL*` names needs migration 0004 (`ta_frames.patterns_json`, written by `AnalysisService` from the result it already
+  gets) and a backfill of the patterns; `analysis@1.0.0` itself would not change.
+- Signals are frequent because levels are dense; that is the frozen rule, the ledger will judge it.
 
 ### Family statistics (WP-18 core)
 

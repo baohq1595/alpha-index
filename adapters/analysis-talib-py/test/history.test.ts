@@ -14,7 +14,7 @@ interface HistoryFile {
 }
 interface WireBar { openTime: number; closeTime: number; open: string; high: string; low: string; close: string; volume: string; quoteVolume: string }
 
-const FILES = ['ETHUSDT-1d'];
+const FILES = ['ETHUSDT-1d', 'ETHUSDT-4h'];
 
 describe('history fixtures match the worker', () => {
   let e: TalibPyEngine;
