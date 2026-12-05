@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REF_LABELS, type RefLabel } from '../src/labels.ts';
-import { callOutcomes, chatScores, gates, guardianScores, judgeScores, suiteScores, type GuardianObs, type Report } from '../src/metrics.ts';
+import { callOutcomes, chatScores, gates, guardianScores, judgeScores, suiteScores, verdictValue, type Report } from '../src/metrics.ts';
 import type { ReplayItem } from '../src/replay-set.ts';
 import { batches, guardianSample } from '../src/sample.ts';
 
@@ -35,20 +35,29 @@ describe('guardianSample', () => {
 });
 
 describe('scores and gates', () => {
-  const obs = (itemId: string, kinds: string[], label: RefLabel, verdicts: Array<RefLabel | null>): GuardianObs[] =>
-    verdicts.map((verdict, rep) => ({ itemId, kinds, label, rep, verdict }));
-
-  it('guardian: accuracy per class and label, templates count as wrong, seed agreement over answered repeats', () => {
+  it('guardian notes: notes, cites and verdicts over every (item, repeat)', () => {
     const s = guardianScores([
-      ...obs('a', ['stop_near'], 'INVALIDATED', ['INVALIDATED', 'INVALIDATED', 'INVALIDATED']),
-      ...obs('b', ['stop_near'], 'HOLD', ['TIGHTEN', 'HOLD', null]),
-      ...obs('c', ['funding_flip'], 'HOLD', ['HOLD', 'HOLD', 'HOLD']),
+      { itemId: 'a', rep: 0, verdict: 'HOLD', note: { cites: 2 } },
+      { itemId: 'a', rep: 1, verdict: 'HOLD', note: { cites: 0 } },
+      { itemId: 'b', rep: 0, verdict: 'INVALIDATED', note: null },
     ]);
-    expect(s.byClass.stop_near!.accuracy).toBeCloseTo(4 / 6);
-    expect(s.byClass.stop_near!.recall.HOLD).toBeCloseTo(1 / 3);
-    expect(s.byClass.stop_near!.recall.TAKE_PARTIAL).toBeNull();
-    expect(s.confusion.HOLD).toMatchObject({ HOLD: 4, TIGHTEN: 1, none: 1 });
-    expect(s.seedAgreement).toBeCloseTo(2 / 3);
+    expect(s).toEqual({ obs: 3, notes: 2, citeShare: 0.5, verdicts: { HOLD: 2, INVALIDATED: 1 } });
+  });
+
+  it('verdict value: following closes at the first INVALIDATED item of a trade, else keeps the exit', () => {
+    const at = (tradeId: string, t: number, kind: string, eventR: number, exitR: number) =>
+      ({ ...item(t, kind, 'HOLD', tradeId), eventR, exitR });
+    const v = verdictValue([
+      // A: an invalidation hit at -0.4 R, then a later one at -0.9 R; the trade exited at -1 R
+      at('A', 2, 'invalidation_hit', -0.9, -1), at('A', 1, 'invalidation_hit', -0.4, -1), at('A', 0, 'stop_near', -0.2, -1),
+      // B: no hit; following equals holding
+      at('B', 3, 'stop_near', 0.5, 2),
+    ], (it) => (it.events.some((e) => e.kind === 'invalidation_hit') ? 'INVALIDATED' : 'HOLD'));
+    expect(v).toMatchObject({ trades: 2, closes: 1 });
+    expect(v.followR).toBeCloseTo((-0.4 + 2) / 2);
+    expect(v.holdR).toBeCloseTo((-1 + 2) / 2);
+    expect(v.deltaR).toBeCloseTo(0.3);
+    expect(v.deltaSe).toBeCloseTo(0.3);
   });
 
   it('judge: a flip is a different most-common answer between the two orders', () => {
@@ -78,25 +87,27 @@ describe('scores and gates', () => {
     expect(chatScores([{ rep: 0, question: 0, toolCalls: 2, source: 'llm' }, { rep: 0, question: 1, toolCalls: 1, source: 'template' }]).toolCallsPerAnswer).toBe(2);
   });
 
-  const report = (acc: number, items = 400): Report => ({
+  const report = (deltaR = 0.01, deltaSe = 0.01): Report => ({
     runId: 'r', setVersion: 'v', models: {}, repeats: 3, spentUsd: 0, stopped: null,
     calls: {},
     suites: { guardian: { attempts: 10, schemaFail: 0, ruleFail: 0, numberFail: 0, emitted: 200, bad: 1, runs: 1000, passed: 996, passRate: 0.996, ruleFollow: 1, badNumberRate: 0.005 } },
-    guardian: { ...guardianScores([]), byClass: { stop_near: { items, obs: items * 3, accuracy: acc, recall: { HOLD: null, TIGHTEN: null, TAKE_PARTIAL: null, INVALIDATED: null }, n: { HOLD: 0, TIGHTEN: 0, TAKE_PARTIAL: 0, INVALIDATED: 0 } } } },
+    verdictValue: { trades: 100, closes: 10, followR: 0.1, holdR: 0.1 - deltaR, deltaR, deltaSe },
   });
 
-  it('gates: the first run sets the baseline; a drop beyond 2 pp fails; small classes are flagged; absolute gates always apply', () => {
-    const first = gates(report(0.6));
-    expect(first.find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('baseline');
+  it('gates: the verdict must not lose R against holding beyond 2 se; absolute gates always apply; relative gates need a baseline', () => {
+    const first = gates(report());
+    const verdict = (r: Report) => gates(r).find((g) => g.name === 'guardian verdict: R per trade vs holding')!.status;
+    expect(verdict(report())).toBe('pass');
+    expect(verdict(report(-0.015, 0.01))).toBe('pass');
+    expect(verdict(report(-0.03, 0.01))).toBe('fail');
     expect(first.find((g) => g.name === 'numbers not found in the snapshot')!.status).toBe('pass');
     expect(first.find((g) => g.name === 'schema pass after one retry: guardian')!.status).toBe('pass');
-    expect(gates(report(0.585), report(0.6)).find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('pass');
-    expect(gates(report(0.57), report(0.6)).find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('fail');
-    expect(gates(report(0.1, 120), report(0.6)).find((g) => g.name === 'guardian recall: stop_near')!.status).toBe('flag');
+    expect(first.find((g) => g.name === 'rule following: guardian')!.status).toBe('baseline');
+    expect(gates(report(), report()).find((g) => g.name === 'rule following: guardian')!.status).toBe('pass');
   });
 
   it('a score with nothing behind it is skipped, not shown as 0%', () => {
-    const r = { ...report(0.6), judge: judgeScores([{ auditId: 'x', order: 'bull_first', rep: 0, stronger: 'bull', lean: 'long' }]) };
+    const r = { ...report(), judge: judgeScores([{ auditId: 'x', order: 'bull_first', rep: 0, stronger: 'bull', lean: 'long' }]) };
     expect(gates(r).find((g) => g.name === 'seed agreement: judge')!.status).toBe('skip');
     expect(gates(r).find((g) => g.name === 'judge flips when bull and bear swap')!.status).toBe('skip');
   });

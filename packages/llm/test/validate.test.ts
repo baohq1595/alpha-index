@@ -90,8 +90,8 @@ describe('checkNumbers on the golden triage view', () => {
 const res = (text: string, over: Partial<LlmResponse> = {}): LlmResponse => ({ text, toolCalls: [], finish: 'stop', usage: { input: 1, cachedInput: 0, output: 1, reasoning: 0 }, raw: {}, ...over });
 
 describe('parseJson and parseProse', () => {
-  const numbers = (v: GuardianOutput) => v.verdicts.map((x) => ({ text: x.reason, allowed: allowedFor(SNAP, [TRIAGE], x.cites) }));
-  const good = { verdicts: [{ tradeId: 'P-0412', verdict: 'HOLD', cites: ['L2'], reason: 'Price holds 1.9% above L2; 4h up 5.2%.' }] };
+  const numbers = (v: GuardianOutput) => v.notes.map((x) => ({ text: x.reason, allowed: allowedFor(SNAP, [TRIAGE], x.cites) }));
+  const good = { notes: [{ tradeId: 'P-0412', cites: ['L2'], reason: 'Price holds 1.9% above L2; 4h up 5.2%.' }] };
 
   it('a correct output passes', () => {
     expect(parseJson(res(JSON.stringify(good)), GuardianOutput, { numbers })).toEqual({ ok: true, value: good });
@@ -99,15 +99,16 @@ describe('parseJson and parseProse', () => {
 
   it('not JSON, a schema miss and a broken rule are schema failures with a reason the retry can use', () => {
     expect(parseJson(res('HOLD'), GuardianOutput)).toMatchObject({ ok: false, outcome: 'schema_fail', error: 'the answer is not valid JSON' });
-    const bad = parseJson(res(JSON.stringify({ verdicts: [{ ...good.verdicts[0], verdict: 'BUY_MORE' }] })), GuardianOutput);
+    // the model gives no verdict: the code sets it, so a verdict field is a schema miss
+    const bad = parseJson(res(JSON.stringify({ notes: [{ ...good.notes[0], verdict: 'BUY_MORE' }] })), GuardianOutput);
     expect(bad).toMatchObject({ ok: false, outcome: 'schema_fail' });
-    expect(!bad.ok && bad.error).toMatch(/verdicts\.0\.verdict/);
+    expect(!bad.ok && bad.error).toMatch(/notes\.0/);
     const rule = parseJson(res(JSON.stringify(good)), GuardianOutput, { rules: () => 'must cite the invalidation level L1' });
     expect(rule).toEqual({ ok: false, outcome: 'schema_fail', error: 'must cite the invalidation level L1' });
   });
 
   it('a planted number is a number mismatch naming the number', () => {
-    const planted = { verdicts: [{ ...good.verdicts[0], reason: 'Price holds 2.7% above L2.' }] };
+    const planted = { notes: [{ ...good.notes[0], reason: 'Price holds 2.7% above L2.' }] };
     const r = parseJson(res(JSON.stringify(planted)), GuardianOutput, { numbers });
     expect(r).toMatchObject({ ok: false, outcome: 'number_mismatch' });
     expect(!r.ok && r.error).toContain('2.7%');
@@ -126,10 +127,10 @@ describe('parseJson and parseProse', () => {
     expect(AuditJudge.safeParse({ lean: 'long', confidence: 'low', stronger: 'bull', summary: 's', cites: ['0.0012'] }).success).toBe(false);
   });
 
-  it('the provider JSON schema has no $schema key and keeps the enums', () => {
-    const js = jsonSchemaOf(GuardianOutput) as { $schema?: string; properties: { verdicts: { items: { properties: { verdict: { enum: string[] } } } } } };
+  it('the provider JSON schema has no $schema key and asks for notes only', () => {
+    const js = jsonSchemaOf(GuardianOutput) as { $schema?: string; properties: { notes: { items: { properties: Record<string, unknown> } } } };
     expect(js.$schema).toBeUndefined();
-    expect(js.properties.verdicts.items.properties.verdict.enum).toEqual(['HOLD', 'TIGHTEN', 'TAKE_PARTIAL', 'INVALIDATED']);
+    expect(Object.keys(js.properties.notes.items.properties).sort()).toEqual(['cites', 'reason', 'tradeId']);
   });
 });
 
@@ -159,10 +160,10 @@ const guardian: FeatureSpec<string, GuardianOutput> = {
   promptVersion: 'g1',
   key: (id) => ({ symbol: 'XYZUSDT', eventId: id }),
   prompt: () => ({ system: 'rules', messages: [{ role: 'user', content: TRIAGE }], output: { jsonSchema: jsonSchemaOf(GuardianOutput) } }),
-  parse: (r) => parseJson(r, GuardianOutput, { numbers: (v) => v.verdicts.map((x) => ({ text: x.reason, allowed: allowedFor(SNAP, [TRIAGE], x.cites) })) }),
+  parse: (r) => parseJson(r, GuardianOutput, { numbers: (v) => v.notes.map((x) => ({ text: x.reason, allowed: allowedFor(SNAP, [TRIAGE], x.cites) })) }),
   template: (_i, why) => guardianTemplate(why),
 };
-const verdict = (reason: string) => JSON.stringify({ verdicts: [{ tradeId: 'P-0412', verdict: 'HOLD', cites: ['L2'], reason }] });
+const verdict = (reason: string) => JSON.stringify({ notes: [{ tradeId: 'P-0412', cites: ['L2'], reason }] });
 const outcomes = () => (repo.db.prepare('SELECT outcome FROM llm_calls ORDER BY rowid').all() as { outcome: string }[]).map((r) => r.outcome);
 
 describe('llm.run with the real parser', () => {
@@ -170,7 +171,7 @@ describe('llm.run with the real parser', () => {
     const { llm, seen } = llmWith([res(verdict('Holds 2.7% above L2.')), res(verdict('Holds 1.9% above L2.'))]);
     const r = await llm.run(guardian, 'E1');
     expect(r.source).toBe('llm');
-    expect(r.value.verdicts[0]!.reason).toBe('Holds 1.9% above L2.');
+    expect(r.value.notes[0]!.reason).toBe('Holds 1.9% above L2.');
     expect(seen[1]).toContain('2.7%');
     expect(outcomes()).toEqual(['number_mismatch', 'ok']);
   });
@@ -178,14 +179,14 @@ describe('llm.run with the real parser', () => {
   it('two mismatches end in the template (rules-only alert)', async () => {
     const { llm } = llmWith([res(verdict('Holds 2.7% above L2.')), res(verdict('Holds 2.8% above L2.'))]);
     const r = await llm.run(guardian, 'E1');
-    expect(r).toMatchObject({ source: 'template', reason: 'failed', value: { verdicts: [] } });
+    expect(r).toMatchObject({ source: 'template', reason: 'failed', value: { notes: [] } });
     expect(outcomes()).toEqual(['number_mismatch', 'number_mismatch']);
   });
 
   it('a length finish becomes the template', async () => {
-    const { llm } = llmWith([res('{"verdicts":[{"tradeId":"P-04', { finish: 'length' })]);
+    const { llm } = llmWith([res('{"notes":[{"tradeId":"P-04', { finish: 'length' })]);
     const r = await llm.run(guardian, 'E1');
-    expect(r).toMatchObject({ source: 'template', reason: 'failed', value: { verdicts: [] } });
+    expect(r).toMatchObject({ source: 'template', reason: 'failed', value: { notes: [] } });
     expect(outcomes()).toEqual(['schema_fail']);
   });
 });

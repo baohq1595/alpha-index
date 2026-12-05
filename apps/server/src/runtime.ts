@@ -376,7 +376,11 @@ export function createRuntime(cfg: Config, deps: {
         const v = tradeViews(store, tr, tr.cardId ? cardRepo.get(tr.cardId) : undefined, marks.get(i)?.price);
         if (!v) return undefined;
         const s = snapshot({ ...snapshotSources, position: () => ({ position: v.position, ...(v.plan ? { plan: v.plan } : {}) }) }, i, clock.now());
-        return { snapshot: s, triage: render(s, 'triage').text, ...(v.stopLevelId ? { invalidationLevelId: v.stopLevelId } : {}), ...(v.stopPrice ? { stopPrice: v.stopPrice } : {}) };
+        const initialStop = store.orders(tr.id).find((o) => o.role === 'sl' && o.triggerPrice)?.triggerPrice;
+        return {
+          snapshot: s, triage: render(s, 'triage').text, ...(v.stopLevelId ? { invalidationLevelId: v.stopLevelId } : {}),
+          ...(v.stopPrice ? { stopPrice: v.stopPrice } : {}), ...(initialStop ? { initialStop } : {}),
+        };
       },
     });
     desk = { venue: id, plan, paper, broker, store, guardian, annotator, sources };

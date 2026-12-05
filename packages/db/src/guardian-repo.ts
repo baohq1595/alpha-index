@@ -44,15 +44,18 @@ export class GuardianRepo {
       .get(tradeId, kind, key) !== undefined;
   }
 
-  /** The LLM annotation of these events (WP-24): its verdict and the llm_calls row that gave it. */
-  setVerdict(ids: readonly string[], verdict: 'HOLD' | 'TIGHTEN' | 'TAKE_PARTIAL' | 'INVALIDATED', llmCallId: string): void {
+  /**
+   * The verdict on these events and the llm_calls row of the note that explained it (null when the note failed).
+   * Since guardian@3 the verdict is a rule in code (HOLD or INVALIDATED); the column keeps its WP-24 name.
+   */
+  setVerdict(ids: readonly string[], verdict: 'HOLD' | 'TIGHTEN' | 'TAKE_PARTIAL' | 'INVALIDATED', llmCallId: string | null): void {
     const st = this.db.prepare('UPDATE guardian_events SET llm_verdict=?, llm_call_id=? WHERE id=?');
     for (const id of ids) st.run(verdict, llmCallId, id);
   }
 
-  verdictOf(id: string): { verdict: string; llmCallId: string } | undefined {
+  verdictOf(id: string): { verdict: string; llmCallId: string | null } | undefined {
     const r = this.db.prepare('SELECT llm_verdict, llm_call_id FROM guardian_events WHERE id=? AND llm_verdict IS NOT NULL').get(id) as Row | undefined;
-    return r ? { verdict: String(r.llm_verdict), llmCallId: String(r.llm_call_id) } : undefined;
+    return r ? { verdict: String(r.llm_verdict), llmCallId: r.llm_call_id == null ? null : String(r.llm_call_id) } : undefined;
   }
 
   markNotified(ids: readonly string[]): void {

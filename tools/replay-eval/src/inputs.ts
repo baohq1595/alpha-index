@@ -34,7 +34,7 @@ export function guardianSetup(market: MarketRepo, analysisVersion: string, it: R
     position: () => ({ position }),
   });
   return {
-    tradeId: it.tradeId, side: it.side, snapshot: s, triage: render(s, 'triage').text, stopPrice: D(it.stop),
+    tradeId: it.tradeId, side: it.side, snapshot: s, triage: render(s, 'triage').text, stopPrice: D(it.stop), initialStop: D(it.initialStop),
     events: it.events.map((e, k) => {
       const sid = typeof e.detail.eventId === 'string' ? e.detail.eventId : undefined;
       const price = sid ? s.structure.recent.find((x) => x.id === sid)?.price : undefined;

@@ -1,5 +1,5 @@
 // Scores and gates of a replay-eval run (WP-28; design "Testing strategy"). Pure functions over what the run recorded.
-import { REF_LABELS, type RefLabel } from './labels.ts';
+import type { ReplayItem } from './replay-set.ts';
 
 /** one parse of one model answer (a retry is a second attempt) */
 export interface Attempt {
@@ -16,15 +16,14 @@ export interface Attempt {
 /** one run of a feature: an answer (llm) or the template */
 export interface Final { suite: string; source: 'llm' | 'template'; reason?: string }
 
-/** one guardian verdict for one item and repeat; null when the run fell back to the template */
-export interface GuardianObs { itemId: string; kinds: string[]; label: RefLabel; rep: number; verdict: RefLabel | null }
+export type Verdict = 'HOLD' | 'INVALIDATED';
+
+/** one guardian note for one item and repeat: the verdict is the code's; note is null when the run fell back to the template */
+export interface GuardianObs { itemId: string; rep: number; verdict: Verdict; note: { cites: number } | null }
 
 export interface JudgeObs { auditId: string; order: 'bull_first' | 'bear_first'; rep: number; stronger: 'bull' | 'bear' | 'neither' | null; lean: string | null }
 
 export interface ChatObs { rep: number; question: number; toolCalls: number; source: string }
-
-/** classes with fewer items than this are reported and flagged, not gated */
-export const MIN_CLASS_ITEMS = 300;
 
 /** the most common failure messages per suite (ids and numbers folded so the same failure counts once) */
 export function topErrors(attempts: readonly Attempt[], n = 5): Record<string, Array<{ error: string; count: number }>> {
@@ -60,52 +59,62 @@ export function suiteScores(attempts: readonly Attempt[], finals: readonly Final
   return out;
 }
 
-export interface ClassScore { items: number; obs: number; accuracy: number; recall: Record<RefLabel, number | null>; n: Record<RefLabel, number> }
-
 export interface GuardianScore {
-  byClass: Record<string, ClassScore>;
-  byLabel: Record<RefLabel, { obs: number; recall: number }>;
-  /** rows: reference label; columns: verdict (or "none" for the template) */
-  confusion: Record<RefLabel, Record<RefLabel | 'none', number>>;
-  accuracy: number;
-  /** items whose repeats all gave the same verdict, among items with at least two answered repeats */
-  seedAgreement: number;
-  agreementItems: number;
+  obs: number;
+  /** (item, repeat) pairs the model gave a note for; the rest fell back to the template */
+  notes: number;
+  /** share of notes that cite at least one ref */
+  citeShare: number;
+  verdicts: Record<Verdict, number>;
 }
 
-/** accuracy = verdict equals the reference label, over every (item, repeat); a template counts as wrong */
 export function guardianScores(obs: readonly GuardianObs[]): GuardianScore {
-  const zero = <T>(v: () => T) => Object.fromEntries(REF_LABELS.map((l) => [l, v()])) as Record<RefLabel, T>;
-  const confusion = zero(() => ({ ...zero(() => 0), none: 0 }) as Record<RefLabel | 'none', number>);
-  for (const o of obs) confusion[o.label][o.verdict ?? 'none']++;
-  const score = (xs: readonly GuardianObs[]): ClassScore => {
-    const n = zero(() => 0);
-    const hit = zero(() => 0);
-    for (const o of xs) {
-      n[o.label]++;
-      if (o.verdict === o.label) hit[o.label]++;
-    }
-    return {
-      items: new Set(xs.map((o) => o.itemId)).size, obs: xs.length,
-      accuracy: ratio(sum(Object.values(hit)), xs.length),
-      recall: Object.fromEntries(REF_LABELS.map((l) => [l, n[l] ? hit[l] / n[l] : null])) as Record<RefLabel, number | null>, n,
-    };
-  };
-  const classes = [...new Set(obs.flatMap((o) => o.kinds))].sort();
-  const byItem = new Map<string, (RefLabel | null)[]>();
-  for (const o of obs) byItem.set(o.itemId, [...(byItem.get(o.itemId) ?? []), o.verdict]);
-  const answered = [...byItem.values()].map((v) => v.filter((x): x is RefLabel => x !== null)).filter((v) => v.length >= 2);
+  const notes = obs.filter((o) => o.note !== null);
   return {
-    byClass: Object.fromEntries(classes.map((c) => [c, score(obs.filter((o) => o.kinds.includes(c)))])),
-    byLabel: Object.fromEntries(REF_LABELS.map((l) => {
-      const xs = obs.filter((o) => o.label === l);
-      return [l, { obs: xs.length, recall: ratio(xs.filter((o) => o.verdict === l).length, xs.length) }];
-    })) as Record<RefLabel, { obs: number; recall: number }>,
-    confusion,
-    accuracy: ratio(obs.filter((o) => o.verdict === o.label).length, obs.length),
-    seedAgreement: ratio(answered.filter((v) => v.every((x) => x === v[0])).length, answered.length),
-    agreementItems: answered.length,
+    obs: obs.length, notes: notes.length, citeShare: ratio(notes.filter((o) => o.note!.cites > 0).length, notes.length),
+    verdicts: { HOLD: obs.filter((o) => o.verdict === 'HOLD').length, INVALIDATED: obs.filter((o) => o.verdict === 'INVALIDATED').length },
   };
+}
+
+/** R per trade from following the guardian's verdict, against holding every trade to its actual exit */
+export interface VerdictValue {
+  trades: number;
+  /** trades the verdict closes early (an INVALIDATED item before the exit) */
+  closes: number;
+  followR: number;
+  holdR: number;
+  /** mean of follow − hold per trade, and its standard error */
+  deltaR: number;
+  deltaSe: number;
+}
+
+/**
+ * Deterministic: the verdict is code, so this is scored on every item of the set, not on the model's sample. Per trade,
+ * following the verdict closes at the mark of the trade's first INVALIDATED item (its eventR); otherwise the trade
+ * keeps its actual exit (exitR).
+ */
+export function verdictValue(items: readonly Pick<ReplayItem, 'run' | 'tradeId' | 't' | 'events' | 'eventR' | 'exitR'>[], verdict: (it: Pick<ReplayItem, 'events'>) => Verdict): VerdictValue {
+  const byTrade = new Map<string, typeof items[number][]>();
+  for (const it of items) {
+    const k = `${it.run}:${it.tradeId}`;
+    byTrade.set(k, [...(byTrade.get(k) ?? []), it]);
+  }
+  const follow: number[] = [];
+  const hold: number[] = [];
+  let closes = 0;
+  for (const xs of byTrade.values()) {
+    const sorted = [...xs].sort((a, b) => a.t - b.t);
+    const exit = sorted[0]!.exitR;
+    const first = sorted.find((it) => verdict(it) === 'INVALIDATED');
+    if (first) closes++;
+    follow.push(first ? first.eventR : exit);
+    hold.push(exit);
+  }
+  const d = follow.map((f, k) => f - hold[k]!);
+  const n = d.length;
+  const mean = n ? sum(d) / n : 0;
+  const sd = n > 1 ? Math.sqrt(sum(d.map((x) => (x - mean) ** 2)) / (n - 1)) : 0;
+  return { trades: n, closes, followR: n ? sum(follow) / n : 0, holdR: n ? sum(hold) / n : 0, deltaR: mean, deltaSe: n ? sd / Math.sqrt(n) : 0 };
 }
 
 export interface JudgeScore { audits: number; flipRate: number; flips: number; compared: number; seedAgreement: number; agreementAudits: number }
@@ -152,6 +161,7 @@ export interface Report {
   calls: Record<string, Record<string, number>>;
   errors?: Record<string, Array<{ error: string; count: number }>>;
   guardian?: GuardianScore;
+  verdictValue?: VerdictValue;
   judge?: JudgeScore;
   chat?: ChatScore;
 }
@@ -184,12 +194,11 @@ export function gates(r: Report, base?: Report): Gate[] {
     if (baseValue === undefined) return g.push({ name, status: 'baseline', value: show(value), limit: '-' });
     g.push({ name, status: worse(value, baseValue) ? 'fail' : 'pass', value: show(value), limit: limit(baseValue) });
   };
-  for (const [c, s] of Object.entries(r.guardian?.byClass ?? {})) {
-    if (s.items < MIN_CLASS_ITEMS) {
-      g.push({ name: `guardian recall: ${c}`, status: 'flag', value: `${pp(s.accuracy)} on ${s.items} items`, limit: `fewer than ${MIN_CLASS_ITEMS} items: not gated` });
-      continue;
-    }
-    rel(`guardian recall: ${c}`, s.accuracy, base?.guardian?.byClass[c]?.accuracy, (v, b) => v < b - 0.02, (b) => `≥ ${pp(b - 0.02)} (baseline − 2 pp)`);
+  const val = r.verdictValue;
+  if (val?.trades) {
+    // following the verdict must not lose R against holding beyond noise (2 standard errors)
+    const r2 = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(3)}`;
+    g.push({ name: 'guardian verdict: R per trade vs holding', status: val.deltaR + 2 * val.deltaSe >= 0 ? 'pass' : 'fail', value: `${r2(val.deltaR)} R (se ${val.deltaSe.toFixed(3)}, ${val.closes}/${val.trades} trades closed)`, limit: '≥ −2 se' });
   }
   const all = Object.values(r.suites);
   const emitted = sum(all.map((s) => s.emitted));
@@ -204,7 +213,6 @@ export function gates(r: Report, base?: Report): Gate[] {
     rel(`rule following: ${s}`, r.suites[s].ruleFollow, base?.suites[s]?.ruleFollow, (v, b) => v < b - 0.01, (b) => `≥ ${pp(b - 0.01)} (baseline − 1 pp)`);
   }
   // a score with nothing behind it (no item with two answered repeats, no audit judged both ways) is skipped, not 0%
-  rel('seed agreement: guardian', r.guardian?.agreementItems ? r.guardian.seedAgreement : undefined, base?.guardian?.agreementItems ? base.guardian.seedAgreement : undefined, (v, b) => v < b - 0.02, (b) => `≥ ${pp(b - 0.02)} (baseline − 2 pp)`);
   rel('seed agreement: judge', r.judge?.agreementAudits ? r.judge.seedAgreement : undefined, base?.judge?.agreementAudits ? base.judge.seedAgreement : undefined, (v, b) => v < b - 0.05, (b) => `≥ ${pp(b - 0.05)} (baseline − 5 pp)`);
   rel('judge flips when bull and bear swap', r.judge?.compared ? r.judge.flipRate : undefined, base?.judge?.compared ? base.judge.flipRate : undefined, (v, b) => v > b + 0.05, (b) => `≤ ${pp(b + 0.05)} (baseline + 5 pp)`);
   rel('tool calls per chat answer', r.chat?.answers ? r.chat.toolCallsPerAnswer : undefined, base?.chat?.answers ? base.chat.toolCallsPerAnswer : undefined, (v, b) => v > b * 1.25, (b) => `≤ ${(b * 1.25).toFixed(2)} (baseline × 1.25)`, (x) => x.toFixed(2));

@@ -10,14 +10,13 @@ import { parseModelMap, splitModelRef, systemClock, type Config, type Instrument
 import { ChatRepo, LlmRepo, MarketRepo, TradingRepo, openDb, openDbReadOnly } from '@alpha/db';
 import {
   CHAT_MAX_STEPS, argueSpec, briefSpec, createLlm, extractNumbers, guardianSpec, judgeSpec, runChatTurn, worstCaseCost,
-  type AuditArgument, type AuditIn, type BriefIn, type FeatureSpec, type GuardianSetup, type JudgeIn, type Llm, type LlmPrice, type LlmResult,
+  type AuditArgument, type AuditIn, type BriefIn, type FeatureSpec, type GuardianSetup, guardianVerdict, type JudgeIn, type Llm, type LlmPrice, type LlmResult,
 } from '@alpha/llm';
 import { perpCoreUniverse } from '@alpha/marketdata';
 import { LLM_PROVIDERS } from '../../../apps/server/src/llm.ts';
 import { CHAT_FIXTURE_QUESTIONS, CHAT_FIXTURE_TOOLS } from './chat-fixture.ts';
 import { auditInput, briefInput, guardianSetup } from './inputs.ts';
-import type { RefLabel } from './labels.ts';
-import { callOutcomes, chatScores, topErrors, gates, guardianScores, judgeScores, suiteScores, type Attempt, type CallRow, type ChatObs, type Final, type Gate, type GuardianObs, type JudgeObs, type Report } from './metrics.ts';
+import { callOutcomes, chatScores, topErrors, gates, guardianScores, judgeScores, suiteScores, type Attempt, type CallRow, type ChatObs, type Final, type Gate, type GuardianObs, type JudgeObs, type Report, type VerdictValue, verdictValue } from './metrics.ts';
 import { replayMarket, SET_VERSION, type ReplayItem } from './replay-set.ts';
 import { batches, guardianSample, rng, shuffle } from './sample.ts';
 
@@ -42,6 +41,8 @@ interface Plan {
   chatQuestions: string[];
   repeats: number;
   skipped: Record<string, number>;
+  /** the code verdict's R value over the whole set (free: no model call) */
+  verdictValue?: VerdictValue;
 }
 
 function options(ctx: RunContext) {
@@ -120,6 +121,7 @@ function buildPlan(ctx: RunContext, market: MarketRepo, o: Options): Plan {
     guardian, audits, briefs,
     chatQuestions: o.features.includes('chat') ? CHAT_FIXTURE_QUESTIONS.slice(0, o.chatQuestions) : [],
     repeats: o.repeats, skipped,
+    ...(o.features.includes('guardian') ? { verdictValue: verdictValue(items, guardianVerdict) } : {}),
   };
 }
 
@@ -323,6 +325,7 @@ export async function runCommand(cmd: string | undefined, ctx: RunContext): Prom
   const est = estimate(plan, map, trading);
   console.log(JSON.stringify({ guardianItems: sum(plan.guardian.map((g) => g.batch.length)), guardianCalls: plan.guardian.length, audits: plan.audits.length, briefs: plan.briefs.length, chatQuestions: plan.chatQuestions.length, repeats: plan.repeats, skipped: plan.skipped, builtInS: Math.round((Date.now() - t0) / 1000) }));
   console.table(est.rows);
+  if (plan.verdictValue) console.log('guardian verdict value over the set (code, no model call):', JSON.stringify(plan.verdictValue));
   console.log(`expected about $${est.expected.toFixed(2)}; worst case $${est.worst.toFixed(2)} (every call at its output cap, three attempts)`);
   if (cmd === 'estimate') return;
 
@@ -344,9 +347,10 @@ export async function runCommand(cmd: string | undefined, ctx: RunContext): Prom
     const r = await e.llm.run(guardianSpec, g.input);
     if (r.reason === 'cap' && e.stopped()) return;
     for (const it of g.batch) {
-      const v = r.source === 'template' ? undefined : r.value.verdicts.find((x) => x.tradeId === it.tradeId);
-      gObs.push({ itemId: it.id, kinds: [...new Set(it.events.map((x) => x.kind))], label: it.label, rep, verdict: (v?.verdict as RefLabel | undefined) ?? null });
-      out({ suite: 'guardian', rep, itemId: it.id, label: it.label, source: r.source, verdict: v?.verdict ?? null, cites: v?.cites ?? null, reason: v?.reason ?? r.reason ?? null });
+      const v = r.source === 'template' ? undefined : r.value.notes.find((x) => x.tradeId === it.tradeId);
+      const verdict = guardianVerdict(it);
+      gObs.push({ itemId: it.id, rep, verdict, note: v ? { cites: v.cites.length } : null });
+      out({ suite: 'guardian', rep, itemId: it.id, label: it.label, source: r.source, verdict, cites: v?.cites ?? null, reason: v?.reason ?? r.reason ?? null });
     }
     progress('guardian', ++done, jobs.length);
   });
@@ -399,6 +403,7 @@ export async function runCommand(cmd: string | undefined, ctx: RunContext): Prom
     errors: topErrors(e.attempts),
     calls: callOutcomes(calls, (f) => map.features[f as LlmFeature]?.maxOutputTokens ?? Infinity),
     ...(gObs.length ? { guardian: guardianScores(gObs) } : {}),
+    ...(plan.verdictValue ? { verdictValue: plan.verdictValue } : {}),
     ...(jObs.length ? { judge: judgeScores(jObs) } : {}),
     ...(cObs.length ? { chat: chatScores(cObs) } : {}),
   };
@@ -426,14 +431,16 @@ function reportMd(r: Report, g: Gate[], base: Report | undefined, plan: Plan): s
     '', '## Gates', '', '| Gate | Status | Value | Limit |', '|---|---|---|---|',
     ...g.map((x) => `| ${x.name} | ${x.status} | ${x.value} | ${x.limit} |`),
   ];
-  if (r.guardian) {
-    lines.push('', '## Guardian recall by class', '', 'Accuracy is the share of (item, repeat) verdicts equal to the reference label; a template counts as wrong.', '',
-      '| Class | Items | Accuracy | HOLD | TIGHTEN | TAKE_PARTIAL | INVALIDATED |', '|---|---|---|---|---|---|---|',
-      ...Object.entries(r.guardian.byClass).sort((a, b) => b[1].items - a[1].items).map(([c, s]) => `| ${c} | ${s.items} | ${pct(s.accuracy)} | ${(['HOLD', 'TIGHTEN', 'TAKE_PARTIAL', 'INVALIDATED'] as const).map((l) => `${pct(s.recall[l])} (${s.n[l]})`).join(' | ')} |`),
-      '', '## Guardian confusion (rows: reference label; columns: verdict)', '', '| Label | HOLD | TIGHTEN | TAKE_PARTIAL | INVALIDATED | none |', '|---|---|---|---|---|---|',
-      ...Object.entries(r.guardian.confusion).map(([l, row]) => `| ${l} | ${row.HOLD} | ${row.TIGHTEN} | ${row.TAKE_PARTIAL} | ${row.INVALIDATED} | ${row.none} |`),
-      '', `Overall accuracy ${pct(r.guardian.accuracy)}; seed agreement ${pct(r.guardian.seedAgreement)} over ${r.guardian.agreementItems} items.`);
+  if (r.verdictValue) {
+    const v = r.verdictValue;
+    const f = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(3)}`;
+    lines.push('', '## Guardian verdict value', '',
+      'The verdict is code: INVALIDATED when an invalidation hit is among the events, HOLD otherwise. Following it closes a trade at the mark of its first INVALIDATED event; holding keeps the actual exit. Scored over every trade in the set.', '',
+      `- ${v.trades} trades; the verdict closes ${v.closes} early.`,
+      `- Following the verdict: ${f(v.followR)} R per trade; holding: ${f(v.holdR)} R per trade.`,
+      `- Difference: ${f(v.deltaR)} R per trade (se ${v.deltaSe.toFixed(3)}).`);
   }
+  if (r.guardian) lines.push('', '## Guardian notes', '', `- ${r.guardian.notes} notes for ${r.guardian.obs} (item, repeat) pairs (HOLD ${r.guardian.verdicts.HOLD}, INVALIDATED ${r.guardian.verdicts.INVALIDATED}); the rest fell back to the template.`, `- ${pct(r.guardian.citeShare)} of notes cite at least one ref.`);
   if (r.judge) lines.push('', '## Judge', '', `- ${r.judge.flips} flips in ${r.judge.compared} audits (${pct(r.judge.flipRate)}) when BEAR is shown before BULL.`, `- Seed agreement ${pct(r.judge.seedAgreement)} over ${r.judge.agreementAudits} audits.`);
   if (r.chat) lines.push('', '## Chat', '', `- ${r.chat.answers} answers, ${r.chat.toolCalls} tool calls: ${r.chat.toolCallsPerAnswer.toFixed(2)} per answer.`);
   lines.push('', '## Per suite', '', '| Suite | Runs | Passed | Attempts | Schema fails | Rule fails | Number fails | Numbers emitted | Not found |', '|---|---|---|---|---|---|---|---|---|',

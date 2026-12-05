@@ -151,6 +151,33 @@ WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | ru
     retry); numbers not found 0.2% overall (4 of 2,175).
 - Spend on WP-28 evals on 5 Dec: about $11.30 ($3.46 first baseline, $4.76 stopped rerun, $2.96 this baseline, about
   $0.12 of smoke and diagnostic runs).
+- **Guardian verdict redesign (5 Dec 2026, owner chose "facts + HOLD default"; prompt `guardian@3`).**
+  - Why: the model's four-way verdict was at chance and worth nothing in R. Offline checks on the replay set
+    (`tools/replay-eval/analysis/`): event-time features predict the later path with AUC 0.558 only, and of the
+    per-trade exit rules, closing on an invalidation hit was the only alert rule that did not lose R (any alert
+    −0.065 R per trade, stop_near −0.022).
+  - The verdict is now code: `guardianVerdict` gives INVALIDATED when an `invalidation_hit` is among the setup's new
+    events, HOLD otherwise. It is stored on the events whatever the model does (with no call id when the note fell
+    back to the template).
+  - Code prints the R facts on each SETUP (`r: open=+0.80 stop_room=0.60 locked=+0.20`, from the entry, the first
+    stop, the mark and the working stop; `rFacts`) and in the Telegram reply
+    (`+0.80 R open · stop 0.60 R away · +0.20 R locked`). The runtime passes the first stop (first SL order's
+    trigger) as `initialStop`.
+  - The model writes notes only: `{"notes":[{tradeId, cites, reason}]}`. It explains what changed and where the trade
+    stands in R, never forecasts. New rule: a HOLD note never advises an action (closing, trimming, tightening, moving
+    the stop, taking profit); the retry names the rule.
+  - Eval: the label-recall gate and guardian seed agreement are gone (the verdict is code, so neither measures the
+    model). New gate "guardian verdict: R per trade vs holding", scored over every trade in the set at no cost:
+    following the verdict closes a trade at the mark of its first INVALIDATED item, holding keeps the actual exit;
+    fail when the difference is below −2 standard errors. The report also gives the share of notes that cite a ref.
+  - Value of the rule verdict over the set: 3,319 trades, 267 closed early, **+0.005 R per trade vs holding
+    (se 0.005)**: no loss, no meaningful gain. The value of the guardian is the explanation and the facts, not a
+    call on the trade.
+  - Check on 60 items (`run_20261205T104554`, $0.02): 15 of 15 calls valid first time, rule following 100%, 0 of
+    131 numbers not found. 54 HOLD and 6 INVALIDATED notes; no forecasts; "should close" appears only on
+    INVALIDATED notes. 27% of notes cite a ref (funding notes cite nothing).
+  - Not rerun: the full baseline (about $3). `baseline.json` still holds the label scores of `run_20261205T100304`;
+    the next full run with `--baseline` replaces it.
 
 WP-25 (5 Dec 2026): chat copilot.
 
@@ -579,6 +606,13 @@ Each of these is a choice made while building. Change the design doc, or the cod
   'rule', no `reconcile()`, paper ignores `priceRule` rounding.
 - Stop and target prices are read back from the `trade.open` audit row (the `trades` table has no columns
   for them).
+
+**Guardian copilot (WP-24, WP-28)**
+
+- The guardian verdict is a rule (`guardian@3`): INVALIDATED on an invalidation hit, HOLD otherwise; the model only
+  explains. The design's replay gate "recall of reference alert verdicts" is replaced by the R per trade from
+  following the verdict, against holding. The design doc needs the owner's update to match.
+- The `llm_verdict` column keeps its four-value CHECK; only HOLD and INVALIDATED are written now.
 
 **Telegram (WP-09)**
 
@@ -1202,10 +1236,10 @@ Work to pick up, roughly in order of importance.
     5 Dec:** cap 6,000, 117 of 117 valid. New: 6 of 117 judge calls timed out at 30 s and went to the fallback.
 17. ~~**Guardian `cites` needs at least one ref (WP-24 contract).**~~ Fixed 5 Dec (`guardian@2`, empty cites
     allowed). Side effect: 61% of verdicts in the baseline cite nothing, so most replies show no levels.
-18. **Guardian verdicts are at chance (WP-28 baseline).** 24.7%, then 24.9% with `guardian@2`, against labels from the later price path, with the
-    verdict set by the alert type. As prompted, the annotation repeats the rule alert and adds no edge. Rework the
-    prompt or input (e.g. R open, distance to the stop in R, what each verdict means for the path), or drop the
-    verdict and keep only the explanation.
+18. ~~**Guardian verdicts are at chance (WP-28 baseline).**~~ Redesigned 5 Dec (`guardian@3`): the verdict is code
+    (INVALIDATED on an invalidation hit, else HOLD), code prints the R facts, the model explains only. Following the
+    verdict: +0.005 R per trade vs holding (se 0.005) over 3,319 trades. Open: the design doc still lists the recall
+    gate (owner to update), and the full baseline has not been rerun.
 19. **Brief cut off at its output cap (WP-28 baseline).** 1 of 15 briefs filled the 1,200-token cap (low thinking
     included) and fell back to the template. Raise the cap (about 2,000) and rerun the eval.
 
@@ -1224,7 +1258,8 @@ R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It co
 where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S13 are closed
 (see "Where things stand"). The WP-28 baseline ran on 5 Dec ($3.46): guardian schema and judge cut-offs fail their
 gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed and the baseline was
-rerun ($2.96, `run_20261205T100304`); the brief cap (19) and guardian verdict quality (18) are open. Left in R2:
+rerun ($2.96, `run_20261205T100304`). Item 18 is redesigned (`guardian@3`: code verdict, R facts, explain-only
+notes); the brief cap (19) is open, and the full baseline needs a rerun (about $3) to store the new guardian scores. Left in R2:
 WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 

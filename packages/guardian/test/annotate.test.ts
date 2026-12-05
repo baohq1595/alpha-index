@@ -15,7 +15,7 @@ const SYMS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
 const insts = SYMS.map((sym) => ({ ...instrument({ id: `v1:${sym}`, venueSymbol: sym, canonical: sym.replace('USDT', ''), base: sym.replace('USDT', '') }), onboardAt: T0 - 400 * 24 * H }));
 const MAP = parseModelMap(JSON.parse(readFileSync(join(import.meta.dirname, '../../../config/llm.models.json'), 'utf8')), 2);
 
-/** A provider that answers HOLD for every SETUP it is shown, citing E1 and quoting its price. */
+/** A provider that gives a note for every SETUP it is shown, citing its event and quoting its price. */
 function provider(over?: (tradeIds: string[]) => string) {
   const calls: LlmRequest[] = [];
   const p: LlmProvider = {
@@ -26,7 +26,7 @@ function provider(over?: (tradeIds: string[]) => string) {
       const blocks = String(req.messages[0]!.content).split('### SETUP ').slice(1);
       const setups = blocks.map((b) => ({ tradeId: /tradeId=(\S+)/.exec(b)![1]!, ev: /\b(E\d)\b/.exec(b)![1]! }));
       const ids = setups.map((x) => x.tradeId);
-      const text = over?.(ids) ?? JSON.stringify({ verdicts: setups.map(({ tradeId, ev }) => ({ tradeId, verdict: 'TIGHTEN', cites: [ev], reason: `The 1h broke down at 98.5 (${ev}); the trade is weaker.` })) });
+      const text = over?.(ids) ?? JSON.stringify({ notes: setups.map(({ tradeId, ev }) => ({ tradeId, cites: [ev], reason: `The 1h broke down at 98.5 (${ev}); the trade is weaker.` })) });
       return { text, toolCalls: [], finish: 'stop', usage: { input: 2000, cachedInput: 0, output: 120, reasoning: 0 }, raw: {} };
     },
   };
@@ -68,9 +68,10 @@ async function setup(answer?: (tradeIds: string[]) => string) {
   const evs: StructureEvent[] = insts.map((i, k) => ({ id: `E${k + 1}`, instrument: i.id as InstrumentId, tf: '1h', kind: 'bos_down', drawnAt: T0 + H, finalAt: T0 + H, price: D('98.5') }));
   const view = (tr: { symbol: string }) => {
     const k = SYMS.indexOf(tr.symbol);
-    const snap = { instrument: insts[k]!.id, pxRef: D('99'), tickSize: D('0.1'), levels: { items: [] }, structure: { recent: [evs[k]!] } } as unknown as Snapshot;
+    const position = { id: 'p', side: 'long', entry: D('100'), stopLevelId: 'atr', targetLevelIds: [] };
+    const snap = { instrument: insts[k]!.id, pxRef: D('99'), tickSize: D('0.1'), levels: { items: [] }, structure: { recent: [evs[k]!] }, position } as unknown as Snapshot;
     const triage = `## SNAPSHOT v1:${tr.symbol} perp | render_v=7 | as_of=2026-12-01T02:00:00Z | age_s=3\npx_ref=99\nstructure: E${k + 1} bos_down 1h -0.51% (1 bar ago)`;
-    return { snapshot: snap, triage };
+    return { snapshot: snap, triage, stopPrice: D('95'), initialStop: D('95') };
   };
   const annotator = new GuardianAnnotator({ llm, events, store, view, notify: async (m) => void sent.push(m) });
   return { clock, market, g, annotator, events, sent, calls, trades, evs, trading };
@@ -92,9 +93,14 @@ describe('GuardianAnnotator (WP-24)', () => {
     expect(String(s.calls[0]!.messages[0]!.content).match(/### SETUP/g)).toHaveLength(3);
     const replies = s.sent.slice(3);
     expect(replies.map((m) => m.replyTo)).toEqual(alerts.map((a) => a.key));
-    for (const m of replies) expect(m.html).toMatch(/<b>TIGHTEN<\/b>/);
+    // the verdict is the rule's, not the model's: a 1h break against a long is an invalidation hit
+    expect(tick.fired.map((f) => f.kind)).toContain('invalidation_hit');
+    for (const m of replies) expect(m.html).toMatch(/<b>INVALIDATED<\/b>/);
     expect(replies[0]!.html).toContain('E1 98.5'); // the price is rendered by code from the cited ref
-    for (const f of tick.fired) expect(s.events.verdictOf(f.id)).toMatchObject({ verdict: 'TIGHTEN' });
+    // the R facts are code: entry 100, first stop 95 (1 R = 5), mark 99
+    expect(replies[0]!.html).toContain('<code>-0.20 R open · stop 0.80 R away · -1.00 R locked</code>');
+    expect(String(s.calls[0]!.messages[0]!.content)).toContain('verdict=INVALIDATED');
+    for (const f of tick.fired) expect(s.events.verdictOf(f.id)).toMatchObject({ verdict: 'INVALIDATED' });
   });
 
   it('the same picture again is a memo hit: no call, same verdicts', async () => {
@@ -113,7 +119,7 @@ describe('GuardianAnnotator (WP-24)', () => {
     const r = await s.annotator.annotate(again);
     expect(r.source).toBe('memo');
     expect(s.calls).toHaveLength(1);
-    for (const f of again.fired) expect(s.events.verdictOf(f.id)).toMatchObject({ verdict: 'TIGHTEN' });
+    for (const f of again.fired) expect(s.events.verdictOf(f.id)).toMatchObject({ verdict: 'INVALIDATED' });
   });
 
   it('a held alert gets its verdict stored but no reply', async () => {
@@ -127,8 +133,8 @@ describe('GuardianAnnotator (WP-24)', () => {
     expect(s.events.verdictOf(tick.fired[0]!.id)).toBeDefined();
   });
 
-  it('an answer that breaks the rules twice leaves the rule alert alone', async () => {
-    const s = await setup((ids) => JSON.stringify({ verdicts: ids.map((tradeId) => ({ tradeId, verdict: 'HOLD', cites: ['E1'], reason: 'Add to the position size here.' })) }));
+  it('an answer that breaks the rules twice leaves the rule alert alone; the rule verdict is still stored', async () => {
+    const s = await setup((ids) => JSON.stringify({ notes: ids.map((tradeId) => ({ tradeId, cites: ['E1'], reason: 'Add to the position size here.' })) }));
     s.clock.advance(2 * H);
     s.market.appendEvents(s.evs, AV);
     const tick = await s.g.tick();
@@ -137,6 +143,6 @@ describe('GuardianAnnotator (WP-24)', () => {
     expect(s.calls).toHaveLength(2); // one retry with the rule named
     expect(String(s.calls[1]!.messages.at(-1)!.content)).toMatch(/never mention position size/);
     expect(s.sent).toHaveLength(3);
-    expect(s.events.verdictOf(tick.fired[0]!.id)).toBeUndefined();
+    expect(s.events.verdictOf(tick.fired[0]!.id)).toMatchObject({ verdict: 'INVALIDATED', llmCallId: null });
   });
 });

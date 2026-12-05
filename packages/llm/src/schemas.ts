@@ -9,13 +9,13 @@ import type { JsonSchema } from '@alpha/core';
 const ref = z.string().regex(/^[LE][0-9a-f]{1,16}$/, 'a level or event ref as printed, e.g. L3f9a21');
 const reason = z.string().min(1).max(400);
 
-export const GUARDIAN_VERDICTS = ['HOLD', 'TIGHTEN', 'TAKE_PARTIAL', 'INVALIDATED'] as const;
-
-/** Guardian annotations, one per setup in the batch (WP-24). */
+/**
+ * Guardian notes, one per setup in the batch (WP-24; guardian@3). The verdict is set by a rule in code
+ * (`guardianVerdict`), not by the model: the model explains.
+ */
 export const GuardianOutput = z.object({
-  verdicts: z.array(z.object({
+  notes: z.array(z.object({
     tradeId: z.string().min(1),
-    verdict: z.enum(GUARDIAN_VERDICTS),
     /** the refs the reason rests on; may be empty (a funding alert has none), except the invalidation ref rule */
     cites: z.array(ref).max(4),
     reason,

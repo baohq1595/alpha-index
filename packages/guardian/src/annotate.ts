@@ -6,7 +6,7 @@
 import type { Logger, OutboundMessage } from '@alpha/core';
 import type { GuardianRepo } from '@alpha/db';
 import type { BrokerStore, TradeRow } from '@alpha/broker';
-import { guardianSpec, type GuardianSetup, type Llm } from '@alpha/llm';
+import { guardianSpec, guardianVerdict, rFacts, type GuardianSetup, type Llm } from '@alpha/llm';
 import { resolveRef, type Snapshot } from '@alpha/snapshot';
 import { escapeHtml } from '@alpha/notify';
 import type { FiredEvent, TickResult } from './guardian.ts';
@@ -16,7 +16,7 @@ export interface AnnotatorOptions {
   events: GuardianRepo;
   store: BrokerStore;
   /** a trade's view: its snapshot (with the position and plan lines), triage text, invalidation level and stop */
-  view: (tr: TradeRow) => Pick<GuardianSetup, 'snapshot' | 'triage' | 'invalidationLevelId' | 'stopPrice'> | undefined;
+  view: (tr: TradeRow) => Pick<GuardianSetup, 'snapshot' | 'triage' | 'invalidationLevelId' | 'stopPrice' | 'initialStop'> | undefined;
   notify: (m: OutboundMessage) => Promise<unknown>;
   log?: Logger;
 }
@@ -65,24 +65,29 @@ export class GuardianAnnotator {
     }
     if (!setups.length) return { setups: 0, source: 'none', verdicts: 0, replies: 0 };
 
+    // the verdict is a rule (guardian@3) and is stored whatever the LLM does; the note only explains it
+    const verdictOf = new Map(setups.map((st) => [st.tradeId, guardianVerdict(st)]));
     const r = await this.o.llm.run(guardianSpec, { setups });
-    const verdicts = r.value.verdicts;
-    if (r.source === 'template' || !verdicts.length) {
+    const notes = r.value.notes;
+    if (r.source === 'template' || !notes.length) {
+      for (const st of setups) this.o.events.setVerdict(byTrade.get(st.tradeId)!.map((e) => e.id), verdictOf.get(st.tradeId)!, null);
       this.o.log?.info({ setups: setups.length, reason: r.reason }, 'guardian annotation: rules-only');
-      return { setups: setups.length, source: 'template', verdicts: 0, replies: 0 };
+      return { setups: setups.length, source: 'template', verdicts: setups.length, replies: 0 };
     }
     const callId = r.callIds.at(-1)!;
-    for (const v of verdicts) this.o.events.setVerdict(byTrade.get(v.tradeId)!.map((e) => e.id), v.verdict, callId);
+    for (const st of setups) this.o.events.setVerdict(byTrade.get(st.tradeId)!.map((e) => e.id), verdictOf.get(st.tradeId)!, callId);
 
     // one reply per alert that went out, holding the verdicts of the trades in it
     let replies = 0;
     for (const sent of tick.sent) {
-      const lines = verdicts
+      const lines = notes
         .filter((v) => byTrade.get(v.tradeId)?.some((e) => sent.eventIds.includes(e.id)))
         .map((v) => {
-          const s = setups.find((x) => x.tradeId === v.tradeId)!.snapshot;
-          const cites = v.cites.length ? `\n<code>${escapeHtml(v.cites.map((c) => citeText(s, c)).join(' · '))}</code>` : '';
-          return `<i>Copilot</i> · <b>${v.verdict}</b>: ${escapeHtml(v.reason)}${cites}`;
+          const st = setups.find((x) => x.tradeId === v.tradeId)!;
+          const f = rFacts(st);
+          const facts = f ? `\n<code>${f.open >= 0 ? '+' : ''}${f.open.toFixed(2)} R open · stop ${f.stopRoom.toFixed(2)} R away · ${f.locked >= 0 ? '+' : ''}${f.locked.toFixed(2)} R locked</code>` : '';
+          const cites = v.cites.length ? `\n<code>${escapeHtml(v.cites.map((c) => citeText(st.snapshot, c)).join(' · '))}</code>` : '';
+          return `<i>Copilot</i> · <b>${verdictOf.get(v.tradeId)}</b>: ${escapeHtml(v.reason)}${facts}${cites}`;
         });
       if (!lines.length) continue;
       try {
@@ -92,6 +97,6 @@ export class GuardianAnnotator {
         this.o.log?.warn({ err: (err as Error).message, key: sent.key }, 'guardian annotation: reply failed');
       }
     }
-    return { setups: setups.length, source: r.source, verdicts: verdicts.length, replies };
+    return { setups: setups.length, source: r.source, verdicts: setups.length, replies };
   }
 }

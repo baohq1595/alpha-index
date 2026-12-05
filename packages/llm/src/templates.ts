@@ -9,7 +9,7 @@ import type { GuardianOutput } from './schemas.ts';
 const UNTIL = 'until 00:00 UTC';
 
 /** Rules-only alerts: no annotation follows the rule alert. */
-export const guardianTemplate = (_why: TemplateReason): GuardianOutput => ({ verdicts: [] });
+export const guardianTemplate = (_why: TemplateReason): GuardianOutput => ({ notes: [] });
 
 /** The template brief is the rendered brief itself (`renderBrief(...).text`), as the desk sends it with no LLM. */
 export const briefTemplate = (renderedBrief: string, _why: TemplateReason): string => renderedBrief;
