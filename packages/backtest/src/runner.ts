@@ -15,6 +15,7 @@ import {
 import { SignalRepo, TradingRepo, type Db, type MarketRepo } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker, backtestExtraBps, type ExitReason, type TradeRow, type Universe } from '@alpha/broker';
 import { registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
+import { buildLevels } from '@alpha/analysis';
 
 export interface BacktestOptions {
   market: MarketRepo;
@@ -133,9 +134,11 @@ export async function runBacktest(o: BacktestOptions): Promise<BacktestResult> {
   });
   const store = new BrokerStore(o.trading);
   const broker = new TradeBroker({ mode: 'paper', execution: paper, store, clock, instruments, sleep: async (ms) => clock.advance(ms) });
-  // reads see everything ingested by `asOf`; decisions are still clamped at each bar close by the scanner
+  // reads see everything ingested by `asOf`; decisions are still clamped at each bar close by the scanner.
+  // Levels come from the live builder on the scanner's point-in-time input (frames and events final by t), as the
+  // server's scanner does; families that trigger on a level (pattern_4h, confluence's rejection) need them.
   const scanner = new SignalScanner({
-    sources: { market: m, levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 100, newEntry: 'ALLOWED' }) },
+    sources: { market: m, levels: (input) => buildLevels(input), risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 100, newEntry: 'ALLOWED' }) },
     signals, families: [f], venues: [o.venue], clock: new ManualClock(asOf), statuses: ['research'], includeDelisted: true,
   });
 

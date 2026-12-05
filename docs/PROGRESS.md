@@ -138,8 +138,19 @@ WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | ru
   stored as the baseline.** It ran with the reverted rule, so its guardian numbers do not count. Judge: 6 of 117 runs
   timed out at 30 s with the longer cap and went to the fallback model; flips 5 of 20 (was 1 of 20) and seed agreement
   65% (was 85%). On 20 audits that difference is within noise, but it needs watching.
-- `data/replay/baseline.json` is still `run_20261205T084459`. A full rerun with the fixes (about $3.4) needs the
-  owner's yes.
+- **Baseline with the fixes (owner approved, cap $5): `run_20261205T100304`, now `data/replay/baseline.json`.**
+  Spent $2.96. Every suite ran to the end.
+  - Guardian: 1,503 of 1,503 calls valid; rule following 99.8%; numbers not found 1 of 1,590. Accuracy against the
+    reference labels **24.9% (chance 25%)**, the same picture as the first run: the verdict follows the alert type
+    (funding_flip → HOLD 85%, stop_near → TIGHTEN 84%, invalidation_hit → INVALIDATED 100%), TAKE_PARTIAL 10 times
+    in 5,676 verdicts. Seed agreement 86.6%. 3,440 of 5,676 verdicts (61%) cite nothing.
+  - Judge: 120 of 120 valid, no cut-offs; 4 calls timed out at 30 s and the fallback answered. Flips 2 of 20 (10%)
+    when BEAR comes first; seed agreement 80%.
+  - Brief: 14 of 15 (fails the 99.5% gate): one brief cut off at its 1,200-token cap (open item 19).
+  - Bull and bear 40 of 40; chat 0.95 tool calls per answer (3 `draft_plan_card` argument errors, all fixed on
+    retry); numbers not found 0.2% overall (4 of 2,175).
+- Spend on WP-28 evals on 5 Dec: about $11.30 ($3.46 first baseline, $4.76 stopped rerun, $2.96 this baseline, about
+  $0.12 of smoke and diagnostic runs).
 
 WP-25 (5 Dec 2026): chat copilot.
 
@@ -1190,11 +1201,13 @@ Work to pick up, roughly in order of importance.
     judge runs; a cut-off is not retried, so that audit fails. Replay baseline: 7 of 120 judge runs (5.8%). **Fixed
     5 Dec:** cap 6,000, 117 of 117 valid. New: 6 of 117 judge calls timed out at 30 s and went to the fallback.
 17. ~~**Guardian `cites` needs at least one ref (WP-24 contract).**~~ Fixed 5 Dec (`guardian@2`, empty cites
-    allowed). Side effect: 43 of 60 verdicts in the check cite nothing, so fewer replies show the levels behind them.
-18. **Guardian verdicts are at chance (WP-28 baseline).** 24.7% against labels from the later price path, with the
+    allowed). Side effect: 61% of verdicts in the baseline cite nothing, so most replies show no levels.
+18. **Guardian verdicts are at chance (WP-28 baseline).** 24.7%, then 24.9% with `guardian@2`, against labels from the later price path, with the
     verdict set by the alert type. As prompted, the annotation repeats the rule alert and adds no edge. Rework the
     prompt or input (e.g. R open, distance to the stop in R, what each verdict means for the path), or drop the
     verdict and keep only the explanation.
+19. **Brief cut off at its output cap (WP-28 baseline).** 1 of 15 briefs filled the 1,200-token cap (low thinking
+    included) and fell back to the template. Raise the cap (about 2,000) and rerun the eval.
 
 ## Next work
 
@@ -1210,8 +1223,8 @@ R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It co
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
 where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S13 are closed
 (see "Where things stand"). The WP-28 baseline ran on 5 Dec ($3.46): guardian schema and judge cut-offs fail their
-gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed; a full rerun (about
-$3.4) needs the owner's yes. Left in R2:
+gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed and the baseline was
+rerun ($2.96, `run_20261205T100304`); the brief cap (19) and guardian verdict quality (18) are open. Left in R2:
 WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
 stays pending until the R2 build is finished; S5 for live news.
 

@@ -110,4 +110,25 @@ describe('runBacktest on the paper broker', () => {
     expect(t.exit).toBeCloseTo(bar(ETH, last - DAY + 1).close.toNumber() * 0.9993, 4);
     expect(res.trades.some((x) => x.instrument.endsWith('ETHUSDT') && x.openedAt > last)).toBe(false);
   }, 120_000);
+
+  it('gives families the live levels builder\'s levels at each close, never one built from a later bar', async () => {
+    // a probe family that records the levels it is shown; pattern_4h and confluence trigger on these
+    const seen: Array<{ t: number; levels: number; maxTouch: number }> = [];
+    const probe = {
+      ...trend, id: 'probe', version: 'probe@1.0.0',
+      evaluate(s: Parameters<typeof trend.evaluate>[0], closed: Parameters<typeof trend.evaluate>[1]) {
+        seen.push({ t: closed.t, levels: s.levels.items.length, maxTouch: Math.max(0, ...s.levels.items.map((l) => l.touches)) });
+        return null;
+      },
+    } as typeof trend;
+    const window = { from: FROM, to: FROM + 120 * DAY };
+    await run(market(), { family: probe, ...window });
+    expect(seen.length).toBeGreaterThan(100);
+    expect(seen.filter((x) => x.levels > 0).length / seen.length).toBeGreaterThan(0.9);
+    // the same closes with every bar after the window removed see the same levels
+    const early = [...seen];
+    seen.length = 0;
+    await run(market({ cut: window.to }), { family: probe, ...window });
+    expect(seen).toEqual(early);
+  }, 120_000);
 });

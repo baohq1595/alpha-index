@@ -232,6 +232,9 @@ importers:
 
   packages/backtest:
     dependencies:
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../analysis
       '@alpha/broker':
         specifier: workspace:*
         version: link:../broker
@@ -244,10 +247,6 @@ importers:
       '@alpha/signals':
         specifier: workspace:*
         version: link:../signals
-    devDependencies:
-      '@alpha/analysis':
-        specifier: workspace:*
-        version: link:../analysis
 
   packages/broker:
     dependencies:
