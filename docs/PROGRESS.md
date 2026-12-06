@@ -542,6 +542,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 51 | Candle patterns: market migration 0004 (`ta_frames.patterns_json`), `putFrame` stores the worker's `CDL*` names, `patternsAsOf`; `ClosedBars.patterns` filtered to the family's frozen `patterns` allow-list; render 8 `candles:` line from a shown list per analysis version; grey chart markers | Done | WP-51 | adapter test on the real worker: stored names equal the TA-Lib fixture on 8 steps; a family without a list sees `[]`, with a list only its names; no current family lists patterns; goldens at render 8 |
 | 36 | Chart vision on uploads: `visionSpec` (plan view + image, `mediaResolution: high`, `ChartReading` schema), `checkChart` (every read price against every snapshot level), `POST /api/vision/:instrument` (image body, type from its bytes, 4 MB), **Chart** button in the copilot dock, `pnpm vision-smoke` | Done | WP-36 | 7 vision tests (match, no level, wrong ref, far last price, other symbol, retry, cap, memo), 2 HTTP tests; one Vertex call on a synthetic chart: support matched, off-level stop flagged, $0.0012 |
 | 34 | Binance spot execution: `BinanceSpotExecution` (long only; entry + stop + target as one OPOCO list, then OCO or the stop alone; `STOP_LOSS_LIMIT` 1% beyond the trigger; market close sells at most the free balance; fills from `myTrades`; balances as positions), `SpotUserStream` (WebSocket API `userDataStream.subscribe.signature`), `placeList` on the port, `TradeBroker` order-list path (`atomicBracket`), `Reconciler` `holdings: 'balance'`, fake exchange `test/fake-spot.ts`, `testnet/spot.testnet.ts` | Done; demo suite green (6 Dec) | WP-34 | contract suite on the fake and on the demo; 25 fake cases (OPOCO sized net of the fee, stop, target, stop move as a new OCO, refused new OCO → emergency, gap through the stop-limit → `STOP_GAPPED` close, /panic, dust 0.0000097 recorded, partial entry cancelled after 30 s, post-only refusal, lost list ack, stream-driven sync, owner's coins not adopted, stop cancelled in the app, balance below the trade); on the demo: 0.00014 bought, legs 0.00013, stop moved, reconcile clean, /panic 1.2 s, dust 0.00000986 BTC |
+| 35 | Alpha watch: `AlphaData` port (read only), `BinanceAlphaData` (token list, klines, ticker; keyed by `alphaId`), market migration 0005 `alpha_tokens`, `diffAlpha` / `runAlphaWatch` / `alphaAlert` in `packages/marketdata`, server job `alpha-watch` every 60 s (`ALPHA_WATCH`, default on), events in `listings` (`listed`, `alpha_to_spot`, `alpha_to_perp`, `delisted`) | Done | WP-35 | 9 tests on the recorded S4 responses: token list (duplicate symbol, 36-digit decimals, stock, null holders, a bad row skipped, bad envelope), klines with string timestamps, ticker; the recorded graduation fixture fires NIGHT and TOWNS → spot, CT → perp, old SHARE removed, new SHARE listed, once each; an old same-ticker perp is silent; a short list is ignored; F11: only the 3 read paths under `/bapi/defi/`, no order methods, config refuses an Alpha execution venue |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1503,6 +1504,34 @@ Telegram (the only Approve path) is blocked on the work laptop.
 - **Not wired in the server.** `startDesk` runs one desk on the first USDT-M venue; a spot desk needs a second desk per
   execution venue (open item 26). Spot runs through `pnpm testnet-suite` today.
 
+### Alpha watch (WP-35, R4)
+
+- **Alerts only (F11).** `AlphaData` is a read port (token list, candles, ticker); there is no execution port for
+  Alpha. A test checks that the only `/bapi/defi/` paths in the source are the three read paths, that the adapter
+  has no order methods, and the config refuses an Alpha market in `EXECUTION_VENUES`.
+- **Not a `VenueData` yet.** Alpha is not in `VENUES`: no Alpha candles are backfilled or analysed. The adapter reads
+  klines on demand. Making it a `VenueData` needs the `get-exchange-info` filters (tick and step), which S4 did not
+  record.
+- **Keyed by `alphaId`**, never by symbol (23 symbols name more than one token). The instrument id is
+  `binance-alpha:<alphaId>USDT`, the Alpha market symbol.
+- **Graduation, three ways, one alert per token and kind.** Spot: the token list's `cexStates` turning 1, or a spot
+  USDT market whose base is the token's `cexCoinName` or symbol appearing (the flag misses TOWNS, RESOLV, FOGO, U).
+  Perp: a USDT-M perp with that base (or a 1000-prefix) appearing; no token-list field marks a perp. The spot and perp
+  lists are the ones the exchange-info sync stores every 15 minutes, so a graduation is seen within about 16 minutes
+  of the market appearing there.
+- **Silent cases.** The first run records a baseline and alerts nothing. A match that already exists when a token is
+  first seen is recorded silently, and so is a perp that opened more than 30 days ago (an old coin with the same
+  ticker, such as MEME). Tokenised stocks (`stockState`) are tracked, never alerted.
+- **Removed from Alpha** = a live token turns `offline`, `offsell` or `fullyDelisted` with no spot market. Graduated
+  tokens close on Alpha too, so they never get a removal alert.
+- **A broken list changes nothing.** An empty list, or one with fewer than 80% of the stored rows, is not diffed; the
+  job fails (health page) and one owner alert says so.
+- Events go to the `listings` table, which already had `alpha_to_spot` and `alpha_to_perp`: `listed` at the Alpha
+  listing time, graduations at the market's open time when known, removals at the time seen.
+- Severity: graduations `high`, listings and removals `info`. Each alert says the desk does not trade Alpha tokens.
+- **Not built:** the announcements watcher (catalog 48, the earliest signal: CT's perp was announced 75 minutes
+  before it opened) and the week of recordings (open item 28).
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1610,11 +1639,14 @@ Work to pick up, roughly in order of importance.
     (`holdings: 'balance'`) and plan desk per execution venue, and spot families (none trade spot today).
 27. **The spot gap guard waits for a sync (WP-34).** `STOP_GAPPED` is checked on user-stream events and the 30 s
     reconciler pass, so a stop-limit gapped through can rest unfilled for up to about 40 s before the market close.
+28. **Alpha watch has no announcements witness (WP-35).** Graduations are seen from the token list and the spot and
+    perp lists (about 16 minutes at worst). Binance announcements (catalog 48) come earlier, up to 75 minutes before
+    a perp opens. Also not done: the S4 week of token-list recordings on the always-on host.
 
 ## Next work
 
-**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51, WP-36 and WP-34 done (spot
-flows green on the demo); next WP-35 (Alpha watch), WP-37 (holder and liquidity checks).
+**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51, WP-36, WP-34 (spot flows green on
+the demo) and WP-35 (Alpha watch) done; next WP-37 (holder and liquidity checks).
 
 **R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
 `.env`). Next, in order: a place the nightly job can reach Binance from (open item 21; GitHub runners get 451) → a triggered stop on testnet (open

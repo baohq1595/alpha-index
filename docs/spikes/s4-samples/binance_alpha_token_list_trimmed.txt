@@ -1,0 +1,4 @@
+url: https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: Full response was 688 tokens / 863 KB; trimmed to 9 illustrative rows. '_sample_note' was added by us and is NOT a Binance field. Response headers: cache-control max-age=60, CloudFront hit (age 41s).

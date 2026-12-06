@@ -1,0 +1,87 @@
+[
+ {
+  "chainId": "base",
+  "dexId": "aerodrome",
+  "url": "https://dexscreener.com/base/0x01784ef301d79e4b2df3a21ad9a536d4cf09a5ce",
+  "pairAddress": "0x01784ef301D79e4B2DF3a21ad9a536d4cF09A5Ce",
+  "baseToken": {
+   "address": "0xacfE6019Ed1A7Dc6f7B508C02d1b04ec88cC21bf",
+   "name": "Venice Token",
+   "symbol": "VVV"
+  },
+  "quoteToken": {
+   "address": "0x4200000000000000000000000000000000000006",
+   "name": "Wrapped Ether",
+   "symbol": "WETH"
+  },
+  "priceNative": "0.01686",
+  "priceUsd": "23.82",
+  "txns": {
+   "m5": {
+    "buys": 21,
+    "sells": 1
+   },
+   "h1": {
+    "buys": 277,
+    "sells": 62
+   },
+   "h6": {
+    "buys": 1735,
+    "sells": 295
+   },
+   "h24": {
+    "buys": 8557,
+    "sells": 2247
+   }
+  },
+  "volume": {
+   "h24": 2102001.43,
+   "h6": 163760.49,
+   "h1": 32180.48,
+   "m5": 504.78
+  },
+  "priceChange": {
+   "m5": -0.03,
+   "h1": -0.61,
+   "h6": 1.97,
+   "h24": 5.46
+  },
+  "liquidity": {
+   "base": 130807,
+   "quote": 2206.4496,
+   "usd": 6231808.06
+  },
+  "fdv": 1937600640,
+  "marketCap": 1182834731,
+  "pairCreatedAt": 1737996283000,
+  "info": {
+   "imageUrl": "https://cdn.dexscreener.com/cms/images/a581d4cf10079a278196c97485dda06cf4fb77d539a94f8d986be6d1f2445ddc?width=800&height=800&quality=95&format=auto",
+   "header": "https://cdn.dexscreener.com/cms/images/19c7cb5ca5528b41b262b9bfd5a8c5594cedf5e792a0577f6c0d6ff7ce70582e?width=1500&height=500&quality=95&format=auto",
+   "openGraph": "https://cdn.dexscreener.com/token-images/og/base/0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf?timestamp=1796559900000",
+   "websites": [
+    {
+     "url": "https://venice.ai/home",
+     "label": "Website"
+    },
+    {
+     "url": "https://venice.ai/token",
+     "label": "Token Dashboard"
+    },
+    {
+     "url": "https://venice.ai/chat",
+     "label": "Venice App"
+    }
+   ],
+   "socials": [
+    {
+     "url": "https://x.com/AskVenice",
+     "type": "twitter"
+    },
+    {
+     "url": "https://discord.gg/askvenice",
+     "type": "discord"
+    }
+   ]
+  }
+ }
+]

@@ -1,0 +1,108 @@
+[
+ {
+  "chainId": "bsc",
+  "dexId": "uniswap",
+  "url": "https://dexscreener.com/bsc/0x9c54c627c367f6d0e14bec51d4739c6d3c332bf6eae7c8edbdc55afe5dd23d9a",
+  "pairAddress": "0x9c54c627c367f6d0e14bec51d4739c6d3c332bf6eae7c8edbdc55afe5dd23d9a",
+  "labels": [
+   "v4"
+  ],
+  "baseToken": {
+   "address": "0xe5E5e1d77125Fc910D8f39cDd55B7A24Ec69ce34",
+   "name": "ShareX Token",
+   "symbol": "SHARE"
+  },
+  "quoteToken": {
+   "address": "0x55d398326f99059fF775485246999027B3197955",
+   "name": "Bridged USDT",
+   "symbol": "USDT"
+  },
+  "priceNative": "0.05539",
+  "priceUsd": "0.05539",
+  "txns": {
+   "m5": {
+    "buys": 0,
+    "sells": 0
+   },
+   "h1": {
+    "buys": 0,
+    "sells": 0
+   },
+   "h6": {
+    "buys": 2,
+    "sells": 0
+   },
+   "h24": {
+    "buys": 3,
+    "sells": 0
+   }
+  },
+  "volume": {},
+  "priceChange": {
+   "h6": 0.02,
+   "h24": 0.02
+  },
+  "liquidity": {
+   "base": 19.8762,
+   "quote": 1.101,
+   "usd": 2.2
+  },
+  "fdv": 221578569,
+  "marketCap": 221578569,
+  "pairCreatedAt": 1795681068000
+ },
+ {
+  "chainId": "bsc",
+  "dexId": "uniswap",
+  "url": "https://dexscreener.com/bsc/0x4f1c8be4685db434e645f04b811780a82b2331bc",
+  "pairAddress": "0x4f1c8BE4685Db434e645F04b811780a82B2331bc",
+  "baseToken": {
+   "address": "0x0A092E544DA31150b439a1aAA1A3a2214a867F46",
+   "name": "Concrete Token",
+   "symbol": "CT"
+  },
+  "quoteToken": {
+   "address": "0x55d398326f99059fF775485246999027B3197955",
+   "name": "Tether USD",
+   "symbol": "USDT"
+  },
+  "priceNative": "0.1382",
+  "priceUsd": "0.1382",
+  "txns": {
+   "m5": {
+    "buys": 0,
+    "sells": 0
+   },
+   "h1": {
+    "buys": 3,
+    "sells": 0
+   },
+   "h6": {
+    "buys": 3,
+    "sells": 2
+   },
+   "h24": {
+    "buys": 80,
+    "sells": 87
+   }
+  },
+  "volume": {
+   "h24": 921.22,
+   "h6": 11.81,
+   "h1": 5.41
+  },
+  "priceChange": {
+   "h1": 0.46,
+   "h6": -0.09,
+   "h24": 4.12
+  },
+  "liquidity": {
+   "base": 2354.5217,
+   "quote": 382.9516,
+   "usd": 708.44
+  },
+  "fdv": 4780239,
+  "marketCap": 4780239,
+  "pairCreatedAt": 1790750332000
+ }
+]

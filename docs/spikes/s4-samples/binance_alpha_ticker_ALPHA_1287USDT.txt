@@ -1,0 +1,4 @@
+url: https://www.binance.com/bapi/defi/v1/public/alpha-trade/ticker?symbol=ALPHA_1287USDT
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: 24h ticker for SHARE (ALPHA_1287). quoteVolume here (~78k) is Alpha order-book volume only; token list volume24h (~954k) is a different, larger number.

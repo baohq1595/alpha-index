@@ -1,0 +1,24 @@
+{
+ "code": "000000",
+ "message": null,
+ "messageDetail": null,
+ "data": {
+  "symbol": "ALPHA_1287USDT",
+  "priceChange": "0.00124421",
+  "priceChangePercent": "2.040",
+  "weightedAvgPrice": "0.06155485",
+  "lastPrice": "0.06224421",
+  "lastQty": "39.90000000",
+  "openPrice": "0.06100000",
+  "highPrice": "0.06251030",
+  "lowPrice": "0.06037171",
+  "volume": "1266139.98000000",
+  "quoteVolume": "77937.05643476",
+  "openTime": 1796472840000,
+  "closeTime": 1796559291337,
+  "firstId": 6662,
+  "lastId": 7685,
+  "count": 1464
+ },
+ "success": true
+}

@@ -1,0 +1,4 @@
+url: https://fapi.binance.com/fapi/v1/exchangeInfo
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: Extract only: CTUSDT (Alpha token perp), GAIBUSDT (status PENDING_TRADING with an old onboardDate), RLSUSDT (SETTLING). serverTime in the body was 2026-12-05 02:54 UTC, 33 h behind the HTTP Date header, on two fetches.

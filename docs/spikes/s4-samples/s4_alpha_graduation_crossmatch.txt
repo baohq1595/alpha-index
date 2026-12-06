@@ -1,0 +1,6 @@
+what: script + its output (s4_alpha_graduation_crossmatch.out.txt) behind the graduation numbers in S4-alpha-and-holder-data.md section B.
+inputs (full responses, not committed because of size: 0.9 MB / 18 MB / 1.2 MB), fetched 2026-12-06 12:23-12:26 UTC, no auth:
+  https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list
+  https://data-api.binance.vision/api/v3/exchangeInfo?permissions=SPOT
+  https://fapi.binance.com/fapi/v1/exchangeInfo
+rerun: fetch the three URLs, then python -I s4_alpha_graduation_crossmatch.py alpha.json spot.json fapi.json

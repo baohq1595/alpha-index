@@ -1,0 +1,4 @@
+url: https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=ALPHA_1287USDT&interval=1h&limit=5
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: All kline fields are strings, including open/close times. 12 columns like spot klines.

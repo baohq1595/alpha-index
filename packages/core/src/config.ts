@@ -28,6 +28,9 @@ export const ConfigSchema = z
     BINANCE_READ_SECRET: z.string().optional(),
     VENUES: csv('binance-usdm,binance-spot'),
     EXECUTION_VENUES: csv('binance-usdm'),
+    // Alpha watch (WP-35, F11): token-list poll every minute, alerts on new listings, graduations to spot or perp and
+    // removals. Alerts only: no execution venue may be an Alpha market.
+    ALPHA_WATCH: bool,
     ANALYSIS_VERSION: z.string().regex(/^analysis@\d+\.\d+\.\d+$/).default('analysis@1.0.0'),
     ANALYSIS_WORKER_CMD: z.string().default('uv run --frozen --project apps/analysis-worker worker'),
     LLM_MODEL_MAP: z.string().default('config/llm.models.json'),
@@ -79,6 +82,7 @@ export const ConfigSchema = z
     if (c.GEMINI_BACKEND === 'vertex') need('GEMINI_VERTEX_KEY_FILE', 'when GEMINI_BACKEND=vertex');
     for (const v of c.EXECUTION_VENUES) {
       if (!c.VENUES.includes(v)) ctx.addIssue({ code: 'custom', path: ['EXECUTION_VENUES'], message: `${v} is not in VENUES` });
+      if (/alpha/i.test(v)) ctx.addIssue({ code: 'custom', path: ['EXECUTION_VENUES'], message: `${v}: Alpha is alerts only (F11), never an execution venue` });
     }
   });
 

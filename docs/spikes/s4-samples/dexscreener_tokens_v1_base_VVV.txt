@@ -1,0 +1,4 @@
+url: https://api.dexscreener.com/tokens/v1/base/0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: Healthy case: one Aerodrome pool, all fields present, fdv != marketCap.

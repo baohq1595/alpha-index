@@ -1,0 +1,4 @@
+url: https://www.binance.com/bapi/composite/v1/public/cms/article/detail/query?articleCode=6bd26adeb6f742fe88eb72faca183566
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: Futures listing announcement for CT (an Alpha token). publishDate=2026-10-01 06:30:01 UTC; body says trading opens 2026-10-01 07:45 UTC (75 min lead). contentJson etc. trimmed.

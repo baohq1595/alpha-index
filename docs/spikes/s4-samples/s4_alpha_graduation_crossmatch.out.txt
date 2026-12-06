@@ -1,0 +1,23 @@
+tokens 688
+chainName {'BSC': 503, 'Ethereum': 39, 'Base': 46, 'Robinhood': 5, 'Arbitrum': 4, 'Sui': 13, 'Solana': 70, 'Linea': 1, 'TRON': 3, 'Sonic': 4}
+listingCex {'False': 567, 'True': 121}
+cexStates {'0': 601, '1': 87}
+offline {'False': 378, 'True': 310}
+offsell {'False': 559, 'True': 129}
+fullyDelisted {'False': 569, 'True': 119}
+cexOffDisplay {'False': 388, 'True': 300}
+onlineTge {'False': 617, 'True': 71}
+onlineAirdrop {'False': 363, 'True': 325}
+stockState {'False': 608, 'True': 80}
+(listingCex, cexStates, symbol_on_spot, symbol_on_usdm_perp) -> count
+  (False, 0, False, False) 399
+  (False, 0, False, True) 156
+  (True, 1, True, True) 86
+  (True, 0, False, True) 19
+  (True, 0, False, False) 13
+  (False, 0, True, True) 8
+  (False, 0, True, False) 4
+  (True, 0, True, True) 2
+  (True, 1, True, False) 1
+off-flags (offline, offsell, fullyDelisted, cexOffDisplay) where cexStates==1: {(True, True, True, True): 87}
+symbols used by >1 Alpha token: ['AIA', 'AIO', 'BOB', 'Broccoli', 'GAIN', 'GAME', 'Ghibli', 'H', 'MIRA', 'MTP', 'NES', 'ORDER', 'PFVS', 'PIGGY', 'PLAY', 'PORT3', 'PUNDIAI', 'SHARE', 'SLX', 'TAC', 'TOWN', 'UP', 'WARD']

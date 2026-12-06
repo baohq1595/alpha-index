@@ -1,0 +1,4 @@
+url: https://api.gopluslabs.io/api/v1/token_security/56?contract_addresses=0xe5e5e1d77125fc910d8f39cdd55b7a24ec69ce34
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: No Authorization header sent; worked. holders[] = top 10, percent is a 0-1 fraction as a string. Raw top-10 sum = 93.5% but holder #1 (75.5%) is a contract with an empty tag. '_trimmed' added by us.

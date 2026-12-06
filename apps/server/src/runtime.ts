@@ -7,13 +7,13 @@ import {
 } from '@alpha/core';
 import { AuditRepo, BriefRepo, CardRepo, ChatRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
-import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, type FeedKind } from '@alpha/marketdata';
+import { alphaAlert, CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, runAlphaWatch, type FeedKind } from '@alpha/marketdata';
 import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
 import { accountNumbers, openTradesView, deskCommands, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
-import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
+import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
@@ -41,6 +41,8 @@ const NOTIFIER_RETRY_MS = 30_000;
 const NOTIFIER_RETRY_MAX_MS = 15 * 60_000;
 /** how often the context sync looks for sources whose own interval has passed */
 const CONTEXT_TICK_MS = 60_000;
+/** the Alpha token list is CDN-cached for 60 s (S4): polling faster gains nothing */
+const ALPHA_WATCH_MS = 60_000;
 const RECONCILE_MS = 30_000; // design: reconciliation every 30 s (live)
 const TIME_SYNC_MS = 10 * 60_000; // S9
 
@@ -170,6 +172,26 @@ export function createRuntime(cfg: Config, deps: {
         html: `<b>Delisting notice</b> ${bySym.get(n.id) ?? n.id}: delists ${new Date(n.delistAt).toISOString().slice(0, 16)}Z${held.has(n.id) ? ' · <b>an open trade is on it</b>' : ''}. New entries are blocked.`,
         severity: 'high', key: `delist:${n.id}`, audience: 'owner',
       });
+    }
+  }
+
+  /**
+   * Alpha watch (WP-35, F11): the token list against the stored state and the spot and perp instruments the
+   * exchange-info sync keeps. Alerts only. A list that looks broken changes nothing and fails the job (one alert).
+   */
+  async function alphaTick(alpha: BinanceAlphaData): Promise<void> {
+    const tokens = await alpha.tokens();
+    const ofKind = (k: BinanceKind) => cfg.VENUES.filter((v) => VENUE_KINDS[v] === k).flatMap((v) => market.instruments(v));
+    const d = runAlphaWatch(market, { tokens, spot: ofKind('spot'), perp: ofKind('usdm'), now: clock.now(), source: `${alpha.venue}.tokenList` });
+    if (!d.healthy) {
+      void alerts?.push({ html: `<b>Alpha watch</b>: the token list looks broken (${tokens.length} rows); last state kept`, severity: 'high', key: 'alpha:health', audience: 'owner' });
+      throw new Error(`alpha token list looks broken: ${tokens.length} rows`);
+    }
+    if (d.baseline) log.info({ tokens: d.rows.length }, 'alpha watch: baseline recorded');
+    for (const e of d.events) {
+      const a = alphaAlert(e);
+      log.info({ kind: e.kind, alphaId: e.token.alphaId, symbol: e.token.symbol }, 'alpha event');
+      void alerts?.push({ html: a.html, severity: e.kind.startsWith('graduated') ? 'high' : 'info', key: a.key, audience: 'owner' });
     }
   }
 
@@ -718,6 +740,12 @@ export function createRuntime(cfg: Config, deps: {
         timers.push(setInterval(() => void job(`instruments:${id}`, () => loadInstruments(id, v)), v.data.schedule.exchangeInfoSyncMs));
       }
       await startDesk();
+      if (cfg.ALPHA_WATCH) {
+        const alpha = new BinanceAlphaData({ clock, logger: log });
+        const tick = () => job('alpha-watch', () => alphaTick(alpha));
+        void tick();
+        timers.push(setInterval(() => void tick(), ALPHA_WATCH_MS));
+      }
       hub.start();
       await loop();
       void derivSync();

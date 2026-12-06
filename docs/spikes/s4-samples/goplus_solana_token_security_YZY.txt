@@ -1,0 +1,4 @@
+url: https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: Solana schema differs from EVM: holders[] use 'account'/'token_account', percent like '0.2700', no is_contract; mintable/freezable are objects {authority,status}. '_trimmed' added by us.

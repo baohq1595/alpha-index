@@ -1,0 +1,99 @@
+[
+ {
+  "chainId": "bsc",
+  "dexId": "uniswap",
+  "url": "https://dexscreener.com/bsc/0x9c54c627c367f6d0e14bec51d4739c6d3c332bf6eae7c8edbdc55afe5dd23d9a",
+  "pairAddress": "0x9c54c627c367f6d0e14bec51d4739c6d3c332bf6eae7c8edbdc55afe5dd23d9a",
+  "labels": [
+   "v4"
+  ],
+  "baseToken": {
+   "address": "0xe5E5e1d77125Fc910D8f39cDd55B7A24Ec69ce34",
+   "name": "ShareX Token",
+   "symbol": "SHARE"
+  },
+  "quoteToken": {
+   "address": "0x55d398326f99059fF775485246999027B3197955",
+   "name": "Bridged USDT",
+   "symbol": "USDT"
+  },
+  "priceNative": "0.05539",
+  "priceUsd": "0.05539",
+  "txns": {
+   "m5": {
+    "buys": 0,
+    "sells": 0
+   },
+   "h1": {
+    "buys": 0,
+    "sells": 0
+   },
+   "h6": {
+    "buys": 2,
+    "sells": 0
+   },
+   "h24": {
+    "buys": 3,
+    "sells": 0
+   }
+  },
+  "volume": {},
+  "priceChange": {
+   "h6": 0.02,
+   "h24": 0.02
+  },
+  "liquidity": {
+   "base": 19.8762,
+   "quote": 1.101,
+   "usd": 2.2
+  },
+  "fdv": 221578569,
+  "marketCap": 221578569,
+  "pairCreatedAt": 1795681068000
+ },
+ {
+  "chainId": "bsc",
+  "dexId": "pancakeswap",
+  "url": "https://dexscreener.com/bsc/0x7f0dea065b17611f8e488806841c02bddfab6a3a",
+  "pairAddress": "0x7f0dea065B17611F8E488806841c02BddfaB6a3a",
+  "labels": [
+   "v2"
+  ],
+  "baseToken": {
+   "address": "0x31573e913af5B433dAcab0C89F3Bb49000141319",
+   "name": "FDAO",
+   "symbol": "FDAO"
+  },
+  "quoteToken": {
+   "address": "0xe5E5e1d77125Fc910D8f39cDd55B7A24Ec69ce34",
+   "name": "ShareX Token",
+   "symbol": "SHARE"
+  },
+  "priceNative": "26.4917",
+  "txns": {
+   "m5": {
+    "buys": 2,
+    "sells": 2
+   },
+   "h1": {
+    "buys": 29,
+    "sells": 36
+   },
+   "h6": {
+    "buys": 320,
+    "sells": 356
+   },
+   "h24": {
+    "buys": 1459,
+    "sells": 1378
+   }
+  },
+  "volume": {},
+  "priceChange": {
+   "h1": -0.31,
+   "h6": -0.95,
+   "h24": -1.82
+  },
+  "pairCreatedAt": 1795490314000
+ }
+]

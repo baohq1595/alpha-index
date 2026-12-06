@@ -1,0 +1,4 @@
+url: https://www.binance.com/bapi/composite/v1/public/cms/article/catalog/list/query?catalogId=48&pageNo=1&pageSize=50
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: Trimmed to 12 of 50 articles. publishDate, catalogId, body are null in this list response (2026-12-06); timestamps need the detail endpoint. total=2312.

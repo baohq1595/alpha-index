@@ -1,0 +1,4 @@
+url: https://api.dexscreener.com/token-pairs/v1/solana/DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: Trimmed to the first 3 of 7 pools (order as returned). 7 pools for YZY; one Meteora DLMM pool holds ~$38M of liquidity, the rest are dust.

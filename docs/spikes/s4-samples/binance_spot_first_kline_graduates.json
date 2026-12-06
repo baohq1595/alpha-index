@@ -1,0 +1,10 @@
+{
+ "_note": "First 1m spot kline per symbol = spot trading open time. Fetched 2026-12-06 with GET https://data-api.binance.vision/api/v3/klines?symbol={SYM}USDT&interval=1m&startTime=0&limit=1 . Only openTime kept; alpha_listingTime and perp_onboardDate copied from the Alpha token list and fapi exchangeInfo of the same day.",
+ "rows": [
+  {"symbol": "NIGHT",  "alphaId": "ALPHA_489", "spot_open_ms": 1773243000000, "spot_open_utc": "2026-03-11 15:30", "alpha_listingTime_utc": "2025-12-09 09:30", "perp_onboard_utc": "2025-12-10 11:00"},
+  {"symbol": "ZKP",    "alphaId": "ALPHA_504", "spot_open_ms": 1767794400000, "spot_open_utc": "2026-01-07 14:00", "alpha_listingTime_utc": "2025-12-19 11:00", "perp_onboard_utc": "2025-12-21 10:00"},
+  {"symbol": "CFG",    "alphaId": "ALPHA_817", "spot_open_ms": 1773666000000, "spot_open_utc": "2026-03-16 13:00", "alpha_listingTime_utc": "2026-03-16 10:48", "perp_onboard_utc": "2026-03-16 13:00"},
+  {"symbol": "GENIUS", "alphaId": "ALPHA_887", "spot_open_ms": 1779451200000, "spot_open_utc": "2026-05-22 12:00", "alpha_listingTime_utc": "2026-04-13 15:30", "perp_onboard_utc": "2026-04-16 03:30"},
+  {"symbol": "RE",     "alphaId": "ALPHA_992", "spot_open_ms": 1781791200000, "spot_open_utc": "2026-06-18 14:00", "alpha_listingTime_utc": "2026-06-18 12:00", "perp_onboard_utc": "2026-06-18 14:00"}
+ ]
+}

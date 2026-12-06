@@ -12,3 +12,4 @@ export { BinanceUsdmExecution, type BinanceUsdmExecutionOptions } from './execut
 export { UserDataStream, type UserStreamOptions, type WsLike } from './user-stream.ts';
 export { BinanceSpotExecution, type BinanceSpotExecutionOptions } from './execution-spot.ts';
 export { SpotUserStream, type SpotUserStreamOptions } from './spot-user-stream.ts';
+export { BinanceAlphaData, ALPHA_VENUE_ID, ALPHA_READ_PATHS, mapAlphaToken, mapAlphaKline, type BinanceAlphaDataOptions } from './alpha.ts';

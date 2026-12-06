@@ -54,6 +54,26 @@ export function stableJson(v: unknown): string {
 /** market.db access. Market data is append-only: corrections insert a new row with a later ingested_at. */
 export type UnlockKind = 'team' | 'investor' | 'other';
 
+/** The last state seen of one Alpha token (WP-35); `spotSymbol` / `perpSymbol` set once a spot or perp market matches. */
+export interface AlphaTokenRow {
+  alphaId: string;
+  instrument: InstrumentId;
+  symbol: string;
+  name: string;
+  chain: string;
+  contract: string | null;
+  listedAt: number | null;
+  live: boolean;
+  onCex: boolean;
+  stock: boolean;
+  spotSymbol: string | null;
+  perpSymbol: string | null;
+  liquidityUsd: string | null;
+  holders: number | null;
+  firstSeen: number;
+  updatedAt: number;
+}
+
 export class MarketRepo {
   constructor(readonly db: Db) {}
 
@@ -383,5 +403,30 @@ export class MarketRepo {
       ...(r.top != null ? { top: optDec(r.top)! } : {}), ...(r.bottom != null ? { bottom: optDec(r.bottom)! } : {}),
       ...(r.level_id != null ? { levelId: s(r.level_id) } : {}),
     }));
+  }
+
+  /** Alpha watch state (WP-35), every token ever seen. */
+  alphaTokens(): AlphaTokenRow[] {
+    return (this.db.prepare('SELECT * FROM alpha_tokens ORDER BY alpha_id').all() as Row[]).map((r) => ({
+      alphaId: s(r.alpha_id), instrument: s(r.instrument_id) as InstrumentId, symbol: s(r.symbol), name: s(r.name), chain: s(r.chain),
+      contract: (r.contract as string | null) ?? null, listedAt: (r.listed_at as number | null) ?? null, live: r.live === 1, onCex: r.on_cex === 1,
+      stock: r.stock === 1, spotSymbol: (r.spot_symbol as string | null) ?? null, perpSymbol: (r.perp_symbol as string | null) ?? null,
+      liquidityUsd: (r.liquidity_usd as string | null) ?? null, holders: (r.holders as number | null) ?? null, firstSeen: n(r.first_seen), updatedAt: n(r.updated_at),
+    }));
+  }
+
+  putAlphaTokens(rows: readonly AlphaTokenRow[]): void {
+    const st = this.db.prepare(`INSERT INTO alpha_tokens (alpha_id, instrument_id, symbol, name, chain, contract, listed_at, live, on_cex, stock,
+        spot_symbol, perp_symbol, liquidity_usd, holders, first_seen, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(alpha_id) DO UPDATE SET instrument_id=excluded.instrument_id, symbol=excluded.symbol, name=excluded.name, chain=excluded.chain,
+        contract=excluded.contract, listed_at=excluded.listed_at, live=excluded.live, on_cex=excluded.on_cex, stock=excluded.stock,
+        spot_symbol=excluded.spot_symbol, perp_symbol=excluded.perp_symbol, liquidity_usd=excluded.liquidity_usd, holders=excluded.holders,
+        updated_at=excluded.updated_at`);
+    tx(this.db, () => {
+      for (const r of rows) {
+        st.run(r.alphaId, r.instrument, r.symbol, r.name, r.chain, r.contract, r.listedAt, r.live ? 1 : 0, r.onCex ? 1 : 0, r.stock ? 1 : 0,
+          r.spotSymbol, r.perpSymbol, r.liquidityUsd, r.holders, r.firstSeen, r.updatedAt);
+      }
+    });
   }
 }

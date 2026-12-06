@@ -1,0 +1,4 @@
+url: https://api.dexscreener.com/token-pairs/v1/bsc/0xe5e5e1d77125fc910d8f39cdd55b7a24ec69ce34
+fetched: 2026-12-06 ~12:23-12:30 UTC (access date 2026-12-06)
+auth: none (public, unauthenticated GET)
+note: All pools DexScreener knows for SHARE: 2, neither is the main Pancake Infinity pool. One has liquidity=null and SHARE as quote token.

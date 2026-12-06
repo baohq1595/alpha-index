@@ -142,6 +142,9 @@ importers:
       '@alpha/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@alpha/marketdata':
+        specifier: workspace:*
+        version: link:../../packages/marketdata
 
   apps/server:
     dependencies:
