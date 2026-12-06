@@ -1,6 +1,6 @@
 name: testnet-nightly
 # WP-32: the execution contract suite and the bracket flows against the Binance USDT-M testnet, every night.
-# Needs repository secrets BINANCE_TESTNET_KEY and BINANCE_TESTNET_SECRET (a demo.binance.com futures key);
+# Needs secrets BINANCE_TESTNET_KEY and BINANCE_TESTNET_SECRET (a demo.binance.com futures key) in the environment below;
 # without them the suite skips. R3 exit: 7 green nights in a row.
 on:
   schedule:
@@ -10,6 +10,8 @@ concurrency: testnet
 jobs:
   testnet:
     runs-on: ubuntu-latest
+    # the two secrets live in the GitHub environment named BINANCE_TESTNET_KEY (created 6 Dec), not at repository level
+    environment: BINANCE_TESTNET_KEY
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
