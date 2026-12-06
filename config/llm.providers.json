@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "name": "fireworks",
+      "baseUrl": "https://api.fireworks.ai/inference/v1",
+      "keyEnv": "FIREWORKS_API_KEY",
+      "dataPolicy": "no-training",
+      "structuredOutput": "json_schema",
+      "reasoning": {
+        "off": {
+          "reasoning_effort": "none"
+        },
+        "minimal": {
+          "reasoning_effort": "none"
+        },
+        "low": {
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "reasoning_effort": "medium"
+        },
+        "high": {
+          "reasoning_effort": "high"
+        }
+      },
+      "cacheKeyField": "prompt_cache_key",
+      "tools": true,
+      "images": true,
+      "extraBody": {
+        "context_length_exceeded_behavior": "error"
+      },
+      "prices": [],
+      "notes": "Docs read 3 Dec 2026 (docs.fireworks.ai). json_schema turns reasoning output off on reasoning models. reasoning_effort support is per model: S7 confirms it, and the cache hit, live. No price rows yet: add them from the pricing page on the day a Fireworks model enters the model map."
+    },
+    {
+      "name": "zai",
+      "baseUrl": "https://api.z.ai/api/paas/v4",
+      "keyEnv": "ZAI_API_KEY",
+      "dataPolicy": "unknown",
+      "features": [
+        "guardian",
+        "brief",
+        "news"
+      ],
+      "structuredOutput": "prompt",
+      "reasoning": {
+        "off": {
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "minimal": {
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "low": {
+          "thinking": {
+            "type": "enabled"
+          }
+        },
+        "medium": {
+          "thinking": {
+            "type": "enabled"
+          }
+        },
+        "high": {
+          "thinking": {
+            "type": "enabled"
+          }
+        }
+      },
+      "tools": true,
+      "images": false,
+      "models": [
+        {
+          "match": "^glm-5\\.(4|3)",
+          "structuredOutput": "json_object",
+          "reasoning": {
+            "off": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "low"
+            },
+            "minimal": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "low"
+            },
+            "low": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "low"
+            },
+            "medium": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "high"
+            },
+            "high": {
+              "thinking": {
+                "type": "enabled"
+              },
+              "reasoning_effort": "max"
+            }
+          }
+        }
+      ],
+      "prices": [
+        {
+          "model": "glm-4.7-flashx",
+          "effectiveFrom": "2026-12-04",
+          "input": 0.07,
+          "cached": 0.01,
+          "output": 0.4,
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      ],
+      "notes": "Docs read 4 Dec 2026. json_object only on the GLM-5.4/5.3 series; other models get the schema in the prompt. Thinking cannot be turned off on GLM-5.4, 5.3 and 5.3-Flash (so the design keeps them off the guardian); reasoning_effort is sent only to them, the docs list it for GLM-5.4 and 5.3. Training on API data is not stated: public-market-data features only. S14 confirms live."
+    },
+    {
+      "name": "deepseek",
+      "baseUrl": "https://api.deepseek.com",
+      "keyEnv": "DEEPSEEK_API_KEY",
+      "dataPolicy": "unknown",
+      "features": [
+        "guardian",
+        "brief",
+        "news"
+      ],
+      "structuredOutput": "json_object",
+      "reasoning": {
+        "off": {
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "minimal": {
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "low": {
+          "thinking": {
+            "type": "enabled"
+          },
+          "reasoning_effort": "low"
+        },
+        "medium": {
+          "thinking": {
+            "type": "enabled"
+          },
+          "reasoning_effort": "high"
+        },
+        "high": {
+          "thinking": {
+            "type": "enabled"
+          },
+          "reasoning_effort": "high"
+        }
+      },
+      "echoReasoning": true,
+      "tools": true,
+      "images": false,
+      "prices": [],
+      "notes": "Docs read 4 Dec 2026. Thinking is on unless turned off, so every level sends it. With tools, every earlier reasoning_content must go back (echoReasoning). Blank JSON content with finish stop is finish = error. No price rows: the pricing table was read flattened (column order inferred, peak and off-peak), so S14 confirms it before deepseek-flash is priced. Training on API data is not stated: public-market-data features only."
+    },
+    {
+      "name": "qwen",
+      "baseUrl": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      "keyEnv": "DASHSCOPE_API_KEY",
+      "dataPolicy": "unknown",
+      "features": [
+        "guardian",
+        "brief",
+        "news"
+      ],
+      "structuredOutput": "json_object",
+      "reasoning": {
+        "off": {
+          "enable_thinking": false
+        },
+        "minimal": {
+          "enable_thinking": false
+        },
+        "low": {
+          "enable_thinking": true,
+          "thinking_budget": 1024
+        },
+        "medium": {
+          "enable_thinking": true,
+          "thinking_budget": 4096
+        },
+        "high": {
+          "enable_thinking": true,
+          "thinking_budget": 16384
+        }
+      },
+      "tools": true,
+      "images": true,
+      "prices": [
+        {
+          "model": "qwen-flash",
+          "effectiveFrom": "2026-12-04",
+          "input": 0.05,
+          "cached": 0.01,
+          "output": 0.4,
+          "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing"
+        }
+      ],
+      "notes": "Docs read 4 Dec 2026. Singapore, legacy host (a key works only in the region it was made in). json_object until a Singapore json_schema call passes (S14). qwen-flash: input $0.05 up to 256K tokens; cached = the 20% implicit-cache rate from the context-cache page. Training on API data is not stated: public-market-data features only."
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "note": "hand-written, not recorded: no provider key yet. Shape from the OpenAI chat-completions reference as the Fireworks, Z.ai, DeepSeek and Qwen docs describe it (read 3-4 Dec 2026). Replace with scripts/record.ts output once a key exists (S7, S14).",
+  "request": {
+    "system": "You are a terse test endpoint.",
+    "reasoning": "minimal",
+    "maxOutputTokens": 256,
+    "model": "test-model",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Price 101.2 broke above level L1a2b3c at 100.0 on the 4h close. Verdict?"
+      }
+    ],
+    "output": {
+      "jsonSchema": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "HOLD",
+              "TIGHTEN",
+              "INVALIDATED"
+            ]
+          },
+          "cites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "cites",
+          "reason"
+        ]
+      }
+    }
+  },
+  "raw": {
+    "id": "chatcmpl-x",
+    "object": "chat.completion",
+    "model": "test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"verdict\": \"HOLD\", \"cites\": [\"L1a2b3c\"], \"reason\": \"Price closed above L1a2b3c.\"}"
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 140,
+      "completion_tokens": 32,
+      "total_tokens": 172,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      }
+    }
+  }
+}

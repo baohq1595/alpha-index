@@ -1,0 +1,38 @@
+{
+  "note": "hand-written, not recorded: no provider key yet. Shape from the OpenAI chat-completions reference as the Fireworks, Z.ai, DeepSeek and Qwen docs describe it (read 3-4 Dec 2026). Replace with scripts/record.ts output once a key exists (S7, S14).",
+  "request": {
+    "system": "You are a terse test endpoint.",
+    "reasoning": "minimal",
+    "maxOutputTokens": 256,
+    "model": "test-model",
+    "messages": [
+      {
+        "role": "user",
+        "content": "(blocked prompt)"
+      }
+    ]
+  },
+  "raw": {
+    "id": "chatcmpl-x",
+    "object": "chat.completion",
+    "model": "test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": ""
+        },
+        "finish_reason": "content_filter"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 12,
+      "completion_tokens": 0,
+      "total_tokens": 12,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    }
+  }
+}

@@ -37,6 +37,9 @@ export const ConfigSchema = z
     GEMINI_BACKEND: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['api-key', 'vertex']).optional()),
     GEMINI_VERTEX_KEY_FILE: z.string().optional(),
     GEMINI_VERTEX_LOCATION: z.string().default('global'),
+    // OpenAI-compatible provider profiles (WP-41): Fireworks, Z.ai, DeepSeek, Qwen. Each names its own key variable;
+    // a profile whose key is unset is off.
+    OPENAI_COMPAT_PROVIDERS: z.string().default('config/llm.providers.json'),
     // per-call timeout; the fallback model gets the same again
     LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
     // ContextSource adapters to load, by name (WP-39). Only public, keyless sources by default.

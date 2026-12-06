@@ -1,0 +1,77 @@
+{
+  "note": "hand-written, not recorded: no provider key yet. Shape from the OpenAI chat-completions reference as the Fireworks, Z.ai, DeepSeek and Qwen docs describe it (read 3-4 Dec 2026). Replace with scripts/record.ts output once a key exists (S7, S14).",
+  "request": {
+    "system": "You are a terse test endpoint.",
+    "reasoning": "low",
+    "maxOutputTokens": 256,
+    "model": "test-model",
+    "tools": [
+      {
+        "name": "get_snapshot",
+        "description": "Rendered snapshot view of a symbol",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "symbol": {
+              "type": "string"
+            },
+            "view": {
+              "type": "string",
+              "enum": [
+                "triage",
+                "plan"
+              ]
+            }
+          },
+          "required": [
+            "symbol",
+            "view"
+          ]
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Use the tool to get the triage view of BTCUSDT, then tell me its trend in one line."
+      }
+    ]
+  },
+  "raw": {
+    "id": "chatcmpl-x",
+    "object": "chat.completion",
+    "model": "test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "reasoning_content": "The user wants the triage view; call the tool.",
+          "tool_calls": [
+            {
+              "id": "call_7f3a",
+              "type": "function",
+              "function": {
+                "name": "get_snapshot",
+                "arguments": "{\"symbol\": \"BTCUSDT\", \"view\": \"triage\"}"
+              }
+            }
+          ]
+        },
+        "finish_reason": "tool_calls"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 120,
+      "completion_tokens": 40,
+      "total_tokens": 160,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 14
+      }
+    }
+  }
+}

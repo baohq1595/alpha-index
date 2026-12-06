@@ -6,14 +6,14 @@
 // cap, three attempts) is reserved, and the run stops when the reservations would pass the cap.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseModelMap, splitModelRef, systemClock, type Config, type InstrumentId, type LlmFeature, type LlmModelMap, type LlmProvider, type Logger } from '@alpha/core';
+import { parseModelMap, splitModelRef, systemClock, type Config, type InstrumentId, type LlmFeature, type LlmModelMap, type Logger } from '@alpha/core';
 import { ChatRepo, LlmRepo, MarketRepo, TradingRepo, openDb, openDbReadOnly } from '@alpha/db';
 import {
   CHAT_MAX_STEPS, argueSpec, briefSpec, createLlm, extractNumbers, guardianSpec, judgeSpec, runChatTurn, worstCaseCost,
   type AuditArgument, type AuditIn, type BriefIn, type FeatureSpec, type GuardianSetup, guardianVerdict, type JudgeIn, type Llm, type LlmPrice, type LlmResult,
 } from '@alpha/llm';
 import { perpCoreUniverse } from '@alpha/marketdata';
-import { LLM_PROVIDERS } from '../../../apps/server/src/llm.ts';
+import { checkModelMap, llmProviders, namedProviders } from '../../../apps/server/src/llm.ts';
 import { CHAT_FIXTURE_QUESTIONS, CHAT_FIXTURE_TOOLS } from './chat-fixture.ts';
 import { auditInput, briefInput, guardianSetup } from './inputs.ts';
 import { callOutcomes, chatScores, topErrors, gates, guardianScores, judgeScores, suiteScores, type Attempt, type CallRow, type ChatObs, type Final, type Gate, type GuardianObs, type JudgeObs, type Report, type VerdictValue, verdictValue } from './metrics.ts';
@@ -159,15 +159,11 @@ function proseOf(text: string): string[] {
  * worst case would pass the cap, and (3) recorded: each parse attempt and each run's final source.
  */
 function evalLlm(o: { cfg: Config; trading: TradingRepo; map: LlmModelMap; maxUsd: number; runId: string; log: Logger }) {
-  const providers = new Map<string, LlmProvider>();
-  for (const e of Object.values(o.map.features)) {
-    for (const ref of [e.primary, e.fallback].filter((r): r is string => !!r)) {
-      const name = splitModelRef(ref).provider;
-      const p = LLM_PROVIDERS[name]?.(o.cfg);
-      if (p) providers.set(name, p);
-    }
-  }
-  if (!providers.size) throw new Error('no LLM provider configured: set GEMINI_BACKEND and its key');
+  const registry = llmProviders(o.cfg);
+  const issues = checkModelMap(o.map, o.trading, systemClock.now(), registry);
+  if (issues.length) throw new Error(issues.join('; '));
+  const { ready: providers } = namedProviders(o.map, registry);
+  if (!providers.size) throw new Error('no LLM provider configured: set GEMINI_BACKEND or a profile key (OPENAI_COMPAT_PROVIDERS)');
   const llm = createLlm({
     map: o.map, providers, repo: new LlmRepo(o.trading.db), clock: systemClock, log: o.log,
     price: (p, m, t) => o.trading.llmPrice(p, m, t), globalDailyCapUsd: o.maxUsd * Object.keys(o.map.budgets).length, timeoutMs: o.cfg.LLM_TIMEOUT_MS,

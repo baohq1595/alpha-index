@@ -46,6 +46,41 @@ R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
 - Checks: `pnpm typecheck`, `pnpm lint`, vitest 68 files, 503 tests pass (`--maxWorkers=3`); web 21 tests pass;
   `pnpm --filter @alpha/web build` succeeds.
 
+WP-41 (6 Dec 2026): OpenAI-compatible LLM adapter with provider profiles (`adapters/llm-openai-compat`).
+
+- **One adapter, four profiles.** `config/llm.providers.json` (`OPENAI_COMPAT_PROVIDERS`) holds Fireworks, Z.ai,
+  DeepSeek and Qwen as data, from the docs read on 3 and 4 Dec 2026. A profile sets:
+  - the base URL and the environment variable that holds its key (the key never sits in config);
+  - how JSON output works (`json_schema`, `json_object`, or the schema in the system prompt);
+  - the body fields for each reasoning level (`reasoning_effort`, `thinking.type`, `enable_thinking` and its
+    budget), with per-model overrides (Z.ai GLM-5.4 and 5.3 cannot turn thinking off);
+  - the cache-key field (Fireworks `prompt_cache_key`), whether reasoning text goes back on later turns (DeepSeek),
+    tools, images, extra body fields, price rows and the data policy.
+- **Adding a provider is config only.** A new profile entry (OpenRouter, a local vLLM) needs no code; a test adds
+  one and loads a model map that names it.
+- **Data policy is enforced at startup.** Z.ai, DeepSeek and Qwen do not state whether they train on API data, so
+  their profiles list `guardian`, `brief` and `news` only. A model map that puts them on chat or audits stops the
+  server.
+- **Price rows come with the profile** and are added to `llm_prices` at startup: `qwen-flash` ($0.05 / $0.01 /
+  $0.40) and `glm-4.7-flashx` ($0.07 / $0.01 / $0.40). DeepSeek and Fireworks have none yet, so a model map naming
+  them refuses to start until S14 and S7 add them.
+- **Traps handled in the mapping:**
+  - DeepSeek blank JSON with finish `stop` is finish `error`, so the pipeline retries or falls back.
+  - Z.ai's `sensitive` finish is a safety block.
+  - Reasoning tokens come out of `completion_tokens`, so output and reasoning stay apart as on Gemini.
+  - Tool arguments that are not a JSON object are finish `error`.
+  - Leading keep-alive blank lines before the JSON are skipped.
+- **The replay eval runs on any profile** by changing the model map only, as before
+  (`--models guardian=qwen:qwen-flash`). It now runs the same startup checks: data policy and price rows.
+- **Tests:** the LlmProvider contract suite runs once per profile. Until a profile has recordings, it runs on
+  hand-written fixtures in the documented response shape (`test/fixtures/synthetic`, each marked "not recorded").
+  `scripts/record.ts <profile> <model>` records real ones into `test/fixtures/<profile>/`, and the suite then uses
+  those. Plus mapping, response, transport and composition-root tests.
+- **Not done (needs provider keys, none on this laptop):** spike S7 (the Fireworks cache hit), spike S14 (the Z.ai,
+  DeepSeek and Qwen live check: Qwen `json_schema` in Singapore, DeepSeek prices, Z.ai reasoning billing) and
+  WP-41's "all reports are stored": one replay run per profile. That run needs the owner's cost approval.
+- Checks: `pnpm check` passes (84 files, 697 tests).
+
 WP-28 (5 Dec 2026): `tools/replay-eval` (`pnpm replay-eval build | estimate | run`).
 
 - **The replay set** (`build`, no LLM calls): the real guardian rules (`Guardian.rules`) replayed over the backtest
@@ -704,6 +739,18 @@ Each of these is a choice made while building. Change the design doc, or the cod
   explains. The design's replay gate "recall of reference alert verdicts" is replaced by the R per trade from
   following the verdict, against holding. The design doc needs the owner's update to match.
 - The `llm_verdict` column keeps its four-value CHECK; only HOLD and INVALIDATED are written now.
+
+**LLM providers (WP-41)**
+
+- The OpenAI-compatible adapter uses plain `fetch`, not the `openai` SDK the design names. The request is one POST,
+  and each provider's extra fields (`thinking`, `enable_thinking`) would go in as untyped extras anyway.
+- `OPENAI_COMPAT_PROVIDERS` is a path to a JSON file (default `config/llm.providers.json`), not a JSON list in the
+  environment variable. `FIREWORKS_API_KEY` is one profile's key variable like the others.
+- The profile name is the model-map provider (`qwen:qwen-flash`), not `openai-compat:<name>` as the design's port
+  comment says.
+- `minimal` maps to thinking off wherever a model can turn it off. It is the guardian's and the news reader's level,
+  and hidden reasoning tokens on every tick are the cost trap the design names.
+- Qwen uses the legacy Singapore host (`dashscope-intl.aliyuncs.com`); the workspace host needs a workspace id.
 
 **Telegram (WP-09)**
 
@@ -1376,9 +1423,16 @@ where the design is silent. Step 0, WP-21 to WP-28 are done, and spikes S8 and S
 gates, and guardian verdicts are at chance (open items 16 to 18). Items 16 and 17 are fixed and the baseline was
 rerun ($2.96, `run_20261205T100304`). Item 18 is redesigned (`guardian@3`: code verdict, R facts, explain-only
 notes) and the baseline rerun ($2.87, `run_20261205T105416`). The brief cap (19) and the RSI thresholds in the number
-check (20) are fixed, and the baseline with them (`run_20261205T131643`, $3.00) passes every absolute gate. Left in R2:
-WP-41 (OpenAI-compatible adapter, needs provider keys). Blockers: S10 (host)
-stays pending until the R2 build is finished; S5 for live news.
+check (20) are fixed, and the baseline with them (`run_20261205T131643`, $3.00) passes every absolute gate. WP-41
+(OpenAI-compatible adapter, provider profiles) is in code on 6 Dec. **The R2 build is finished.** What is left in R2
+needs things this laptop does not have:
+
+- provider keys: spikes S7 and S14, and one stored replay report per profile (cost estimate and owner approval first);
+- the always-on host (S10): 14 days of LLM spend and 200 sampled live outputs, the R2 exit items;
+- a live news source (S5).
+
+S10 was held until the R2 build was finished; it is the next decision. After it, R3 (live perps, WP-29 to WP-33)
+needs a Binance testnet key and spikes S1 to S3.
 
 ## Repository map
 

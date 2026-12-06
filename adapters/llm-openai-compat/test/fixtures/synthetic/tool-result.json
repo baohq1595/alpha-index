@@ -1,0 +1,88 @@
+{
+  "note": "hand-written, not recorded: no provider key yet. Shape from the OpenAI chat-completions reference as the Fireworks, Z.ai, DeepSeek and Qwen docs describe it (read 3-4 Dec 2026). Replace with scripts/record.ts output once a key exists (S7, S14).",
+  "request": {
+    "system": "You are a terse test endpoint.",
+    "reasoning": "low",
+    "maxOutputTokens": 256,
+    "model": "test-model",
+    "tools": [
+      {
+        "name": "get_snapshot",
+        "description": "Rendered snapshot view of a symbol",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "symbol": {
+              "type": "string"
+            },
+            "view": {
+              "type": "string",
+              "enum": [
+                "triage",
+                "plan"
+              ]
+            }
+          },
+          "required": [
+            "symbol",
+            "view"
+          ]
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Use the tool to get the triage view of BTCUSDT, then tell me its trend in one line."
+      },
+      {
+        "role": "assistant",
+        "content": "",
+        "toolCalls": [
+          {
+            "id": "call_7f3a",
+            "name": "get_snapshot",
+            "args": {
+              "symbol": "BTCUSDT",
+              "view": "triage"
+            }
+          }
+        ],
+        "providerState": {
+          "reasoning_content": "The user wants the triage view; call the tool."
+        }
+      },
+      {
+        "role": "tool",
+        "toolCallId": "call_7f3a",
+        "content": "BTCUSDT 4h trend=up (HH/HL since E1a2b3c), last 97,250.5"
+      }
+    ]
+  },
+  "raw": {
+    "id": "chatcmpl-x",
+    "object": "chat.completion",
+    "model": "test-model",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "BTCUSDT 4h trend is up, higher highs and lows since E1a2b3c."
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 190,
+      "completion_tokens": 20,
+      "total_tokens": 210,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 6
+      }
+    }
+  }
+}

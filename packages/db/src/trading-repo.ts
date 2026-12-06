@@ -53,6 +53,12 @@ export class TradingRepo {
     });
   }
 
+  /** Add dated price rows (provider profiles carry their own); a row already there is left as it is. */
+  addLlmPrices(rows: ReadonlyArray<{ provider: string; model: string; effectiveFrom: number; input: number; cached: number; output: number }>): void {
+    const price = this.db.prepare('INSERT OR IGNORE INTO llm_prices (provider, model, effective_from, usd_per_m_input, usd_per_m_cached, usd_per_m_output) VALUES (?,?,?,?,?,?)');
+    tx(this.db, () => { for (const p of rows) price.run(p.provider, p.model, p.effectiveFrom, p.input, p.cached, p.output); });
+  }
+
   /** USD per 1M tokens for a provider's model, in force at t; undefined when no row covers it. */
   llmPrice(provider: string, model: string, t: number): { input: number; cached: number; output: number } | undefined {
     const r = this.db.prepare('SELECT usd_per_m_input, usd_per_m_cached, usd_per_m_output FROM llm_prices WHERE provider=? AND model=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1')
