@@ -1,0 +1,22 @@
+{
+ "status": 200,
+ "request": null,
+ "response": [
+  {
+   "symbol": "BTCUSDT",
+   "id": 372161235,
+   "orderId": 89116497191,
+   "orderListId": 4915963,
+   "price": "47173.08000000",
+   "qty": "0.00030000",
+   "quoteQty": "14.15192400",
+   "commission": "0.00000030",
+   "commissionAsset": "BTC",
+   "time": 1796560955825,
+   "isBuyer": true,
+   "isMaker": false,
+   "isBestMatch": true
+  }
+ ],
+ "at": 1796560959154
+}

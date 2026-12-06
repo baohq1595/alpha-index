@@ -541,6 +541,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | — | `MODE=live` wiring: Binance execution, live `TradeBroker` with owner alerts, reconciler (startup, 30 s, reconnect; `recon_mismatch` → HALTED), 418 ban → HALTED, time and account-mode refresh every 10 min, `PlanDesk` mode `live` (live and live_half families, broker `live`, every card waits for Approve), `/panic` and `/resume` wired | Done; not run against the testnet | `de815b3` | live desk case: a paper family is skipped, a live_half card is pending with Approve/Reject at half the paper risk %, Approve executes |
 | 51 | Candle patterns: market migration 0004 (`ta_frames.patterns_json`), `putFrame` stores the worker's `CDL*` names, `patternsAsOf`; `ClosedBars.patterns` filtered to the family's frozen `patterns` allow-list; render 8 `candles:` line from a shown list per analysis version; grey chart markers | Done | WP-51 | adapter test on the real worker: stored names equal the TA-Lib fixture on 8 steps; a family without a list sees `[]`, with a list only its names; no current family lists patterns; goldens at render 8 |
 | 36 | Chart vision on uploads: `visionSpec` (plan view + image, `mediaResolution: high`, `ChartReading` schema), `checkChart` (every read price against every snapshot level), `POST /api/vision/:instrument` (image body, type from its bytes, 4 MB), **Chart** button in the copilot dock, `pnpm vision-smoke` | Done | WP-36 | 7 vision tests (match, no level, wrong ref, far last price, other symbol, retry, cap, memo), 2 HTTP tests; one Vertex call on a synthetic chart: support matched, off-level stop flagged, $0.0012 |
+| 34 | Binance spot execution: `BinanceSpotExecution` (long only; entry + stop + target as one OPOCO list, then OCO or the stop alone; `STOP_LOSS_LIMIT` 1% beyond the trigger; market close sells at most the free balance; fills from `myTrades`; balances as positions), `SpotUserStream` (WebSocket API `userDataStream.subscribe.signature`), `placeList` on the port, `TradeBroker` order-list path (`atomicBracket`), `Reconciler` `holdings: 'balance'`, fake exchange `test/fake-spot.ts`, `testnet/spot.testnet.ts` | Done; demo suite green (6 Dec) | WP-34 | contract suite on the fake and on the demo; 25 fake cases (OPOCO sized net of the fee, stop, target, stop move as a new OCO, refused new OCO → emergency, gap through the stop-limit → `STOP_GAPPED` close, /panic, dust 0.0000097 recorded, partial entry cancelled after 30 s, post-only refusal, lost list ack, stream-driven sync, owner's coins not adopted, stop cancelled in the app, balance below the trade); on the demo: 0.00014 bought, legs 0.00013, stop moved, reconcile clean, /panic 1.2 s, dust 0.00000986 BTC |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -657,7 +658,7 @@ set the starting capital as a new `risk_config` version, then start the server a
 stops with the list of failures if any. The testnet suite (never touches production; skips without a key):
 
 ```bash
-pnpm testnet-suite                      # RECORD_FIXTURES=1 saves the user-stream events to data/testnet/
+pnpm testnet-suite                      # USDT-M and spot demo; RECORD_FIXTURES=1 saves the USDT-M user-stream events to data/testnet/
 tools/testnet-nightly/run.sh            # the same, recorded: log + a line in data/testnet/nights.jsonl
 ```
 
@@ -1464,6 +1465,44 @@ Telegram (the only Approve path) is blocked on the work laptop.
 - Smoke on Vertex (6 Dec, one call, $0.0012): support at 98,000 matched, a plan stop at 97,000 flagged. A resistance
   above the chart's range, drawn only as an arrow note, was not listed as a line.
 
+### Spot execution (WP-34, R4)
+
+- **OPOCO, not OTOCO.** The design names `orderList/otoco`. OTOCO's pending pair has a fixed `pendingQuantity`, but a
+  spot buy pays its 0.1% fee in the coin, so the pair would ask for more than was received and be refused.
+  `orderList/opoco` (same parameters, no pending quantity) lets the venue size the stop and target from what was
+  received, floored to the step. Seen on the demo: 0.0003 bought → legs 0.00029, 0.0000097 left (spike samples in
+  `docs/spikes/spot-samples/`, facts in `docs/spikes/binance-spot-facts-2026-12-06.md`).
+- **Dust stays.** What is left under one step after the fee is not sold. The trade closes when what it holds is under
+  one step, and `trade.dust` (qty, asset) goes in the audit log. A base-asset fee is costed at its fill price in the
+  trade result (`fee × price`). Fees paid in BNB are not converted (the account does not use BNB for fees).
+- **A market entry on spot is a marketable GTC limit** at the protective price (0.5% through the reference price): an
+  order list's working order must be a limit, and an IOC would end the list if it missed.
+- **The pending legs read `PENDING_NEW`**, mapped to the broker's `submitting`. No migration: `submitting` already
+  means "sent, not active yet". The broker confirms the stop by query once the entry has filled.
+- **One target on spot.** The stop and target lock the same coins, so a list holds one target. A card with two keeps
+  the first; `targets.trimmed` is audited.
+- **Moving a stop = cancel the list, then a new OCO** at the new stop on the held quantity (floored). Spot has no
+  modify and no algo orders. Between the two the holding has no stop. A new OCO that is not confirmed closes the
+  trade at market (`STOP_MOVE_FAILED`, thrown to the caller).
+- **Partial entry.** The venue starts the legs only when the entry has fully filled. An entry still working with a part
+  filled after 30 s (`partialEntryMs`) is cancelled (that ends the list), and what was received gets a new OCO.
+- **A target that fills in part ends the stop leg** (the venue expires the other leg). The broker cancels what is left
+  of the target and puts a stop alone on what is held.
+- **Gap through the stop-limit.** A `STOP_LOSS_LIMIT` whose price gaps below its limit rests unfilled. On every sync
+  (user-stream events, the reconciler's 30 s pass), if the reference price is through the trigger and the stop is still
+  working after 10 s (`stopFillMs`), the broker cancels it and sells at market (`STOP_GAPPED`). Not in the design.
+- **Close and /panic cancel the list first**, then sell the free balance at market (floored). There is no reduce-only
+  on spot; `sellable()` never sells more than is free.
+- **Balances, not positions.** `positions()` lists every instrument whose base asset has a balance, so it includes
+  the owner's own coins. The reconciler runs with `holdings: 'balance'`: nothing is adopted, a trade is "with
+  position" only when the balance covers what it holds, and a size mismatch is only a balance below the trade.
+- **Hosts.** Spot testnet moved to the demo (`demo-api.binance.com`, WebSocket API
+  `wss://demo-ws-api.binance.com/ws-api/v3`). The USDT-M demo key works there. Spot listenKeys ended on 20 Feb 2026, so
+  the user stream is `userDataStream.subscribe.signature` on the WebSocket API (works with HMAC keys), reconnected at
+  23 h and on `serverShutdown` / `eventStreamTerminated`.
+- **Not wired in the server.** `startDesk` runs one desk on the first USDT-M venue; a spot desk needs a second desk per
+  execution venue (open item 26). Spot runs through `pnpm testnet-suite` today.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1566,11 +1605,16 @@ Work to pick up, roughly in order of importance.
 25. **Chat cards can draft 3 targets; the broker takes 2.** `draft_plan_card` and `draftFromLevels` accept 1 to 3
    targets, but `TradeBroker` throws `TOO_MANY_TARGETS` above two, so Approve on a 3-target chat card fails at
    execution. The web ticket caps at 2. Cap the chat tool at 2 or let the broker merge tp3.
+26. **No spot desk in the server (WP-34).** `BinanceSpotExecution` passes the contract suite and the bracket on the
+    demo, but `startDesk` builds one desk on the first USDT-M venue only. A spot desk needs one broker, reconciler
+    (`holdings: 'balance'`) and plan desk per execution venue, and spot families (none trade spot today).
+27. **The spot gap guard waits for a sync (WP-34).** `STOP_GAPPED` is checked on user-stream events and the 30 s
+    reconciler pass, so a stop-limit gapped through can rest unfilled for up to about 40 s before the market close.
 
 ## Next work
 
-**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51 and WP-36 done; next
-WP-34 (spot execution), WP-35 (Alpha watch), WP-37 (holder and liquidity checks).
+**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51, WP-36 and WP-34 done (spot
+flows green on the demo); next WP-35 (Alpha watch), WP-37 (holder and liquidity checks).
 
 **R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
 `.env`). Next, in order: a place the nightly job can reach Binance from (open item 21; GitHub runners get 451) → a triggered stop on testnet (open

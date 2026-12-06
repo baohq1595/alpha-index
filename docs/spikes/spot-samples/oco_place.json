@@ -1,0 +1,81 @@
+{
+ "status": 200,
+ "request": {
+  "symbol": "BTCUSDT",
+  "listClientOrderId": "spk560953-L3",
+  "side": "SELL",
+  "quantity": "0.00029",
+  "aboveType": "LIMIT_MAKER",
+  "aboveClientOrderId": "spk560953-tp1-3",
+  "abovePrice": "49622.42",
+  "belowType": "STOP_LOSS_LIMIT",
+  "belowClientOrderId": "spk560953-sl-3",
+  "belowStopPrice": "45326.62",
+  "belowPrice": "44873.35",
+  "belowTimeInForce": "GTC",
+  "newOrderRespType": "FULL"
+ },
+ "response": {
+  "orderListId": 4915965,
+  "contingencyType": "OCO",
+  "listStatusType": "EXEC_STARTED",
+  "listOrderStatus": "EXECUTING",
+  "listClientOrderId": "spk560953-L3",
+  "transactionTime": 1796560960526,
+  "symbol": "BTCUSDT",
+  "orders": [
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116513276,
+    "clientOrderId": "spk560953-sl-3"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116513277,
+    "clientOrderId": "spk560953-tp1-3"
+   }
+  ],
+  "orderReports": [
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116513276,
+    "orderListId": 4915965,
+    "clientOrderId": "spk560953-sl-3",
+    "transactTime": 1796560960526,
+    "price": "44873.35000000",
+    "origQty": "0.00029000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "NEW",
+    "timeInForce": "GTC",
+    "type": "STOP_LOSS_LIMIT",
+    "side": "SELL",
+    "stopPrice": "45326.62000000",
+    "workingTime": -1,
+    "fills": [],
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116513277,
+    "orderListId": 4915965,
+    "clientOrderId": "spk560953-tp1-3",
+    "transactTime": 1796560960526,
+    "price": "49622.42000000",
+    "origQty": "0.00029000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "NEW",
+    "timeInForce": "GTC",
+    "type": "LIMIT_MAKER",
+    "side": "SELL",
+    "workingTime": 1796560960526,
+    "fills": [],
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   }
+  ]
+ },
+ "at": 1796560960548
+}

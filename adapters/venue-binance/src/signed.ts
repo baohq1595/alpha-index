@@ -158,6 +158,16 @@ export class SignedClient {
     }
   }
 
+  /**
+   * Signed params for a WebSocket API request (spot `userDataStream.subscribe.signature`): apiKey, recvWindow and the
+   * server-corrected timestamp added, then HMAC-SHA256 of all params sorted by name as a query string. Never logged.
+   */
+  wsSigned(params: Record<string, string | number> = {}): Record<string, string | number> {
+    const all: Record<string, string | number> = { ...params, apiKey: this.o.apiKey, recvWindow: this.o.recvWindow ?? 5000, timestamp: this.now() + this.offset };
+    const payload = Object.keys(all).sort().map((k) => `${k}=${all[k]}`).join('&');
+    return { ...all, signature: createHmac('sha256', this.o.secret).update(payload).digest('hex') };
+  }
+
   private url(path: string, params: Params, security: Security): string {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined) qs.set(k, String(v));

@@ -1,0 +1,65 @@
+{
+ "status": 200,
+ "request": null,
+ "response": {
+  "orderListId": 4915965,
+  "contingencyType": "OCO",
+  "listStatusType": "ALL_DONE",
+  "listOrderStatus": "ALL_DONE",
+  "listClientOrderId": "spk560953-L3",
+  "transactionTime": 1796560960893,
+  "symbol": "BTCUSDT",
+  "orders": [
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116513276,
+    "clientOrderId": "spk560953-sl-3"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116513277,
+    "clientOrderId": "spk560953-tp1-3"
+   }
+  ],
+  "orderReports": [
+   {
+    "symbol": "BTCUSDT",
+    "origClientOrderId": "spk560953-sl-3",
+    "orderId": 89116513276,
+    "orderListId": 4915965,
+    "clientOrderId": "zh9Q8MZYIUuolRn1IyX4WM",
+    "transactTime": 1796560960893,
+    "price": "44873.35000000",
+    "origQty": "0.00029000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "CANCELED",
+    "timeInForce": "GTC",
+    "type": "STOP_LOSS_LIMIT",
+    "side": "SELL",
+    "stopPrice": "45326.62000000",
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "origClientOrderId": "spk560953-tp1-3",
+    "orderId": 89116513277,
+    "orderListId": 4915965,
+    "clientOrderId": "zh9Q8MZYIUuolRn1IyX4WM",
+    "transactTime": 1796560960893,
+    "price": "49622.42000000",
+    "origQty": "0.00029000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "CANCELED",
+    "timeInForce": "GTC",
+    "type": "LIMIT_MAKER",
+    "side": "SELL",
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   }
+  ]
+ },
+ "at": 1796560960914
+}

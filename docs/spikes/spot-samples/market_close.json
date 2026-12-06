@@ -1,0 +1,39 @@
+{
+ "status": 200,
+ "request": {
+  "symbol": "BTCUSDT",
+  "side": "SELL",
+  "type": "MARKET",
+  "quantity": "0.00029",
+  "newClientOrderId": "spk560953-x-1",
+  "newOrderRespType": "FULL"
+ },
+ "response": {
+  "symbol": "BTCUSDT",
+  "orderId": 89116516526,
+  "orderListId": -1,
+  "clientOrderId": "spk560953-x-1",
+  "transactTime": 1796560961616,
+  "price": "0.00000000",
+  "origQty": "0.00029000",
+  "executedQty": "0.00029000",
+  "origQuoteOrderQty": "0.00000000",
+  "cummulativeQuoteQty": "13.66773480",
+  "status": "FILLED",
+  "timeInForce": "GTC",
+  "type": "MARKET",
+  "side": "SELL",
+  "workingTime": 1796560961616,
+  "fills": [
+   {
+    "price": "47130.12000000",
+    "qty": "0.00029000",
+    "commission": "0.01366773",
+    "commissionAsset": "USDT",
+    "tradeId": 372161683
+   }
+  ],
+  "selfTradePreventionMode": "EXPIRE_MAKER"
+ },
+ "at": 1796560961650
+}

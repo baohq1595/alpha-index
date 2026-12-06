@@ -13,6 +13,8 @@ interface Endpoints {
   ws: Record<StreamRoute, string>;
   /** private WS base for the user-data stream (`${base}/ws/<listenKey>`) */
   private: string;
+  /** WebSocket API (spot): the user-data stream is a subscription on it since listenKeys ended (2026-02-20) */
+  wsApi?: string;
 }
 
 const ENDPOINTS: Record<BinanceKind, { live: Endpoints; testnet: Endpoints }> = {
@@ -35,11 +37,15 @@ const ENDPOINTS: Record<BinanceKind, { live: Endpoints; testnet: Endpoints }> = 
       rest: 'https://api.binance.com',
       ws: { market: 'wss://stream.binance.com:9443/stream', public: 'wss://stream.binance.com:9443/stream' },
       private: 'wss://stream.binance.com:9443',
+      wsApi: 'wss://ws-api.binance.com:443/ws-api/v3',
     },
+    // Spot Demo Mode (demo.binance.com keys, prices close to live, same filters as live), not testnet.binance.vision:
+    // the same demo key as USDT-M works here (checked 6 Dec 2026, docs/spikes/spot-samples).
     testnet: {
-      rest: 'https://testnet.binance.vision',
-      ws: { market: 'wss://stream.testnet.binance.vision/stream', public: 'wss://stream.testnet.binance.vision/stream' },
-      private: 'wss://stream.testnet.binance.vision',
+      rest: 'https://demo-api.binance.com',
+      ws: { market: 'wss://demo-stream.binance.com/stream', public: 'wss://demo-stream.binance.com/stream' },
+      private: 'wss://demo-stream.binance.com',
+      wsApi: 'wss://demo-ws-api.binance.com/ws-api/v3',
     },
   },
 };
@@ -82,11 +88,12 @@ export const binanceVenueCapabilities: Record<BinanceKind, VenueCapabilities> = 
     deadManSwitch: false,
     marginModes: ['isolated', 'cross'],
   },
-  // Spot (R4): no funding, no margin modes, stops are STOP_LOSS_LIMIT on last price.
+  // Spot (R4): no funding, no margin modes, stops are STOP_LOSS_LIMIT on last price, and the stop and target are one
+  // order list (OPOCO with the entry, OCO after), so they never both lock the same coins (WP-34).
   spot: {
     stopTrigger: ['last'],
     serverSideStops: true,
-    atomicBracket: false,
+    atomicBracket: true,
     modifyTrigger: false,
     postOnly: true,
     reduceOnly: false,

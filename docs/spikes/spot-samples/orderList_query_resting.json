@@ -1,0 +1,31 @@
+{
+ "status": 200,
+ "request": null,
+ "response": {
+  "orderListId": 4915962,
+  "contingencyType": "OTO",
+  "listStatusType": "EXEC_STARTED",
+  "listOrderStatus": "EXECUTING",
+  "listClientOrderId": "spk560953-L1",
+  "transactionTime": 1796560954043,
+  "symbol": "BTCUSDT",
+  "orders": [
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493814,
+    "clientOrderId": "spk560953-en-1"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493815,
+    "clientOrderId": "spk560953-sl-1"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493816,
+    "clientOrderId": "spk560953-tp1-1"
+   }
+  ]
+ },
+ "at": 1796560954405
+}

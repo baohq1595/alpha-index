@@ -1,0 +1,86 @@
+{
+ "status": 200,
+ "request": null,
+ "response": {
+  "orderListId": 4915962,
+  "contingencyType": "OTO",
+  "listStatusType": "ALL_DONE",
+  "listOrderStatus": "ALL_DONE",
+  "listClientOrderId": "spk560953-L1",
+  "transactionTime": 1796560955468,
+  "symbol": "BTCUSDT",
+  "orders": [
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493814,
+    "clientOrderId": "spk560953-en-1"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493815,
+    "clientOrderId": "spk560953-sl-1"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493816,
+    "clientOrderId": "spk560953-tp1-1"
+   }
+  ],
+  "orderReports": [
+   {
+    "symbol": "BTCUSDT",
+    "origClientOrderId": "spk560953-en-1",
+    "orderId": 89116493814,
+    "orderListId": 4915962,
+    "clientOrderId": "hm69Fd37EruLiBuqsPFx8c",
+    "transactTime": 1796560955468,
+    "price": "42493.71000000",
+    "origQty": "0.00020000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "CANCELED",
+    "timeInForce": "GTC",
+    "type": "LIMIT",
+    "side": "BUY",
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "origClientOrderId": "spk560953-sl-1",
+    "orderId": 89116493815,
+    "orderListId": 4915962,
+    "clientOrderId": "hm69Fd37EruLiBuqsPFx8c",
+    "transactTime": 1796560955468,
+    "price": "39731.62000000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "CANCELED",
+    "timeInForce": "GTC",
+    "type": "STOP_LOSS_LIMIT",
+    "side": "SELL",
+    "stopPrice": "40132.95000000",
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "origClientOrderId": "spk560953-tp1-1",
+    "orderId": 89116493816,
+    "orderListId": 4915962,
+    "clientOrderId": "hm69Fd37EruLiBuqsPFx8c",
+    "transactTime": 1796560955468,
+    "price": "44854.47000000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "CANCELED",
+    "timeInForce": "GTC",
+    "type": "LIMIT_MAKER",
+    "side": "SELL",
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   }
+  ]
+ },
+ "at": 1796560955495
+}

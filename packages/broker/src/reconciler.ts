@@ -15,6 +15,12 @@ export interface ReconcilerOptions {
   mismatchHaltMs?: number;
   onHalt: (reason: string, detail: Record<string, unknown>) => void;
   onAlert?: (code: string, detail: Record<string, unknown>) => void;
+  /**
+   * 'position' (default, perps): the venue reports positions; one nobody here opened is adopted.
+   * 'balance' (spot): the venue reports coin balances, which include the owner's own coins. Nothing is adopted, and a
+   * size mismatch is only a balance below what the desk's trade holds (more coins than the trade is the owner's).
+   */
+  holdings?: 'position' | 'balance';
 }
 
 export interface ReconcileAction {
@@ -33,7 +39,8 @@ const OUR_ID = /^(trd_[0-9A-Z]+)-(en|sl|tp1|tp2|x)-[0-9a-z]+$/;
  * reconnect. The exchange is the source of truth (D4):
  * 1. every active trade with a position on the venue gets a working stop first (restart recovery);
  * 2. other active trades are synced from the venue (fills, order states);
- * 3. a position with no local trade becomes an `external` trade with a stop at `externalStopPct` from the mark;
+ * 3. a position with no local trade becomes an `external` trade with a stop at `externalStopPct` from the mark
+ *    (not on spot, `holdings: 'balance'`: the owner's coins are not a trade);
  * 4. a local trade that still holds quantity with no venue position, or a size that differs, is a mismatch;
  * 5. our orders on the venue whose trade is no longer active are cancelled;
  * 6. a mismatch unresolved for `mismatchHaltMs` halts the desk (once per mismatch).
@@ -60,11 +67,14 @@ export class Reconciler {
     const posBy = new Map<InstrumentId, PositionState>(positions.filter((p) => !p.qty.isZero()).map((p) => [p.instrument, p]));
     const trades = store.activeTrades(venue);
     const withPos = new Set<InstrumentId>();
+    const balance = this.o.holdings === 'balance';
+    // spot: a balance only stands for the trade when it covers what the trade holds (the owner's coins are not it)
+    const covers = (t: (typeof trades)[number], p: PositionState | undefined) => !!p && (!balance || p.qty.gte(broker.openQty(t.id)));
 
     // 1. protection first
     for (const t of trades) {
       const inst = this.o.instrumentOf(t.symbol);
-      if (!inst || !posBy.has(inst)) continue;
+      if (!inst || !covers(t, posBy.get(inst))) continue;
       withPos.add(inst);
       const r = await broker.ensureProtected(t.id).catch((e: unknown) => {
         this.alert('RECON_PROTECT_FAILED', { tradeId: t.id, error: (e as Error).message });
@@ -91,7 +101,7 @@ export class Reconciler {
       if (inst) tradeOn.set(inst, t);
     }
     for (const [inst, p] of posBy) {
-      if (tradeOn.has(inst)) continue;
+      if (tradeOn.has(inst) || balance) continue;
       const pct = D(this.o.externalStopPct ?? 5).div(100);
       const ref = p.markPrice ?? p.entryPrice;
       const stop = p.qty.gt(0) ? ref.mul(D(1).minus(pct)) : ref.mul(D(1).plus(pct));
@@ -107,7 +117,7 @@ export class Reconciler {
     for (const [inst, t] of tradeOn) {
       const local = signed(broker.openQty(t.id), t.side);
       const venueQty = posBy.get(inst)?.qty ?? D(0);
-      if (!local.eq(venueQty)) current.set(`size:${inst}`, `local ${local.toFixed()} vs venue ${venueQty.toFixed()} (trade ${t.id} ${t.state})`);
+      if (balance ? venueQty.lt(local) : !local.eq(venueQty)) current.set(`size:${inst}`, `local ${local.toFixed()} vs venue ${venueQty.toFixed()} (trade ${t.id} ${t.state})`);
     }
     // 5. orphans: our client ids on the venue whose trade is gone
     const open = await x.openOrders();

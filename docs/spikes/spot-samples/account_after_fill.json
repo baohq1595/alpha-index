@@ -1,0 +1,31 @@
+{
+ "status": 200,
+ "request": null,
+ "response": {
+  "commissionRates": {
+   "maker": "0.00100000",
+   "taker": "0.00100000",
+   "buyer": "0.00000000",
+   "seller": "0.00000000"
+  },
+  "canTrade": true,
+  "balances": [
+   {
+    "asset": "BTC",
+    "free": "0.00000970",
+    "locked": "0.00029000"
+   },
+   {
+    "asset": "USDT",
+    "free": "4985.84807600",
+    "locked": "0.00000000"
+   },
+   {
+    "asset": "USDC",
+    "free": "5000.00000000",
+    "locked": "0.00000000"
+   }
+  ]
+ },
+ "at": 1796560959482
+}

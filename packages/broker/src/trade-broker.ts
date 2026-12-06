@@ -47,6 +47,13 @@ export interface TradeBrokerOptions {
   referencePrice?: (i: InstrumentId) => Promise<Decimal>;
   entryProtectionPct?: number; // default 0.5 (risk_config.maxEntrySlippagePct)
   exitProtectionPct?: number; // default 2
+  /**
+   * Order-list venues (atomicBracket): a limit entry that has partly filled and still works after this long is
+   * cancelled, so what filled gets its stop (the venue starts the stop only once the entry has fully filled). Default 30 s.
+   */
+  partialEntryMs?: number;
+  /** Order-list venues: a stop whose trigger the price has crossed and that is still unfilled after this long is replaced by a market close. Default 10 s. */
+  stopFillMs?: number;
   onAlert?: (code: string, detail: Record<string, unknown>) => void;
 }
 
@@ -70,6 +77,8 @@ export class TradeBroker {
   private readonly instruments = new Map<InstrumentId, Instrument>();
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly midByClientId = new Map<string, Decimal>();
+  /** stop client id → when the price was first seen through its trigger (order-list venues, see gappedStop) */
+  private readonly crossedAt = new Map<string, number>();
   private readonly pending = new Set<string>();
   private flushQueued = false;
   private tail: Promise<unknown> = Promise.resolve();
@@ -146,10 +155,11 @@ export class TradeBroker {
     return this.serial(() => this.doAdopt(p, stopPrice));
   }
 
-  /** Open quantity of a trade from its stored fills (entry minus exits). */
+  /** Open quantity of a trade from its stored fills: entry received (fees taken in the bought asset deducted) minus exits. */
   openQty(tradeId: string): Decimal {
+    const t = this.store.trade(tradeId);
     const fills = this.store.fills(tradeId);
-    return sumQty(fills.filter((f) => f.role === 'en')).minus(sumQty(fills.filter((f) => f.role !== 'en')));
+    return t ? this.held(fills, this.instrumentFor(t.symbol)) : ZERO;
   }
 
   /** Pull orders and fills for one trade from the venue and advance its state. */
@@ -184,7 +194,16 @@ export class TradeBroker {
       state: 'entering', riskAmount: card.riskAmount,
     }, entry, now);
     this.store.audit('broker', 'trade.open', { tradeId, mode: this.mode, card }, now);
-    await this.send(entry);
+    if (this.atomic) {
+      // one order list: the stop and the first target start once the entry has fully filled, sized by the venue
+      const exitSide = long ? 'sell' : 'buy';
+      const stop = this.stopIntent(tradeId, inst, exitSide, card.stopPrice, qty, 1);
+      const target = card.targetPrices[0] ? this.targetIntent(tradeId, inst, exitSide, card.targetPrices[0], qty, 1) : undefined;
+      if (card.targetPrices.length > 1) this.store.audit('broker', 'targets.trimmed', { tradeId, kept: card.targetPrices[0], dropped: card.targetPrices.slice(1) }, now);
+      await this.sendList({ entry, stop, ...(target ? { target } : {}) });
+    } else {
+      await this.send(entry);
+    }
     await this.doSync(tradeId);
     return tradeId;
   }
@@ -194,9 +213,10 @@ export class TradeBroker {
     if (card.entryType === 'limit') {
       return { ...base, type: 'limit', price: roundPriceForSide(side, card.entryPrice, inst.tickSize), tif: this.x.capabilities.postOnly ? 'GTX' : 'GTC' };
     }
-    if (this.x.capabilities.marketOrders) return { ...base, type: 'market' };
+    if (this.x.capabilities.marketOrders && !this.atomic) return { ...base, type: 'market' };
     const ref = await this.reference(inst.id);
-    return { ...base, type: 'limit', tif: 'IOC', price: this.protective(inst, side, ref, this.o.entryProtectionPct ?? 0.5) };
+    // an order list's entry must be a limit: a marketable GTC limit at the protective price (an IOC entry would end the list)
+    return { ...base, type: 'limit', tif: this.atomic ? 'GTC' : 'IOC', price: this.protective(inst, side, ref, this.o.entryProtectionPct ?? 0.5) };
   }
 
   private async doSync(tradeId: string): Promise<void> {
@@ -217,12 +237,20 @@ export class TradeBroker {
     }
 
     t = this.store.trade(tradeId)!;
+    const inst = this.instrumentFor(t.symbol);
     const fresh = this.store.orders(tradeId);
     const fills = this.store.fills(tradeId);
-    const entryQty = sumQty(fills.filter((f) => f.role === 'en'));
+    // what the trade holds: the entry received (fees in the bought asset deducted), so exits never wait for coins the
+    // fee took; anything under one step is dust and counts as flat
+    const entryQty = this.received(fills, inst);
     const exitQty = sumQty(fills.filter((f) => f.role !== 'en'));
     const entriesDone = fresh.filter((o) => o.role === 'en').every((o) => isTerminal(o.state));
 
+    if (t.state === 'entering' && this.atomic) {
+      if (entryQty.gt(0)) await this.enteringList(t, inst, fresh, fills, entriesDone);
+      else if (entriesDone) this.store.setTradeState(tradeId, 'cancelled', { closedAt: now });
+      return;
+    }
     if (t.state === 'entering') {
       if (entryQty.gt(0)) {
         await this.protect(t, entryQty, fills);
@@ -232,7 +260,7 @@ export class TradeBroker {
       }
       return;
     }
-    if (entryQty.gt(0) && entriesDone && exitQty.gte(entryQty)) {
+    if (entryQty.gt(0) && entriesDone && entryQty.minus(exitQty).lt(inst.stepSize)) {
       await this.finalize(t, fresh, fills);
       return;
     }
@@ -246,11 +274,82 @@ export class TradeBroker {
           // cancelled outside the desk (exchange app): put a stop back at once
           this.alert('STOP_CANCELLED_OUTSIDE', { tradeId, clientId: last.clientId });
           await this.reprotect(t, entryQty.minus(exitQty), stops);
+        } else if (this.atomic && last.state === 'expired') {
+          // an order list ends its other leg when one fills: a target filled in part leaves the rest without a stop.
+          // Cancel what is left of the target and put a stop (alone) on what is still held.
+          for (const o of fresh.filter((o) => (o.role === 'tp1' || o.role === 'tp2') && !isTerminal(o.state))) await this.cancelQuietly(o.clientId);
+          await this.reprotect(t, entryQty.minus(exitQty), stops);
         } else {
           await this.emergency(t, last.clientId, 'STOP_DEAD');
         }
+      } else if (last && this.atomic && !isTerminal(last.state)) {
+        await this.gappedStop(t, last);
       }
     }
+  }
+
+  /**
+   * Order-list venues (spot) stop with a STOP_LOSS_LIMIT: a price that gaps past its limit leaves it resting unfilled,
+   * so the holding has no working stop. The trigger crossed and the stop still unfilled after `stopFillMs` → close at
+   * market and alert. Checked on every sync (user-stream events and the reconciler's 30 s pass).
+   */
+  private async gappedStop(t: TradeRow, stop: OrderRow): Promise<void> {
+    if (!stop.triggerPrice || !this.o.referencePrice) return;
+    const ref = await this.o.referencePrice(this.instrumentFor(t.symbol).id).catch(() => undefined);
+    const crossed = ref !== undefined && (t.side === 'long' ? ref.lte(stop.triggerPrice) : ref.gte(stop.triggerPrice));
+    if (!crossed) {
+      this.crossedAt.delete(stop.clientId);
+      return;
+    }
+    const since = this.crossedAt.get(stop.clientId) ?? this.clock.now();
+    this.crossedAt.set(stop.clientId, since);
+    if (this.clock.now() - since < (this.o.stopFillMs ?? 10_000)) return;
+    this.crossedAt.delete(stop.clientId);
+    // a stop that started filling since the sync read it is acting: the next sync books it
+    const q = await this.x.query(stop.clientId);
+    if (q) this.store.applyOrderState(q, this.clock.now());
+    if (q && q.state !== 'working') return;
+    await this.emergency(t, stop.clientId, 'STOP_GAPPED');
+  }
+
+  /**
+   * An order-list entry has fills (atomicBracket venues). Fully filled: the venue starts the stop and target itself;
+   * confirm the stop, then OPEN. Ended with a part filled (the list ended with it): protect what was received. Still
+   * working with a part filled: after `partialEntryMs`, cancel the rest (that ends the list), then protect.
+   */
+  private async enteringList(t: TradeRow, inst: Instrument, orders: OrderRow[], fills: FillRow[], entriesDone: boolean): Promise<void> {
+    const entry = orders.filter((o) => o.role === 'en').at(-1)!;
+    const stop = orders.filter((o) => o.role === 'sl').at(-1);
+    const firstFill = fills.find((f) => f.role === 'en')!.ts;
+    if (entry.state === 'filled' && stop) {
+      this.store.setTradeState(t.id, 'protecting', { openedAt: firstFill });
+      const s = await this.x.query(stop.clientId);
+      if (s) this.store.applyOrderState(s, this.clock.now());
+      if (!(await this.confirmStop(stop.clientId, s))) {
+        await this.emergency(this.store.trade(t.id)!, stop.clientId, 'STOP_NOT_CONFIRMED');
+        return;
+      }
+      this.store.setTradeState(t.id, 'open');
+      return;
+    }
+    if (!entriesDone) {
+      if (this.clock.now() - firstFill < (this.o.partialEntryMs ?? 30_000)) return;
+      this.store.audit('broker', 'entry.partial_cancel', { tradeId: t.id, clientId: entry.clientId }, this.clock.now());
+      await this.cancelQuietly(entry.clientId);
+      const q = await this.x.query(entry.clientId);
+      if (q) this.store.applyOrderState(q, this.clock.now());
+      if (this.store.orderByClientId(entry.clientId)!.state === 'filled') return this.enteringList(t, inst, this.store.orders(t.id), this.store.fills(t.id), true);
+    }
+    // the list ended with the entry part filled: its stop and target never started (the venue ended them with it)
+    for (const o of orders.filter((o) => o.role !== 'en' && !isTerminal(o.state))) {
+      await this.cancelQuietly(o.clientId);
+      const q = await this.x.query(o.clientId);
+      if (q) this.store.applyOrderState(q, this.clock.now());
+    }
+    this.store.setTradeState(t.id, 'protecting', { openedAt: firstFill });
+    const open = this.held(this.store.fills(t.id), inst);
+    if (!(await this.reprotect(this.store.trade(t.id)!, open, orders.filter((o) => o.role === 'sl')))) return;
+    this.store.setTradeState(t.id, 'open');
   }
 
   /** First entry fill: stop, confirm it, targets, then OPEN; an unconfirmed stop → emergency close. */
@@ -346,6 +445,8 @@ export class TradeBroker {
     const t = this.store.trade(tradeId);
     if (!t || !this.isActive(t.state)) return 'flat';
     if (!hasPosition) return 'ok';
+    // an order-list entry still working: its stop starts with the fill, or after the partial-entry wait (doSync)
+    if (this.atomic && t.state === 'entering') return 'ok';
     const open = this.openQty(tradeId);
     if (open.lte(0)) return 'flat';
     const orders = this.store.orders(tradeId);
@@ -367,7 +468,7 @@ export class TradeBroker {
     }
     const cur = this.store.trade(tradeId)!;
     if (cur.state === 'protecting' || cur.state === 'entering') {
-      await this.placeTargets(cur, inst, sumQty(this.store.fills(tradeId).filter((f) => f.role === 'en')), card.targetPrices);
+      if (!this.atomic) await this.placeTargets(cur, inst, sumQty(this.store.fills(tradeId).filter((f) => f.role === 'en')), card.targetPrices);
       this.store.setTradeState(tradeId, 'open');
     }
     return result;
@@ -378,9 +479,9 @@ export class TradeBroker {
     const inst = this.instrumentFor(t.symbol);
     const exitSide = t.side === 'long' ? 'sell' : 'buy';
     const price = stops.filter((o) => o.triggerPrice && o.state !== 'rejected').at(-1)?.triggerPrice ?? this.cardOf(t.id).stopPrice;
-    const stop = this.stopIntent(t.id, inst, exitSide, price, open, stops.length + 1);
+    const stop = this.stopIntent(t.id, inst, exitSide, price, floorToStep(open, inst.stepSize), stops.length + 1);
     this.store.audit('broker', 'stop.recreate', { tradeId: t.id, clientId: stop.clientId, triggerPrice: stop.triggerPrice }, this.clock.now());
-    const ack = await this.send(stop);
+    const ack = this.atomic ? await this.sendProtection(t, inst, stop) : await this.send(stop);
     if (await this.confirmStop(stop.clientId, ack)) return true;
     await this.emergency(this.store.trade(t.id)!, stop.clientId, 'STOP_NOT_CONFIRMED');
     return false;
@@ -428,6 +529,23 @@ export class TradeBroker {
       this.store.applyOrderState(ack, this.clock.now());
       return;
     }
+    if (this.atomic) {
+      // the stop and target are one list: cancel it (the coins come free), then a new list at the new stop. Between the
+      // two the holding has no stop; a new list that is not confirmed closes the trade at market.
+      await this.x.cancel(current.clientId);
+      for (const o of this.store.orders(tradeId).filter((o) => o.role !== 'en' && !isTerminal(o.state))) {
+        const q = await this.x.query(o.clientId);
+        if (q) this.store.applyOrderState(q, this.clock.now());
+      }
+      const open = floorToStep(this.held(this.store.fills(tradeId), inst), inst.stepSize);
+      const next = this.stopIntent(tradeId, inst, exitSide, price, open, stops.length + 1);
+      const ack = await this.sendProtection(t, inst, next);
+      if (!(await this.confirmStop(next.clientId, ack))) {
+        await this.emergency(this.store.trade(tradeId)!, next.clientId, 'STOP_MOVE_FAILED');
+        throw new AppError('STOP_MOVE_FAILED', `new stop ${next.clientId} not confirmed; trade closed at market`);
+      }
+      return;
+    }
     const entryQty = sumQty(this.store.fills(tradeId).filter((f) => f.role === 'en'));
     const exitQty = sumQty(this.store.fills(tradeId).filter((f) => f.role !== 'en'));
     const next = this.stopIntent(tradeId, inst, exitSide, price, entryQty.minus(exitQty), stops.length + 1);
@@ -450,6 +568,14 @@ export class TradeBroker {
     if (!this.isActive(cur.state)) return;
     const orders = this.store.orders(tradeId);
     for (const o of orders.filter((o) => o.role === 'en' && !isTerminal(o.state))) await this.cancelQuietly(o.clientId);
+    if (this.atomic) {
+      // the stop and target lock the coins the close sells: cancel the list first (a reduce-only close cannot exist here)
+      for (const o of orders.filter((o) => o.role !== 'en' && o.role !== 'x' && !isTerminal(o.state))) {
+        await this.cancelQuietly(o.clientId);
+        const q = await this.x.query(o.clientId);
+        if (q) this.store.applyOrderState(q, this.clock.now());
+      }
+    }
     const fills = this.store.fills(tradeId);
     if (sumQty(fills.filter((f) => f.role === 'en')).isZero()) {
       await this.doSync(tradeId); // entry cancelled, nothing filled → cancelled
@@ -462,10 +588,9 @@ export class TradeBroker {
 
   /** Reduce-only close of the trade's open quantity: market, or IOC at a protective price on venues without market orders. */
   private async sendClose(t: TradeRow, reason: ExitReason): Promise<void> {
-    const fills = this.store.fills(t.id);
-    const open = sumQty(fills.filter((f) => f.role === 'en')).minus(sumQty(fills.filter((f) => f.role !== 'en')));
-    if (open.lte(0)) return;
     const inst = this.instrumentFor(t.symbol);
+    const open = floorToStep(this.held(this.store.fills(t.id), inst), inst.stepSize);
+    if (open.lte(0)) return;
     const side = t.side === 'long' ? 'sell' : 'buy';
     const seq = this.store.orders(t.id).filter((o) => o.role === 'x').length + 1;
     let intent: OrderIntent = {
@@ -496,7 +621,11 @@ export class TradeBroker {
     const exitReason: ExitReason = lastRole === 'sl' ? 'stop'
       : lastRole === 'tp1' || lastRole === 'tp2' ? 'target'
         : t.state === 'emergency' ? 'emergency' : (t.exitReason ?? 'external');
-    const toCost = (f: FillRow): CostFill => ({ side: f.side, price: f.price, qty: f.qty, fee: f.fee, midAtDecision: f.midAtDecision ?? undefined });
+    const inst = this.instrumentFor(t.symbol);
+    // a fee taken in the bought asset (spot) is worth its quantity at the fill price
+    const toCost = (f: FillRow): CostFill => ({ side: f.side, price: f.price, qty: f.qty, fee: f.feeAsset === inst.base ? f.fee.mul(f.price) : f.fee, midAtDecision: f.midAtDecision ?? undefined });
+    const dust = this.held(fills, inst);
+    if (dust.gt(0)) this.store.audit('broker', 'trade.dust', { tradeId: t.id, qty: dust.toFixed(), asset: inst.base }, this.clock.now());
     const result: TradeResult = tradeResult({
       side: t.side,
       entries: fills.filter((f) => f.role === 'en').map(toCost),
@@ -539,6 +668,67 @@ export class TradeBroker {
   }
 
   // ---- helpers ----
+
+  /** Order-list path: the venue says stop and target are one list, and the execution can place lists. */
+  private get atomic(): boolean {
+    return this.x.capabilities.atomicBracket && typeof this.x.placeList === 'function';
+  }
+
+  /** Entry quantity received: fills minus fees taken in the bought asset (spot buys pay the fee in the base asset). */
+  private received(fills: FillRow[], inst: Instrument): Decimal {
+    const en = fills.filter((f) => f.role === 'en');
+    const baseFee = sumQty(en.filter((f) => f.side === 'buy' && f.feeAsset === inst.base).map((f) => ({ qty: f.fee })));
+    return sumQty(en).minus(baseFee);
+  }
+
+  /** What the trade still holds: received minus exits. */
+  private held(fills: FillRow[], inst: Instrument): Decimal {
+    return this.received(fills, inst).minus(sumQty(fills.filter((f) => f.role !== 'en')));
+  }
+
+  private targetIntent(tradeId: string, inst: Instrument, side: 'buy' | 'sell', price: Decimal, qty: Decimal, seq: number): OrderIntent {
+    return {
+      clientId: this.clientId(tradeId, 'tp1', seq), instrument: inst.id, role: 'tp1', side, type: 'limit', qty,
+      price: roundPriceForSide(side, price, inst.tickSize), tif: this.x.capabilities.postOnly ? 'GTX' : 'GTC', reduceOnly: false, closePosition: false,
+    };
+  }
+
+  /** A stop (and the card's first target, unless it has filled) as one list; returns the stop's ack. */
+  private async sendProtection(t: TradeRow, inst: Instrument, stop: OrderIntent): Promise<OrderState> {
+    const card = this.cardOf(t.id);
+    const tps = this.store.orders(t.id).filter((o) => o.role === 'tp1');
+    const targetHit = tps.some((o) => o.state === 'filled' || o.state === 'partially_filled');
+    const target = card.targetPrices[0] && !targetHit ? this.targetIntent(t.id, inst, stop.side, card.targetPrices[0], stop.qty!, tps.length + 1) : undefined;
+    const acks = await this.sendList({ stop, ...(target ? { target } : {}) });
+    return acks.find((a) => a.clientId === stop.clientId)!;
+  }
+
+  /** Like `send`, for one order list: every leg is written first; a thrown call is queried leg by leg, never resent. */
+  private async sendList(list: { entry?: OrderIntent; stop: OrderIntent; target?: OrderIntent }): Promise<OrderState[]> {
+    const legs = [list.entry, list.stop, list.target].filter((o): o is OrderIntent => !!o);
+    for (const o of legs) {
+      if (!this.store.orderByClientId(o.clientId)) this.store.insertOrder(o.clientId.slice(0, o.clientId.indexOf('-')), o, this.clock.now());
+      this.store.setOrderState(o.clientId, 'submitting', this.clock.now());
+    }
+    let acks: OrderState[];
+    try {
+      acks = await this.x.placeList!(list);
+    } catch (err) {
+      for (const o of legs) this.store.setOrderState(o.clientId, 'unknown', this.clock.now(), (err as Error).message);
+      const first = await this.resolveUnknown(legs[0]!.clientId);
+      if (!first) {
+        this.alert('ORDER_UNKNOWN', { clientId: legs[0]!.clientId, error: (err as Error).message });
+        throw new AppError('ORDER_UNKNOWN', `${legs[0]!.clientId} unresolved after query window`);
+      }
+      acks = [first];
+      for (const o of legs.slice(1)) {
+        const q = await this.x.query(o.clientId).catch(() => null);
+        if (q) acks.push(q);
+      }
+    }
+    for (const a of acks) this.store.applyOrderState(a, this.clock.now());
+    return acks;
+  }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.tail.then(fn, fn);

@@ -1,0 +1,16 @@
+{
+ "status": 400,
+ "request": {
+  "symbol": "BTCUSDT",
+  "side": "BUY",
+  "type": "LIMIT_MAKER",
+  "quantity": "0.00030",
+  "price": "47732.04",
+  "newClientOrderId": "spk560953-en-9"
+ },
+ "response": {
+  "code": -2010,
+  "msg": "Order would immediately match and take."
+ },
+ "at": 1796560963039
+}

@@ -1,0 +1,24 @@
+{
+ "status": 200,
+ "request": null,
+ "response": {
+  "balances": [
+   {
+    "asset": "BTC",
+    "free": "0.00000970",
+    "locked": "0.00000000"
+   },
+   {
+    "asset": "USDT",
+    "free": "4999.50214307",
+    "locked": "0.00000000"
+   },
+   {
+    "asset": "USDC",
+    "free": "5000.00000000",
+    "locked": "0.00000000"
+   }
+  ]
+ },
+ "at": 1796560961989
+}

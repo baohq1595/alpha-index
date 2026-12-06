@@ -1,0 +1,26 @@
+{
+ "status": 200,
+ "request": null,
+ "response": {
+  "symbol": "BTCUSDT",
+  "orderId": 89116493815,
+  "orderListId": 4915962,
+  "clientOrderId": "spk560953-sl-1",
+  "price": "39731.62000000",
+  "executedQty": "0.00000000",
+  "cummulativeQuoteQty": "0.00000000",
+  "status": "PENDING_NEW",
+  "timeInForce": "GTC",
+  "type": "STOP_LOSS_LIMIT",
+  "side": "SELL",
+  "stopPrice": "40132.95000000",
+  "icebergQty": "0.00000000",
+  "time": 1796560954043,
+  "updateTime": 1796560954043,
+  "isWorking": false,
+  "workingTime": -1,
+  "origQuoteOrderQty": "0.00000000",
+  "selfTradePreventionMode": "EXPIRE_MAKER"
+ },
+ "at": 1796560954779
+}

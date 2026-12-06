@@ -24,6 +24,10 @@ export interface Instrument {
 export interface VenueCapabilities {
   stopTrigger: Array<'mark' | 'last' | 'oracle'>;
   serverSideStops: boolean;
+  /**
+   * Stop and target are one order list on the venue (placeList): they lock the same coins, so there is one target at
+   * most, a stop move is cancel-the-list-then-place-a-new-one, and a close cancels the list before it sells. Spot.
+   */
   atomicBracket: boolean;
   modifyTrigger: boolean;
   postOnly: boolean;
@@ -140,6 +144,18 @@ export interface Fill {
   midAtDecision?: Decimal;
 }
 
+/**
+ * One order list on venues with `capabilities.atomicBracket` (Binance spot, R4). With `entry`: the entry works first and
+ * the stop and target start only once it has fully filled, sized by the venue from what was received (fees taken in
+ * the bought asset are deducted). Without `entry`: the stop and target start at once, on `stop.qty`. With no target the
+ * stop goes alone. Stop and target lock the same coins, so cancelling either cancels the list.
+ */
+export interface OrderList {
+  entry?: OrderIntent;
+  stop: OrderIntent;
+  target?: OrderIntent;
+}
+
 export interface PositionState {
   instrument: InstrumentId;
   qty: Decimal; // signed: + long, - short
@@ -168,6 +184,8 @@ export interface VenueExecution {
   /** Only on venues whose capabilities.modifyTrigger is true; others place-new-then-cancel-old. */
   modify?(clientId: string, change: { triggerPrice?: Decimal; price?: Decimal }): Promise<OrderAck>;
   query(clientId: string): Promise<OrderState | null>;
+  /** Only on venues whose capabilities.atomicBracket is true: one order list; returns an ack per leg (entry, stop, target). */
+  placeList?(list: OrderList): Promise<OrderAck[]>;
   positions(): Promise<PositionState[]>;
   openOrders(): Promise<OrderState[]>;
   /** Fills since `since`. Venues that read fills per symbol (Binance) use `instrument`; without it they read the

@@ -1,0 +1,108 @@
+{
+ "status": 200,
+ "request": {
+  "symbol": "BTCUSDT",
+  "listClientOrderId": "spk560953-L1",
+  "workingType": "LIMIT",
+  "workingSide": "BUY",
+  "workingClientOrderId": "spk560953-en-1",
+  "workingPrice": "42493.71",
+  "workingQuantity": "0.00020",
+  "workingTimeInForce": "GTC",
+  "pendingSide": "SELL",
+  "pendingAboveType": "LIMIT_MAKER",
+  "pendingAboveClientOrderId": "spk560953-tp1-1",
+  "pendingAbovePrice": "44854.47",
+  "pendingBelowType": "STOP_LOSS_LIMIT",
+  "pendingBelowClientOrderId": "spk560953-sl-1",
+  "pendingBelowStopPrice": "40132.95",
+  "pendingBelowPrice": "39731.62",
+  "pendingBelowTimeInForce": "GTC",
+  "newOrderRespType": "FULL"
+ },
+ "response": {
+  "orderListId": 4915962,
+  "contingencyType": "OTO",
+  "listStatusType": "EXEC_STARTED",
+  "listOrderStatus": "EXECUTING",
+  "listClientOrderId": "spk560953-L1",
+  "transactionTime": 1796560954043,
+  "symbol": "BTCUSDT",
+  "orders": [
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493814,
+    "clientOrderId": "spk560953-en-1"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493815,
+    "clientOrderId": "spk560953-sl-1"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493816,
+    "clientOrderId": "spk560953-tp1-1"
+   }
+  ],
+  "orderReports": [
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493814,
+    "orderListId": 4915962,
+    "clientOrderId": "spk560953-en-1",
+    "transactTime": 1796560954043,
+    "price": "42493.71000000",
+    "origQty": "0.00020000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "NEW",
+    "timeInForce": "GTC",
+    "type": "LIMIT",
+    "side": "BUY",
+    "workingTime": 1796560954043,
+    "fills": [],
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493815,
+    "orderListId": 4915962,
+    "clientOrderId": "spk560953-sl-1",
+    "transactTime": 1796560954043,
+    "price": "39731.62000000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "PENDING_NEW",
+    "timeInForce": "GTC",
+    "type": "STOP_LOSS_LIMIT",
+    "side": "SELL",
+    "stopPrice": "40132.95000000",
+    "workingTime": -1,
+    "fills": [],
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   },
+   {
+    "symbol": "BTCUSDT",
+    "orderId": 89116493816,
+    "orderListId": 4915962,
+    "clientOrderId": "spk560953-tp1-1",
+    "transactTime": 1796560954043,
+    "price": "44854.47000000",
+    "executedQty": "0.00000000",
+    "origQuoteOrderQty": "0.00000000",
+    "cummulativeQuoteQty": "0.00000000",
+    "status": "PENDING_NEW",
+    "timeInForce": "GTC",
+    "type": "LIMIT_MAKER",
+    "side": "SELL",
+    "workingTime": -1,
+    "fills": [],
+    "selfTradePreventionMode": "EXPIRE_MAKER"
+   }
+  ]
+ },
+ "at": 1796560954059
+}

@@ -10,3 +10,5 @@ export { BinanceArchive, parseArchiveSymbol, ARCHIVE_FILE_BASE, ARCHIVE_LIST_BAS
 export { SignedClient, BinanceApiError, isBinanceCode, type SignedClientOptions, type CallOptions, type Security, type HttpMethod } from './signed.ts';
 export { BinanceUsdmExecution, type BinanceUsdmExecutionOptions } from './execution.ts';
 export { UserDataStream, type UserStreamOptions, type WsLike } from './user-stream.ts';
+export { BinanceSpotExecution, type BinanceSpotExecutionOptions } from './execution-spot.ts';
+export { SpotUserStream, type SpotUserStreamOptions } from './spot-user-stream.ts';
