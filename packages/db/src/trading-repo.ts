@@ -83,6 +83,12 @@ export class TradingRepo {
     return { version: r.version as number, config: { ...DEFAULT_RISK_CONFIG, ...JSON.parse(r.config_json as string) } };
   }
 
+  /** who set the latest risk_config version and when ('seed' = the default written at first start) */
+  riskConfigMeta(): { version: number; changedBy: string; changedAt: number } | undefined {
+    const r = this.db.prepare('SELECT version, changed_by, changed_at FROM risk_config ORDER BY version DESC LIMIT 1').get() as Row | undefined;
+    return r && { version: r.version as number, changedBy: r.changed_by as string, changedAt: r.changed_at as number };
+  }
+
   putRiskConfig(config: RiskConfig, by: string, now: number): number {
     const v = this.riskConfig().version + 1;
     this.db.prepare('INSERT INTO risk_config (version, config_json, changed_by, changed_at) VALUES (?,?,?,?)').run(v, JSON.stringify(config), by, now);
