@@ -8,7 +8,7 @@
 // no contract address), with the venue's spot coin name first. A match that already exists when a token is first seen
 // is recorded silently; a perp whose open is older than `staleMs` is recorded silently too (an old coin with the same
 // ticker, not a graduation). Tokenised stocks are tracked but never alerted on.
-import type { AlphaToken, Instrument, InstrumentId } from '@alpha/core';
+import type { AlphaToken, Instrument, InstrumentId, OnchainBlock } from '@alpha/core';
 import type { AlphaTokenRow, MarketRepo } from '@alpha/db';
 
 export type AlphaEventKind = 'listed' | 'graduated_spot' | 'graduated_perp' | 'delisted';
@@ -139,8 +139,20 @@ const usd = (x: AlphaToken['liquidityUsd']) => {
 };
 const utc = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
-/** The owner's alert for one event: HTML for the notifier, and a dedupe key. Information only; never a trade. */
-export function alphaAlert(e: AlphaEvent): { html: string; key: string } {
+/** The holder line of an alert (WP-37): the warnings first, then the adjusted shares; `failed` when the check could not run. */
+export function holderLine(b: Pick<OnchainBlock, 'warnings' | 'top10AdjPct' | 'topHolderAdjPct' | 'excludedHolders'> | null | 'failed'): string {
+  if (b === 'failed') return 'holders: check failed (no data)';
+  if (!b) return '';
+  const pct = (x: number | null) => (x === null ? 'n/a' : `${x}%`);
+  const shares = `top 10 hold ${pct(b.top10AdjPct)} · top wallet ${pct(b.topHolderAdjPct)} (${b.excludedHolders}/10 contracts, locks and burns left out)`;
+  return b.warnings.length ? `⚠️ <b>${b.warnings.map(esc).join(', ')}</b>: ${shares}` : `holders: no warning · ${shares}`;
+}
+
+/**
+ * The owner's alert for one event: HTML for the notifier, and a dedupe key. Information only; never a trade.
+ * `onchain`: the holder and liquidity check for the token (WP-37), when one ran.
+ */
+export function alphaAlert(e: AlphaEvent, onchain?: Parameters<typeof holderLine>[0]): { html: string; key: string } {
   const t = e.token;
   const id = `${esc(t.symbol)} <i>(${esc(t.name)}, ${esc(t.alphaId)}, chain ${esc(t.chain)})</i>`;
   const facts = `liquidity ${usd(t.liquidityUsd)} · holders ${t.holders ?? 'n/a'} · mcap ${usd(t.marketCapUsd)}`;
@@ -153,5 +165,6 @@ export function alphaAlert(e: AlphaEvent): { html: string; key: string } {
     graduated_perp: `<b>Alpha → perp</b> ${id}: ${esc(m?.venueSymbol ?? '')}${opens}\n${facts}`,
     delisted: `<b>Removed from Alpha</b> ${id} (no spot market)\n${facts}`,
   }[e.kind];
-  return { html: `${html}\n<i>Alert only: the desk does not trade Alpha tokens.</i>`, key: `alpha:${e.kind}:${t.alphaId}` };
+  const holders = onchain ? `\n${holderLine(onchain)}` : '';
+  return { html: `${html}${holders}\n<i>Alert only: the desk does not trade Alpha tokens.</i>`, key: `alpha:${e.kind}:${t.alphaId}` };
 }

@@ -46,7 +46,7 @@ export const ConfigSchema = z
     // per-call timeout; the fallback model gets the same again
     LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
     // ContextSource adapters to load, by name (WP-39). Only public, keyless sources by default.
-    CONTEXT_SOURCES: csv('fear-greed'),
+    CONTEXT_SOURCES: csv('fear-greed,onchain'),
     // card charts for Telegram: 'canvas' draws them in-process (no network); 'none' (or empty) sends cards as text
     CHART_RENDERER: z.preprocess((v) => (v === '' ? 'none' : v), z.enum(['canvas', 'none']).default('canvas')),
     NOTIFIERS: csv('telegram'),

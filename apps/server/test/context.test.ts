@@ -8,7 +8,8 @@ import { MarketRepo, openDb } from '@alpha/db';
 import { ContextSync } from '@alpha/context';
 import { canonicalJson, render, renderBrief, snapshot, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { FearGreedSource } from '@alpha/adapter-ctx-fear-greed';
-import { contextSources } from '../src/context.ts';
+import { contextSources, tokenResolver } from '../src/context.ts';
+import type { AlphaTokenRow } from '@alpha/db';
 
 const log = createLogger({ level: 'silent' });
 /** the adapter's recorded response of 4 Dec 2026 09:21:18 UTC */
@@ -69,5 +70,32 @@ describe('context sources in the server (WP-39)', () => {
     const brief = (s: Snapshot) => renderBrief({ t: T, risk: s.risk, openTrades: 0, snapshots: [s] }).text;
     expect(brief(b)).toBe(brief(a));
     expect(render(a, 'plan').text).toContain('sentiment: fear_greed=6 (extreme_fear) [as_of 2026-12-04T00:00Z]');
+  });
+});
+
+describe('onchain source wiring (WP-37)', () => {
+  const row = (o: Partial<AlphaTokenRow>): AlphaTokenRow => ({
+    alphaId: 'ALPHA_1', instrument: 'binance-alpha:ALPHA_1USDT', symbol: 'SHARE', name: 'x', chain: '56', contract: '0xnew', listedAt: null,
+    live: true, onCex: false, stock: false, spotSymbol: null, perpSymbol: null, liquidityUsd: '1000', holders: 10, firstSeen: 0, updatedAt: 0, ...o,
+  });
+
+  it('a desk coin resolves to a token only through a spot or perp link, never a bare symbol; the live one wins', () => {
+    const rows = [
+      row({ alphaId: 'ALPHA_956', contract: '0xold', live: false, perpSymbol: 'SHAREUSDT', liquidityUsd: '9000000' }),
+      row({ alphaId: 'ALPHA_1287', contract: '0xnew', perpSymbol: 'SHAREUSDT' }),
+      row({ alphaId: 'ALPHA_2', symbol: 'PEPE', contract: '0xpepe', perpSymbol: '1000PEPEUSDT' }),
+      row({ alphaId: 'ALPHA_3', symbol: 'ETH', contract: '0xfake' }), // same ticker, no link
+      row({ alphaId: 'ALPHA_4', symbol: 'AAPL', contract: '0xstock', stock: true, spotSymbol: 'AAPLUSDT' }),
+    ];
+    const of = tokenResolver(() => rows);
+    expect(of('share')?.contract).toBe('0xnew');
+    expect(of('PEPE')).toEqual({ chain: '56', contract: '0xpepe', venueLiquidityUsd: '1000', venueHolders: 10 });
+    expect([of('ETH'), of('AAPL'), of('BTC')]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('CONTEXT_SOURCES=onchain builds the source with the resolver; an unlinked coin makes no call', async () => {
+    const [s] = contextSources({ CONTEXT_SOURCES: ['onchain'] }, { clock: new ManualClock(T), log, env: {}, tokenOf: () => undefined });
+    expect([s!.id, s!.block, s!.scope]).toEqual(['onchain', 'onchain', 'coin']);
+    expect(await s!.fetch('BTC', T)).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-06 (R4 build started on branch `r4`: WP-51 done; R3 is merged into `main` and pushed to github.com/baohq1595/alpha-index).
+- Last updated: 2026-12-06 (R4 build finished on branch `r4`: WP-51, WP-36, WP-34, WP-35 and WP-37 done; R3 is merged into `main` and pushed to github.com/baohq1595/alpha-index).
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -543,6 +543,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 36 | Chart vision on uploads: `visionSpec` (plan view + image, `mediaResolution: high`, `ChartReading` schema), `checkChart` (every read price against every snapshot level), `POST /api/vision/:instrument` (image body, type from its bytes, 4 MB), **Chart** button in the copilot dock, `pnpm vision-smoke` | Done | WP-36 | 7 vision tests (match, no level, wrong ref, far last price, other symbol, retry, cap, memo), 2 HTTP tests; one Vertex call on a synthetic chart: support matched, off-level stop flagged, $0.0012 |
 | 34 | Binance spot execution: `BinanceSpotExecution` (long only; entry + stop + target as one OPOCO list, then OCO or the stop alone; `STOP_LOSS_LIMIT` 1% beyond the trigger; market close sells at most the free balance; fills from `myTrades`; balances as positions), `SpotUserStream` (WebSocket API `userDataStream.subscribe.signature`), `placeList` on the port, `TradeBroker` order-list path (`atomicBracket`), `Reconciler` `holdings: 'balance'`, fake exchange `test/fake-spot.ts`, `testnet/spot.testnet.ts` | Done; demo suite green (6 Dec) | WP-34 | contract suite on the fake and on the demo; 25 fake cases (OPOCO sized net of the fee, stop, target, stop move as a new OCO, refused new OCO → emergency, gap through the stop-limit → `STOP_GAPPED` close, /panic, dust 0.0000097 recorded, partial entry cancelled after 30 s, post-only refusal, lost list ack, stream-driven sync, owner's coins not adopted, stop cancelled in the app, balance below the trade); on the demo: 0.00014 bought, legs 0.00013, stop moved, reconcile clean, /panic 1.2 s, dust 0.00000986 BTC |
 | 35 | Alpha watch: `AlphaData` port (read only), `BinanceAlphaData` (token list, klines, ticker; keyed by `alphaId`), market migration 0005 `alpha_tokens`, `diffAlpha` / `runAlphaWatch` / `alphaAlert` in `packages/marketdata`, server job `alpha-watch` every 60 s (`ALPHA_WATCH`, default on), events in `listings` (`listed`, `alpha_to_spot`, `alpha_to_perp`, `delisted`) | Done | WP-35 | 9 tests on the recorded S4 responses: token list (duplicate symbol, 36-digit decimals, stock, null holders, a bad row skipped, bad envelope), klines with string timestamps, ticker; the recorded graduation fixture fires NIGHT and TOWNS → spot, CT → perp, old SHARE removed, new SHARE listed, once each; an old same-ticker perp is silent; a short list is ignored; F11: only the 3 read paths under `/bapi/defi/`, no order methods, config refuses an Alpha execution venue |
+| 37 | Holder and liquidity checks: `onchain` block schema and `onchainWarnings` in core, `ContextDeps.tokenOf`, adapter `adapters/ctx-onchain` (GoPlus token security + DexScreener token pairs, keyless, coin scope, hourly, stale after 6 h), `tokenResolver` from `alpha_tokens` in the server, render 9 `onchain:` line (plan and triage), holder line in Alpha alerts, `onchain` in the default `CONTEXT_SOURCES` | Done | WP-37 | done-when test: a stored block prints `onchain: WARN=TOP10_EXTREME,TOP_HOLDER_HIGH ...` in the plan and triage views, no block no line, STALE after 6 h; 10 adapter tests on the recorded S4 responses (YZY 96.69% adjusted top 10, SHARE 75% custody contract left out, liquidity sources kept apart, contract suite); resolver needs a spot or perp link; alert line; one live fetch per token on 6 Dec matched the recordings |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1532,6 +1533,33 @@ Telegram (the only Approve path) is blocked on the work laptop.
 - **Not built:** the announcements watcher (catalog 48, the earliest signal: CT's perp was announced 75 minutes
   before it opened) and the week of recordings (open item 28).
 
+### Holder and liquidity checks (WP-37, R4)
+
+- **Sources (spike S4).** GoPlus token security gives the top 10 holders with contract, lock and tag flags, the
+  holder count, honeypot and the pools it knows. DexScreener token pairs gives every pool with its USD liquidity. Both
+  are public and keyless. GMGN needs a key and is not used. GoPlus answers one address per call without a key.
+- **Adjusted share.** The top-10 share leaves out contracts, locked holders, tagged holders (pools, exchanges) and burn
+  addresses; the raw share is printed next to it with the count left out. SHARE shows why: a custody contract holds
+  75%, raw top 10 is 93.53%, adjusted 2.25%.
+- **Warnings** (`ONCHAIN_THRESHOLDS`, GMGN and Solana Tracker levels): `TOP10_EXTREME` adjusted top 10 > 50%,
+  `TOP10_HIGH` > 20%, `TOP_HOLDER_HIGH` one wallet > 10%, `LIQUIDITY_LOW` < $10k, `LIQUIDITY_DISAGREE` sources 10x
+  apart, `HONEYPOT`. The first three are holder warnings.
+- **Liquidity from every source, kept apart** (`venue`, `goplus`, `dexscreener`). They disagree a lot: YZY $38M on
+  DexScreener and the venue, $270 on GoPlus; SHARE $1.1M on GoPlus, $2.20 on DexScreener. No source is picked; the
+  disagreement is a warning.
+- **Decision: "the Alpha snapshot".** Alpha tokens are not a `VenueData` (WP-35), so they have no snapshot of their
+  own. The block goes into the desk snapshot of a coin that has one (render 9, `onchain:` line after `events:`, plan
+  and triage views) and into the Alpha alert for a listing or graduation (warnings first, then the shares).
+- **A coin finds its contract through the Alpha token list**, only through a spot or perp link the Alpha watch made
+  (`tokenResolver`). A bare symbol match could be another token with the same ticker. Several links: the live token,
+  then the most liquid. Perp-only coins (BTC and most of perp_core) have no contract and no block; no call is made.
+- **Point in time.** The providers give no time of their own, so a block is as of when it was read; it is stale after
+  6 h and refreshed hourly. Backtests have no history of it.
+- **Alpha alerts** run the check inline when `onchain` is in `CONTEXT_SOURCES` (default on). A failed check says so in
+  the alert; the alert still goes out.
+- **Not built:** Sui holders (GoPlus has its own Sui schema, not recorded), holder history (concentration over time),
+  and a family that uses the block (none reads it; it is context for the owner and the LLM views).
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1642,11 +1670,18 @@ Work to pick up, roughly in order of importance.
 28. **Alpha watch has no announcements witness (WP-35).** Graduations are seen from the token list and the spot and
     perp lists (about 16 minutes at worst). Binance announcements (catalog 48) come earlier, up to 75 minutes before
     a perp opens. Also not done: the S4 week of token-list recordings on the always-on host.
+29. **On-chain liquidity sources disagree by orders of magnitude (WP-37).** All are kept and the gap is a warning
+    (`LIQUIDITY_DISAGREE`); none is trusted. Before any rule sizes or blocks on liquidity, find out which pools each
+    source counts (DexScreener sees $2.20 for SHARE on BSC; GoPlus sees $270 for YZY on Solana).
 
 ## Next work
 
-**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51, WP-36, WP-34 (spot flows green on
-the demo) and WP-35 (Alpha watch) done; next WP-37 (holder and liquidity checks).
+**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. **The R4 build is finished**: WP-51, WP-36,
+WP-34 (spot flows green on the demo), WP-35 (Alpha watch) and WP-37 (holder and liquidity checks). R4 exit, as the
+build plan words it: spot OTOCO flows pass on the demo host including the fee remainder (done); Alpha watch alerts
+only, no Alpha order path (done, F11 test); chart vision flags mismatches (done on fakes and one smoke call; accuracy
+is backlog item 10). Left for R4: no spot desk in the server (open item 26), the announcements witness and the week
+of token-list recordings (open item 28). Branch `r4` is not merged.
 
 **R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
 `.env`). Next, in order: a place the nightly job can reach Binance from (open item 21; GitHub runners get 451) → a triggered stop on testnet (open
@@ -1716,6 +1751,8 @@ also needs a Binance testnet key and spikes S1 to S3.
   live execution wiring (`src/live-guard.ts`, `src/live-desk.ts`).
 - `adapters/venue-binance` execution (R3): `src/signed.ts`, `src/execution.ts`, `src/user-stream.ts`; fake exchange
   `test/fake-usdm.ts`; testnet suite `testnet/`.
+- `adapters/ctx-onchain` (WP-37): GoPlus and DexScreener reads for the `onchain` block; provider names stay here
+  (eslint blocks `goplus` in `packages/`).
 - `apps/web`: Vite + React desk; `src/chart/` holds the swappable chart adapters.
 - `apps/analysis-worker`: Python uv project; `tools/ta-fixtures`: fixture recording, cross-check, S15/S16 scripts.
 - `tools/backfill`: the backfill CLI and `unlocks-import` (`src/unlocks-cli.ts`). `tools/contract-tests`: port contract suites and lint-boundary tests.

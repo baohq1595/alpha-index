@@ -1,5 +1,5 @@
 import {
-  D, DAY_MS, lastClosedBarClose, MARKET_WIDE, SentimentBlockSchema, TF_MS,
+  D, DAY_MS, lastClosedBarClose, MARKET_WIDE, OnchainBlockSchema, SentimentBlockSchema, TF_MS,
   type AnalysisFrame, type Block, type ContextBlockKind, type ContextSource, type Decimal, type InstrumentId, type Level, type StructureEvent, type Tf,
 } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
@@ -107,6 +107,8 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
   if (deriv) snap.deriv = deriv;
   const sentiment = contextBlock(m, src.context, 'sentiment', MARKET_WIDE, t, (p) => SentimentBlockSchema.safeParse(p));
   if (sentiment) snap.sentiment = sentiment;
+  const onchain = contextBlock(m, src.context, 'onchain', inst.canonical.toUpperCase(), t, (p) => OnchainBlockSchema.safeParse(p));
+  if (onchain) snap.onchain = onchain;
   const pos = src.position?.(instrument, t);
   if (pos?.position) snap.position = pos.position;
   if (pos?.plan) snap.plan = pos.plan;

@@ -17,7 +17,8 @@ import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type Bina
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
-import { contextSources } from './context.ts';
+import { contextSources, tokenResolver } from './context.ts';
+import { createOnchainSource } from '@alpha/adapter-ctx-onchain';
 import { buildLlm } from './llm.ts';
 import { chatTools } from './chat.ts';
 import { briefHtml, dueSlot, newsInputs, produceBrief, readChart, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type ImageMime, type Llm, type NewsIn } from '@alpha/llm';
@@ -99,7 +100,8 @@ export function createRuntime(cfg: Config, deps: {
   registerFamilies(signals, families, clock.now());
   const analysis = deps.analysis?.(market) ?? noAnalysis;
   // context sources from CONTEXT_SOURCES (WP-39): the sync job stores their blocks, every snapshot reads them
-  const context = deps.context ?? contextSources(cfg, { clock, log });
+  // WP-37: on-chain sources find a coin's contract through the Alpha token list the Alpha watch keeps
+  const context = deps.context ?? contextSources(cfg, { clock, log, tokenOf: tokenResolver(() => market.alphaTokens()) });
   // the LLM layer (WP-21): a cap block tells the owner once a UTC day per budget
   const llm = buildLlm(cfg, {
     trading, clock, log,
@@ -188,8 +190,20 @@ export function createRuntime(cfg: Config, deps: {
       throw new Error(`alpha token list looks broken: ${tokens.length} rows`);
     }
     if (d.baseline) log.info({ tokens: d.rows.length }, 'alpha watch: baseline recorded');
+    // WP-37: a holder and liquidity check for a new or graduated token, when the onchain source is configured
+    const holderCheck = cfg.CONTEXT_SOURCES.includes('onchain');
     for (const e of d.events) {
-      const a = alphaAlert(e);
+      let onchain: Parameters<typeof alphaAlert>[1];
+      if (holderCheck && e.kind !== 'delisted' && e.token.contract) {
+        const ref = { chain: e.token.chain, contract: e.token.contract, venueLiquidityUsd: e.token.liquidityUsd?.toFixed() ?? null, venueHolders: e.token.holders };
+        try {
+          onchain = (await createOnchainSource({ clock, logger: log, tokenOf: () => ref }).fetch(e.token.symbol, clock.now())) ?? undefined;
+        } catch (err) {
+          log.warn({ alphaId: e.token.alphaId, err: (err as Error).message }, 'alpha holder check failed');
+          onchain = 'failed';
+        }
+      }
+      const a = alphaAlert(e, onchain);
       log.info({ kind: e.kind, alphaId: e.token.alphaId, symbol: e.token.symbol }, 'alpha event');
       void alerts?.push({ html: a.html, severity: e.kind.startsWith('graduated') ? 'high' : 'info', key: a.key, audience: 'owner' });
     }

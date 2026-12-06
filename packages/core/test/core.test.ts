@@ -64,7 +64,7 @@ describe('config', () => {
     const c = loadConfig(base);
     expect(c.MODE).toBe('paper');
     expect(c.VENUES).toEqual(['binance-usdm', 'binance-spot']);
-    expect(c.CONTEXT_SOURCES).toEqual(['fear-greed']); // public, keyless; '' turns context off
+    expect(c.CONTEXT_SOURCES).toEqual(['fear-greed', 'onchain']); // public, keyless; '' turns context off
     expect(loadConfig({ ...base, CONTEXT_SOURCES: '' }).CONTEXT_SOURCES).toEqual([]);
     expect(c.HTTP_BIND).toBe('127.0.0.1:8790');
   });

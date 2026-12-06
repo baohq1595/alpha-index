@@ -7,7 +7,7 @@ import globals from 'globals';
 const SDKS = ['ccxt', '@binance/*', 'grammy', '@grammyjs/*', '@google/genai', 'openai', 'ws', '@nktkas/*', '@napi-rs/canvas', 'fflate', 'node:child_process', 'child_process'];
 const sdkPatterns = SDKS.map((group) => ({ group: [group], message: 'SDKs stay inside adapters/<name>; use a port from @alpha/core.' }));
 /** Venue and provider names never appear as literals outside adapters/ and config. */
-const NAMES = 'binance|hyperliquid|bybit|okx|gemini|fireworks|deepseek|qwen|z\\.ai|zhipu|telegram|coinalyze|gmgn|dexscreener|alternative\\.me|coinmarketcap';
+const NAMES = 'binance|hyperliquid|bybit|okx|gemini|fireworks|deepseek|qwen|z\\.ai|zhipu|telegram|coinalyze|gmgn|dexscreener|goplus|alternative\\.me|coinmarketcap';
 const nameRules = [
   { selector: `Literal[value=/(${NAMES})/i]`, message: 'Venue/provider names belong in adapters/ or config; core code reads capabilities.' },
   { selector: `TemplateElement[value.raw=/(${NAMES})/i]`, message: 'Venue/provider names belong in adapters/ or config; core code reads capabilities.' },

@@ -1,0 +1,235 @@
+{
+ "code": 1,
+ "message": "OK",
+ "result": {
+  "0xe5e5e1d77125fc910d8f39cdd55b7a24ec69ce34": {
+   "anti_whale_modifiable": "0",
+   "buy_tax": "0",
+   "can_take_back_ownership": "0",
+   "cannot_buy": "0",
+   "creator_address": "0x323cd4d6d600d6c85e734d3344f633cc39fad3ea",
+   "creator_balance": "0",
+   "creator_percent": "0.000000",
+   "dex": [
+    {
+     "liquidity_type": "UniV4",
+     "name": "Pancake Infinity CL",
+     "liquidity": "1122194.120593485493195127931775",
+     "pool_manager": "0xa0FfB9c1CE1Fe56963B0321B32E7A0302114058b",
+     "pool_fee": "0.000067",
+     "pair": "0x5ab8323ed8203808ebe3ab9cb2d08a835e6d9a5a22832f95fcdabb684ce3b6fb"
+    },
+    {
+     "liquidity_type": "UniV4",
+     "name": "UniswapV4",
+     "liquidity": "61.876542400468553557160500",
+     "pool_manager": "0x28e2ea090877bf75740558f6bfb36a5ffee9e9df",
+     "pool_fee": "0.85",
+     "pair": "0xdde605a859a99c60c1b9c9b199237529b39efee1aacee98174b3f21e193ba1cb"
+    },
+    {
+     "liquidity_type": "UniV4",
+     "name": "UniswapV4",
+     "liquidity": "20.569645837062947497675925",
+     "pool_manager": "0x28e2ea090877bf75740558f6bfb36a5ffee9e9df",
+     "pool_fee": "0.49999",
+     "pair": "0x91491de2ff6e238266eb2eda4cf78df7f816fb1ba8bcf1ab51a3926ce1af37c7"
+    }
+   ],
+   "external_call": "0",
+   "hidden_owner": "0",
+   "holder_count": "63543",
+   "holders": [
+    {
+     "address": "0xfb1bae22671a4791fb65a86faae8cca633131210",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "3018333360",
+     "percent": "0.754583340000000000",
+     "is_locked": 0
+    },
+    {
+     "address": "0xa6e8273b13cb6aaf251421cf22141f4fbfd8b6ca",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "120000000",
+     "percent": "0.030000000000000000",
+     "is_locked": 0
+    },
+    {
+     "address": "0x7f0dea065b17611f8e488806841c02bddfab6a3a",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "117189648.780463207555873753",
+     "percent": "0.029297412195115801",
+     "is_locked": 0
+    },
+    {
+     "address": "0xeea03d3ae56f81ff2434593df0e9707084c1e096",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "116680000",
+     "percent": "0.029170000000000000",
+     "is_locked": 0
+    },
+    {
+     "address": "0x1d650a7164ca02e2120ff6175672c2002a5418d4",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "103326643.816604839929451766",
+     "percent": "0.025831660954151209",
+     "is_locked": 0
+    },
+    {
+     "address": "0x543714f349970cd3b02d6dc6a85ac8641f2bb3a3",
+     "tag": "",
+     "is_contract": 0,
+     "balance": "89997040",
+     "percent": "0.022499260000000000",
+     "is_locked": 0
+    },
+    {
+     "address": "0x6beb2cd2ae4de8efda3918cb72adc54483c14ea5",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "60000000",
+     "percent": "0.015000000000000000",
+     "is_locked": 0
+    },
+    {
+     "address": "0xc2a96d9a8c5094bb40d3c9067c8042f46b9bec84",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "48333320",
+     "percent": "0.012083330000000000",
+     "is_locked": 0
+    },
+    {
+     "address": "0x238a358808379702088667322f80ac48bad5e6c4",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "34206677.293518295094391945",
+     "percent": "0.008551669323379573",
+     "is_locked": 0
+    },
+    {
+     "address": "0x18d29338962d3a8c3aa3875de872082e8dd34570",
+     "tag": "",
+     "is_contract": 1,
+     "balance": "33333200",
+     "percent": "0.008333300000000000",
+     "is_locked": 0
+    }
+   ],
+   "honeypot_with_same_creator": "0",
+   "is_anti_whale": "0",
+   "is_blacklisted": "0",
+   "is_honeypot": "0",
+   "is_in_dex": "1",
+   "is_mintable": "0",
+   "is_open_source": "1",
+   "is_proxy": "0",
+   "is_whitelisted": "0",
+   "lp_holder_count": "3",
+   "lp_holders": [
+    {
+     "address": "0x98aec8ea5f989799d34d923297ca43ed124065b1",
+     "tag": "",
+     "value": "1111985.958186102084074100160124",
+     "is_contract": 0,
+     "balance": "21132594.698104592966826946",
+     "percent": "0.985649177576427471",
+     "NFT_list": [
+      {
+       "value": "399706.399999999999999999000734",
+       "NFT_id": "1642091",
+       "amount": "5467322.329179164965480966",
+       "in_effect": "0",
+       "NFT_percentage": "0.354294297991575575"
+      },
+      {
+       "value": "291153.979227721953634139926586",
+       "NFT_id": "1641798",
+       "amount": "3590233.414537169646538074",
+       "in_effect": "1",
+       "NFT_percentage": "0.258074913681491032"
+      },
+      {
+       "value": "221272.378958380130439962232070",
+       "NFT_id": "1641800",
+       "amount": "1860054.508020666106376196",
+       "in_effect": "1",
+       "NFT_percentage": "0.196132816907573076"
+      },
+      {
+       "value": "199853.199999999999999999000734",
+       "NFT_id": "1642090",
+       "amount": "2434369.444012579267704264",
+       "in_effect": "0",
+       "NFT_percentage": "0.177147148995787788"
+      },
+      {
+       "value": "0.000000",
+       "NFT_id": "1642088",
+       "amount": "7780615.002355012980727446",
+       "in_effect": "0",
+       "NFT_percentage": "0.000000000000000000"
+      }
+     ],
+     "is_locked": 0
+    },
+    {
+     "address": "0x1709121fec9b32338230cc7704a211d8957ced7e",
+     "tag": "",
+     "value": "11641.543387845554346421258198",
+     "is_contract": 1,
+     "balance": "2693305.947152239418803819",
+     "percent": "0.010318905181741421",
+     "NFT_list": [
+      {
+       "value": "11641.543387845554346421258198",
+       "NFT_id": "1642179",
+       "amount": "2693305.947152239418803819",
+       "in_effect": "1",
+       "NFT_percentage": "0.010318905181741421"
+      }
+     ],
+     "is_locked": 0
+    },
+    {
+     "address": "0x91081ab5360ef989a38e4f61dffbae3c77e02c8d",
+     "tag": "",
+     "value": "4548.713131896246575250130442",
+     "is_contract": 1,
+     "balance": "18265.233129739999251425",
+     "percent": "0.004031917241831109",
+     "NFT_list": [
+      {
+       "value": "4548.713131896246575250130442",
+       "NFT_id": "1642224",
+       "amount": "18265.233129739999251425",
+       "in_effect": "1",
+       "NFT_percentage": "0.004031917241831109"
+      }
+     ],
+     "is_locked": 0
+    }
+   ],
+   "lp_total_supply": "23844165.878386572",
+   "owner_balance": "0",
+   "owner_change_balance": "0",
+   "owner_percent": "0",
+   "personal_slippage_modifiable": "0",
+   "selfdestruct": "0",
+   "sell_tax": "0",
+   "slippage_modifiable": "0",
+   "token_name": "ShareX Token",
+   "token_symbol": "SHARE",
+   "total_supply": "4000000000",
+   "trading_cooldown": "0",
+   "transfer_pausable": "0",
+   "transfer_tax": "0",
+   "_trimmed": "dex[] trimmed from 16 to 3 entries; lp_holders[].NFT_list kept"
+  }
+ }
+}

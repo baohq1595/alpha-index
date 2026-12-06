@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { D, loadConfig, ManualClock, type Instrument } from '@alpha/core';
 import { MarketRepo, openDb } from '@alpha/db';
-import { alphaAlert, diffAlpha, runAlphaWatch } from '@alpha/marketdata';
+import { alphaAlert, diffAlpha, holderLine, runAlphaWatch } from '@alpha/marketdata';
 import { ALPHA_READ_PATHS, BinanceAlphaData, mapExchangeInfo, type FetchFn } from '../src/index.ts';
 import { fixture, silent } from './fake-fetch.ts';
 
@@ -117,6 +117,11 @@ describe('Alpha watch on the recorded graduation fixture', () => {
     expect(alphaAlert(ct).html).toContain('<b>Alpha → perp</b> CT');
     expect(alphaAlert(ct).html).toContain('open since 2026-10-01 07:45 UTC');
     expect(alphaAlert(ct).key).toBe('alpha:graduated_perp:ALPHA_1228');
+    // WP-37: the holder check goes into the alert, warnings first
+    const yzy = { warnings: ['TOP10_EXTREME', 'TOP_HOLDER_HIGH'] as ('TOP10_EXTREME' | 'TOP_HOLDER_HIGH')[], top10AdjPct: 96.69, topHolderAdjPct: 27, excludedHolders: 0 };
+    expect(alphaAlert(ct, yzy).html).toContain('\n⚠️ <b>TOP10_EXTREME, TOP_HOLDER_HIGH</b>: top 10 hold 96.69% · top wallet 27%');
+    expect(holderLine({ warnings: [], top10AdjPct: 2.25, topHolderAdjPct: 1, excludedHolders: 9 })).toMatch(/^holders: no warning · top 10 hold 2.25%/);
+    expect(alphaAlert(ct, 'failed').html).toContain('holders: check failed');
     expect(repo.listingEvents('binance-alpha:ALPHA_1228USDT', Number.MAX_SAFE_INTEGER)).toEqual([{ event: 'alpha_to_perp', eventAt: 1790840700000 }]);
     // the same read again: nothing new (one alert per token and kind, kept across restarts in the listings table)
     expect((await run(repo, LIST, spotAfter, perps, NOW + 60_000)).events).toEqual([]);

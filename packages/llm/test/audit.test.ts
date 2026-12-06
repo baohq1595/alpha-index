@@ -91,7 +91,7 @@ describe('runAudit', () => {
     // the judge reads the same view and both arguments
     expect(String(calls[2]!.messages[0]!.content)).toContain(`${VIEW}\n\nBULL: {"stance":"bull"`);
     const stored = audits.get('aud_1')!;
-    expect(stored).toMatchObject({ symbol: 'v1:XYZUSDT', status: 'ok', snapshotHash: 'h1', renderVersion: 8 });
+    expect(stored).toMatchObject({ symbol: 'v1:XYZUSDT', status: 'ok', snapshotHash: 'h1', renderVersion: 9 });
     expect((stored.bull as typeof BULL).points[1]!.cites).toEqual(['E9c8b7a6d5c4b', 'L2a1b2c3d4e']);
     expect((stored.judge as typeof JUDGE).cites).toEqual(['E9c8b7a6d5c4b', 'L2a1b2c3d4e']);
     expect([stored.bullCallId, stored.bearCallId, stored.judgeCallId].every((id) => /^llm_/.test(id ?? ''))).toBe(true);

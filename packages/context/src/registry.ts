@@ -1,10 +1,12 @@
-import { AppError, CONTEXT_BLOCK_SCHEMAS, type Clock, type ContextSource, type Logger } from '@alpha/core';
+import { AppError, CONTEXT_BLOCK_SCHEMAS, type Clock, type ContextSource, type Logger, type OnchainTokenRef } from '@alpha/core';
 
 /** What a source adapter may use; each adapter reads its own key variable from the env it is given. */
 export interface ContextDeps {
   clock: Clock;
   logger: Logger;
   env: Readonly<Record<string, string | undefined>>;
+  /** the chain and contract of a coin (from the Alpha token list), for on-chain sources */
+  tokenOf?: (canonical: string) => OnchainTokenRef | undefined;
 }
 
 export type ContextFactory = (deps: ContextDeps) => ContextSource;

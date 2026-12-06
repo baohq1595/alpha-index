@@ -1,6 +1,7 @@
 import type { Level, StructureEvent } from '@alpha/core';
 import { barsAgo } from './build.ts';
 import { sha256 } from './canonical.ts';
+import { D } from '@alpha/core';
 import { canon, fixed, hms, iso, money, pct, pricePct } from './format.ts';
 import { patternLabel } from './patterns.ts';
 import { refOf } from './refs.ts';
@@ -17,8 +18,10 @@ import type { Block, CandleRow, MtfRow, Snapshot, View } from './types.ts';
  * see refs.ts); stored ids are unchanged and `resolveRef` maps a ref back.
  * 8 (WP-51): a `candles:` line after the structure line in the plan and triage views, with the candle patterns of the
  * last closed bar per timeframe (the analysis version's shown list); no line when no frame has stored patterns.
+ * 9 (WP-37): an `onchain:` line (holder concentration, liquidity per source, warnings) in the plan and triage views,
+ * after the events line; no line for a coin with no on-chain block (every perp-only coin).
  */
-export const RENDER_VERSION = 8;
+export const RENDER_VERSION = 9;
 export const PLAN_LEVELS = 8;
 const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
 
@@ -159,6 +162,20 @@ function sentimentLine(t: number, b: Snapshot['sentiment']): string {
   return `sentiment: fear_greed=${b.fearGreed} (${b.label}) ${when}`;
 }
 
+/**
+ * On-chain facts of the coin: warnings first (holder concentration leads), the adjusted top-10 share (contracts,
+ * locked, LP, burn and tagged holders left out) next to the raw one, and liquidity per source: the sources can
+ * disagree by orders of magnitude, so each is shown by name.
+ */
+function onchainLines(s: Snapshot): string[] {
+  const b = s.onchain;
+  if (!b) return [];
+  const warn = b.warnings.length ? `WARN=${b.warnings.join(',')} ` : '';
+  const share = (x: number | null) => (x === null ? 'unknown' : `${x}%`);
+  const liq = b.liquidity.length ? b.liquidity.map((l) => `${l.src}=${money(D(l.usd))}`).join(' ') : 'unknown';
+  return [`onchain: ${warn}top10_adj=${share(b.top10AdjPct)} top_holder=${share(b.topHolderAdjPct)} top10_raw=${share(b.top10RawPct)} (${b.excludedHolders}/10 left out) holders=${b.holderCount ?? 'n/a'} liq ${liq} ${stamp(s, b)}`];
+}
+
 function riskText(r: Snapshot['risk']): string {
   const ne = r.newEntry === 'ALLOWED' ? 'ALLOWED' : `BLOCKED(${r.newEntry.blocked.join(',')})`;
   return `state=${r.state} heat=${r.heatPct.toFixed(1)}%/${r.heatCapPct.toFixed(1)}% new_entry=${ne}`;
@@ -183,7 +200,7 @@ function planLines(s: Snapshot): string[] {
     ...header(s), ...mtfLines(s),
     levelsLine(s, o.levels),
     structureLine(s, o.events), ...candleLines(s, o.candles),
-    ...derivLines(s), liqLine(s), eventsLine(s), sentimentLine(s.t, s.sentiment), `risk_engine: ${riskText(s.risk)}`,
+    ...derivLines(s), liqLine(s), eventsLine(s), ...onchainLines(s), sentimentLine(s.t, s.sentiment), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
 }
@@ -194,7 +211,7 @@ function triageLines(s: Snapshot): string[] {
   return [
     ...header(s), ...mtfLines(s),
     levelsLine(s, o.levels), structureLine(s, o.events), ...candleLines(s, o.candles),
-    ...derivLines(s), liqLine(s), eventsLine(s), `risk_engine: ${riskText(s.risk)}`,
+    ...derivLines(s), liqLine(s), eventsLine(s), ...onchainLines(s), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
 }

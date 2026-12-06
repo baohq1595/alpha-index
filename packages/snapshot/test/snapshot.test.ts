@@ -150,7 +150,7 @@ const views = (s: Snapshot) => ({
 
 describe('renderer golden files', () => {
   const s = snapshot(sources(seed()), inst.id, T);
-  it('is render 8', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=8 \|/));
+  it('is render 9', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=9 \|/));
   for (const [name, text] of Object.entries(views(s))) it(name, () => golden(name, text));
 });
 
@@ -217,7 +217,7 @@ describe('overlay: what the chart draws is what the view prints', () => {
     expect(o.events.map((e) => e.kind)).toEqual(['sweep_low', 'bos_up', 'choch_down']);
     expect(o.events.map((e) => e.kind)).not.toContain('swing_low');
     expect(render(s, 'plan').text).toContain('L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches)');
-    expect(RENDER_VERSION).toBe(8);
+    expect(RENDER_VERSION).toBe(9);
   });
 });
 
@@ -288,5 +288,42 @@ describe('candle patterns (WP-51)', () => {
     expect(m.patternsAsOf(inst.id, '4h', V, T, 1)[0]!.patterns).toEqual(['CDLHAMMER']);
     expect(m.putFrame(f, T, ['CDLHAMMER']).mismatch).toBe(false);
     expect(m.putFrame(f, T, ['CDLDOJI']).mismatch).toBe(true);
+  });
+});
+
+describe('onchain block (WP-37)', () => {
+  const ONCHAIN_MAX_AGE = 6 * 3_600_000;
+  const YZY = {
+    chain: 'CT_501', contract: 'DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY', holderCount: 17924, top10RawPct: 96.69, top10AdjPct: 96.69,
+    topHolderAdjPct: 27, excludedHolders: 0, honeypot: null,
+    liquidity: [{ src: 'venue', usd: '37991108.48' }, { src: 'dexscreener', usd: '38102211.10' }],
+    warnings: ['TOP10_EXTREME', 'TOP_HOLDER_HIGH'],
+  };
+  const withOnchain = (m: MarketRepo, ingestedAt = T - 600_000) =>
+    m.insertContextBlock({ source: 'onchain', block: 'onchain', canonical: 'XYZ', asOf: ingestedAt, payload: YZY }, ingestedAt);
+  const src = (m: MarketRepo): SnapshotSources => {
+    const s = sources(m);
+    return { ...s, context: [...(s.context ?? []), { id: 'onchain', block: 'onchain' as const, maxAgeMs: ONCHAIN_MAX_AGE }] };
+  };
+
+  it('done-when: a holder warning appears in the snapshot (plan and triage views)', () => {
+    const s = snapshot(src(seed(withOnchain)), inst.id, T);
+    expect(s.onchain).toMatchObject({ top10AdjPct: 96.69, warnings: ['TOP10_EXTREME', 'TOP_HOLDER_HIGH'], src: 'onchain', stale: false });
+    for (const view of ['plan', 'triage'] as const) {
+      const line = render(s, view).text.split('\n').find((l) => l.startsWith('onchain:'))!;
+      expect(line).toMatch(/^onchain: WARN=TOP10_EXTREME,TOP_HOLDER_HIGH top10_adj=96\.69% top_holder=27% top10_raw=96\.69% \(0\/10 left out\) holders=17924 liq venue=\S+ dexscreener=\S+ \[as_of /);
+    }
+  });
+
+  it('no block (every perp-only coin): no onchain line at all, and the golden files stay as they are', () => {
+    const s = snapshot(src(seed()), inst.id, T);
+    expect(s.onchain).toBeUndefined();
+    expect(render(s, 'plan').text).not.toContain('onchain:');
+  });
+
+  it('a block older than 6 h is printed STALE', () => {
+    const s = snapshot(src(seed((m) => withOnchain(m, T - 7 * 3_600_000))), inst.id, T);
+    expect(s.onchain?.stale).toBe(true);
+    expect(render(s, 'plan').text).toMatch(/onchain: WARN=.*\[STALE age_s=25200\]/);
   });
 });

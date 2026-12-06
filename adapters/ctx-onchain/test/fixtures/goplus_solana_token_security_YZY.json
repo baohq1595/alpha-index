@@ -1,0 +1,238 @@
+{
+ "code": 1,
+ "message": "ok",
+ "result": {
+  "DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY": {
+   "balance_mutable_authority": {
+    "authority": [],
+    "status": "0"
+   },
+   "closable": {
+    "authority": [],
+    "status": "0"
+   },
+   "creators": [
+    {
+     "address": "BFfvVf1C9tLxA34uZ92Av3c6Uci65gVr3HKueHhPJ2Cg",
+     "malicious_address": 0
+    }
+   ],
+   "default_account_state": "1",
+   "default_account_state_upgradable": {
+    "authority": [],
+    "status": "0"
+   },
+   "dex": [
+    {
+     "burn_percent": null,
+     "day": {
+      "price_max": "-1",
+      "price_min": "-1",
+      "volume": "0"
+     },
+     "dex_name": "orca",
+     "fee_rate": "0.01",
+     "id": "5fWdcYuj7B9qSdHrmLjuVtaV5J3X7okyXtAXjhRnRuCa",
+     "lp_amount": null,
+     "month": {
+      "price_max": "-1",
+      "price_min": "-1",
+      "volume": "0"
+     },
+     "open_time": "0",
+     "price": "0.35886753828789027185",
+     "tvl": "160.74",
+     "type": "Concentrated",
+     "week": {
+      "price_max": "-1",
+      "price_min": "-1",
+      "volume": "0"
+     }
+    },
+    {
+     "burn_percent": 12,
+     "day": {
+      "price_max": "203.41410897412504",
+      "price_min": "186.03287812710667",
+      "volume": "0.1484807020634899"
+     },
+     "dex_name": "raydium",
+     "fee_rate": "0.04",
+     "id": "A6mrJ7G1sPCzKsNKX7QqLYSdutaorHngbwVNfpDTJP6V",
+     "lp_amount": "0.014614261",
+     "month": {
+      "price_max": "307.28849172294235",
+      "price_min": "186.03287812710667",
+      "volume": "5.5961238351544464"
+     },
+     "open_time": "1755741509",
+     "price": "222.94008907024605",
+     "tvl": "32.74",
+     "type": "Standard",
+     "week": {
+      "price_max": "254.48733280055063",
+      "price_min": "186.03287812710667",
+      "volume": "2.0445574905898747"
+     }
+    },
+    {
+     "burn_percent": null,
+     "day": {
+      "price_max": "-1",
+      "price_min": "-1",
+      "volume": "0"
+     },
+     "dex_name": "orca",
+     "fee_rate": "0.01",
+     "id": "CrLajNv1ZbbWN6Mpbm2phfPoSMRZatMA6RzRL67fpFTZ",
+     "lp_amount": null,
+     "month": {
+      "price_max": "-1",
+      "price_min": "-1",
+      "volume": "0"
+     },
+     "open_time": "0",
+     "price": "500.99185159858060098000",
+     "tvl": "29.39",
+     "type": "Concentrated",
+     "week": {
+      "price_max": "-1",
+      "price_min": "-1",
+      "volume": "0"
+     }
+    }
+   ],
+   "freezable": {
+    "authority": [],
+    "status": "0"
+   },
+   "holder_count": "17924",
+   "holders": [
+    {
+     "account": "AHYBvim1ebpaTrKdhVg5svFTpuSrMCSF1D88K5F1r7pd",
+     "balance": "270000000.000055",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.2700",
+     "tag": "",
+     "token_account": "oSSQa2P45hUpCN3rJJVf1XCR6h1jRWdZx1mWbrRPsQo"
+    },
+    {
+     "account": "FYD4ETE8bFotHR7TW8BghPzvHtZmDgdLzXgsNVgE1dep",
+     "balance": "180000000.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.1800",
+     "tag": "",
+     "token_account": "51A4i9wvnoXNySAPoSHJaHPPDHbMyFqPGyVp5UrjPENs"
+    },
+    {
+     "account": "2vHDecz9XNTD8ypFLeaWdHpYtZNSCJnsBm8R2Ejn1TC3",
+     "balance": "180000000.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.1800",
+     "tag": "",
+     "token_account": "C8bzGDiK7ZCsDHSivfvuKaU9uxwEjSAFTSPnqMkNdSTP"
+    },
+    {
+     "account": "FZF6JEKLJqC1JqwYvFBaEcmBpCoYiWoh29KgMbWMeEBW",
+     "balance": "170000000.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.1700",
+     "tag": "",
+     "token_account": "5jgrJ6j7AhjmkiGbYPBZU27Q83Jkq7XYCrFMk4ntDAtc"
+    },
+    {
+     "account": "DQ9weJhfiU4iL5LUoeshDrm5KxDHCMiSbnnKJz7buMcf",
+     "balance": "123943246.169038",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.1239",
+     "tag": "",
+     "token_account": "7B9apQQARoF3af9RE9PWqZNinUWz7bNw4WnbaHke1udR"
+    },
+    {
+     "account": "3sXcnvYX3HP6ND7Ep99fYKHkQswRvuDY1k6DbcY9vMVG",
+     "balance": "10714300.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.0107",
+     "tag": "",
+     "token_account": "BUqe1BzjUWbKYGsJhvYQsEi1nKsTxpAXvzjQm98SEg99"
+    },
+    {
+     "account": "6t8YP5kRtFVSDfGS6k2BMmczEQxtADpW3bwwwEqkVknV",
+     "balance": "10714300.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.0107",
+     "tag": "",
+     "token_account": "DvHavALZoRf4t99VL7ARZzDFAPYRSoeFnasmudhtk6zp"
+    },
+    {
+     "account": "Bm4LE11MYwhAUdV8pEBpDP2GVQFYFS1z6hAjnewwo4ia",
+     "balance": "7412900.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.0074",
+     "tag": "",
+     "token_account": "Bh7n3QkwzwmmTRbo5AkRMyMs6T7KiK7ZudhtkDHF8D8M"
+    },
+    {
+     "account": "5ERBsHke14JoNWnH9rkj3djrpGGVBFaY4g4DC9cvYWuL",
+     "balance": "7142900.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.0071",
+     "tag": "",
+     "token_account": "9NtxH17bZo3ac21tDHHKrXrEKW8bt1qUpSHwHNERgPGH"
+    },
+    {
+     "account": "EKQJi7EBayW8FQvyAJpNHVxfPNqNYBdsN9gWNvRao91n",
+     "balance": "7142900.000000",
+     "is_locked": 0,
+     "locked_detail": [],
+     "percent": "0.0071",
+     "tag": "",
+     "token_account": "7yfvXpBLjrZjZ7g1u5A9bP28hkbwZDxS5mm33k6511GF"
+    }
+   ],
+   "lp_holders": [],
+   "metadata": {
+    "description": "The official currency of the yeezy brand",
+    "name": "YZY",
+    "symbol": "YZY",
+    "uri": "https://arweave.net/QGo_La3FlGoiXdNxaPb88vSybxBy6kRz_pEXHOAeJzI"
+   },
+   "metadata_mutable": {
+    "metadata_upgrade_authority": [
+     {
+      "address": "7wJP5ZgiXmyFAg14L8tVFozwU84GrLZN2t7tHhAYLtid",
+      "malicious_address": 0
+     }
+    ],
+    "status": "1"
+   },
+   "mintable": {
+    "authority": [],
+    "status": "0"
+   },
+   "non_transferable": "0",
+   "total_supply": "999999348.228316",
+   "transfer_fee": {},
+   "transfer_fee_upgradable": {
+    "authority": [],
+    "status": "0"
+   },
+   "transfer_hook": [],
+   "transfer_hook_upgradable": {
+    "authority": [],
+    "status": "0"
+   },
+   "trusted_token": 0,
+   "_trimmed": "dex[] trimmed from 10 to 3 entries"
+  }
+ }
+}

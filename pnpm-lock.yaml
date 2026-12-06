@@ -85,6 +85,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  adapters/ctx-onchain:
+    dependencies:
+      '@alpha/contract-tests':
+        specifier: workspace:*
+        version: link:../../tools/contract-tests
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   adapters/llm-gemini:
     dependencies:
       '@alpha/contract-tests':
@@ -157,6 +166,9 @@ importers:
       '@alpha/adapter-ctx-fear-greed':
         specifier: workspace:*
         version: link:../../adapters/ctx-fear-greed
+      '@alpha/adapter-ctx-onchain':
+        specifier: workspace:*
+        version: link:../../adapters/ctx-onchain
       '@alpha/adapter-llm-gemini':
         specifier: workspace:*
         version: link:../../adapters/llm-gemini
