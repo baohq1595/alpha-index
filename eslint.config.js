@@ -54,6 +54,12 @@ export default tseslint.config(
     files: ['apps/server/**/*.ts', 'tools/**/*.ts'],
     rules: { 'no-restricted-imports': ['error', { patterns: sdkPatterns }] },
   },
+  // The one exception to "no child_process outside adapters": the testnet run button starts the repo's own
+  // tools/testnet-nightly/run.sh (fixed path, no input from the request). GitHub runners get HTTP 451 from the venue.
+  {
+    files: ['apps/server/src/testnet-runs.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: sdkPatterns.filter((p) => !p.group[0].includes('child_process')) }] },
+  },
   // The chat tools (WP-25) are read-only: no value import of the broker or the desk, and no call that could approve,
   // execute, place or cancel. draft_plan_card goes through PlanDesk.draftFromLevels, which only drafts.
   {

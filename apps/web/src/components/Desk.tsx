@@ -12,6 +12,7 @@ import { HealthStrip } from './HealthStrip';
 import { ChatDock } from './ChatDock';
 import { LevelsTable } from './LevelsTable';
 import { LedgerView } from './LedgerView';
+import { TestnetView } from './TestnetView';
 
 const HISTORY_BARS = 500;
 const HEALTH_POLL_MS = 10_000;
@@ -52,7 +53,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   const [lastPrice, setLastPrice] = useState<string | null>(null);
   const [epoch, setEpoch] = useState(0); // bumped on stream re-hello: refetch to fill the gap
   const [now, setNow] = useState(() => Date.now());
-  const [page, setPage] = useState<'desk' | 'ledger'>('desk');
+  const [page, setPage] = useState<'desk' | 'ledger' | 'testnet'>('desk');
 
   useEffect(() => writeStored('alpha.instrument', instrument || null), [instrument]);
   useEffect(() => writeStored('alpha.tf', tf), [tf]);
@@ -162,9 +163,9 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       <header className="flex items-center gap-3 border-b border-zinc-800 px-3 py-2">
         <span className="font-semibold">Alpha Index</span>
         <div className="flex overflow-hidden rounded border border-zinc-700">
-          {(['desk', 'ledger'] as const).map((p) => (
+          {(['desk', 'ledger', 'testnet'] as const).map((p) => (
             <button key={p} onClick={() => setPage(p)} className={`px-2 py-1 text-sm ${p === page ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800'}`}>
-              {p === 'desk' ? 'Chart' : 'Scorecard'}
+              {p === 'desk' ? 'Chart' : p === 'ledger' ? 'Scorecard' : 'Testnet'}
             </button>
           ))}
         </div>
@@ -204,6 +205,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       </header>
       <HealthStrip health={health} healthError={healthError} venueLive={venueLive} stream={stream} />
       {page === 'ledger' && <main className="min-h-0 flex-1"><LedgerView /></main>}
+      {page === 'testnet' && <main className="min-h-0 flex-1"><TestnetView /></main>}
       <main className={`min-h-0 flex-1 ${page === 'desk' ? 'flex' : 'hidden'}`}>
         <section className="relative min-w-0 flex-1">
           {instrument ? (

@@ -7,6 +7,8 @@ import { registerFamilies, trend } from '@alpha/signals';
 import { ledgerFamilies, ownerStatusChange } from '@alpha/plan';
 import { createApp } from '../src/http.ts';
 import { SseHub } from '../src/sse.ts';
+import { testnetRunner } from '../src/testnet-runs.ts';
+import { fakeRepo } from './testnet-fake.ts';
 
 const TOKEN = 'x'.repeat(40);
 const T = Date.UTC(2026, 11, 3, 8, 0, 0);
@@ -44,6 +46,7 @@ beforeAll(async () => {
     feeds: () => [{ venue: 'v1', connected: true, lastEventAgeMs: 120, stale: [] }],
     analysisHealthy: () => true,
     ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as 'paper', reason, clock.now()) },
+    testnet: testnetRunner({ repoRoot: fakeRepo(), log: createLogger({ level: 'silent' }), now: () => clock.now() }),
     panic: async (actor) => { panicSeen.push(actor); return { state: 'HALTED', flat: true, openTrades: 0, ms: 12 }; },
     // a stand-in chat turn: one tool event, one answer
     chat: {
@@ -176,5 +179,28 @@ describe('panic API (WP-31)', () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ state: 'HALTED', flat: true, openTrades: 0, ms: 12 });
     expect(panicSeen).toEqual(['owner:api']);
+  });
+});
+
+describe('testnet API (WP-32)', () => {
+  it('GET status, POST run (202, then 409 while running), GET the log by name; all need the token', async () => {
+    expect((await fetch(`${base}/api/testnet`)).status).toBe(401);
+    expect((await fetch(`${base}/api/testnet/run`, { method: 'POST' })).status).toBe(401);
+    expect(await (await get('/api/testnet')).json()).toEqual({ running: null, runs: [], streak: 0, needed: 7 });
+    const post = () => fetch(`${base}/api/testnet/run`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` } });
+    const first = await post();
+    expect([first.status, await first.json()]).toEqual([202, { startedAt: T }]);
+    const second = await post();
+    expect([second.status, ((await second.json()) as Json).code]).toEqual([409, 'TESTNET_RUNNING']);
+    let s: Json;
+    for (let i = 0; i < 200; i++) {
+      s = await (await get('/api/testnet')).json();
+      if (!s.running && s.runs.length) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect([s.runs[0].green, s.streak]).toEqual([true, 1]);
+    const log = await get(`/api/testnet/logs/${s.runs[0].log.split('/').pop()}`);
+    expect([log.status, ((await log.json()) as Json).text]).toEqual([200, expect.stringContaining('5 passed')]);
+    expect((await get('/api/testnet/logs/..%2F..%2F.env')).status).toBe(404);
   });
 });

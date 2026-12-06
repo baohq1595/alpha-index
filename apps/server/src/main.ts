@@ -19,11 +19,13 @@ try {
 registerSecrets(secretValues(cfg));
 const log = createLogger({ level: cfg.LOG_LEVEL, name: 'server' });
 const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
+const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 
 const rt = createRuntime(cfg, {
   clock: systemClock, log,
   analysis: (market) => talibAnalysis(market, { cmd: cfg.ANALYSIS_WORKER_CMD, version: cfg.ANALYSIS_VERSION, clock: systemClock, log }),
   ...(existsSync(webDist) ? { webDist } : {}),
+  repoRoot,
 });
 
 // Anything that escapes reaches the logger, which scrubs registered secrets; Node's default crash print would not.

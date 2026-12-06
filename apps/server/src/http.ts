@@ -4,6 +4,7 @@ import { AppError, isTf, toCanonical, type Clock, type InstrumentId, type Logger
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { SseHub } from './sse.ts';
+import type { TestnetRunner } from './testnet-runs.ts';
 
 export interface FeedHealth { venue: string; connected: boolean; lastEventAgeMs: number | null; stale: string[] }
 
@@ -36,6 +37,8 @@ export interface ServerDeps {
   };
   /** /panic (WP-31): HALTED, then every trade closed at market; absent when the server has no desk */
   panic?(actor: string): Promise<{ state: string; flat: boolean; openTrades: number; ms: number; error?: string }>;
+  /** recorded Binance testnet runs (WP-32): the owner starts one from the desk; absent when not wired */
+  testnet?: TestnetRunner;
   /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
   webDist?: string;
 }
@@ -153,6 +156,28 @@ export function createApp(d: ServerDeps): express.Express {
     if (!d.panic) throw new HttpError(404, 'NOT_FOUND', 'no desk in this server');
     const r = await d.panic('owner:api');
     res.status(r.flat ? 200 : 500).json(r);
+  });
+
+  // testnet runs (WP-32): GitHub-hosted runners get HTTP 451 from Binance, so the owner runs the suite from here
+  app.get('/api/testnet', guard, (_req, res) => {
+    if (!d.testnet) throw new HttpError(404, 'NOT_FOUND', 'testnet runs are not wired in this server');
+    res.json(d.testnet.status());
+  });
+  app.post('/api/testnet/run', guard, (_req, res) => {
+    if (!d.testnet) throw new HttpError(404, 'NOT_FOUND', 'testnet runs are not wired in this server');
+    try {
+      res.status(202).json(d.testnet.start());
+    } catch (err) {
+      if (err instanceof AppError && err.code === 'TESTNET_RUNNING') throw new HttpError(409, err.code, 'a testnet run is already in progress');
+      throw err;
+    }
+  });
+  app.get('/api/testnet/logs/:name', guard, (req, res) => {
+    if (!d.testnet) throw new HttpError(404, 'NOT_FOUND', 'testnet runs are not wired in this server');
+    const name = String(req.params.name ?? '');
+    const text = d.testnet.logText(name);
+    if (text === null) throw new HttpError(404, 'NOT_FOUND', 'no such log');
+    res.json({ name, text });
   });
 
   // chat (WP-25): POST a question, the answer streams back as server-sent events on the same response

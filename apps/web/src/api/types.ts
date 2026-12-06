@@ -143,3 +143,24 @@ export interface LedgerFamily {
 export interface LedgerResponse {
   families: LedgerFamily[];
 }
+
+/** One recorded Binance testnet run (WP-32); written by tools/testnet-nightly/run.sh. */
+export interface TestnetRun {
+  date: string;
+  ts: string;
+  green: boolean;
+  exit: number;
+  passed: number;
+  failed: number;
+  panicMs: number | null;
+  secs: number;
+  commit: string;
+  log: string;
+}
+
+export interface TestnetStatus {
+  running: { startedAt: number; log: string | null } | null;
+  runs: TestnetRun[];
+  streak: number;
+  needed: number;
+}

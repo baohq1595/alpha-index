@@ -22,6 +22,7 @@ import { buildLlm } from './llm.ts';
 import { chatTools } from './chat.ts';
 import { briefHtml, dueSlot, newsInputs, produceBrief, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
+import { testnetRunner } from './testnet-runs.ts';
 import { liveExecution, runLiveGuard } from './live-desk.ts';
 import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
@@ -80,7 +81,7 @@ export interface Runtime {
 }
 
 export function createRuntime(cfg: Config, deps: {
-  clock: Clock; log: Logger; analysis?: (market: MarketRepo) => AnalysisHook; webDist?: string; families?: readonly SignalFamily<unknown>[];
+  clock: Clock; log: Logger; analysis?: (market: MarketRepo) => AnalysisHook; webDist?: string; repoRoot?: string; families?: readonly SignalFamily<unknown>[];
   /** overrides the sources built from CONTEXT_SOURCES (tests) */
   context?: ContextSource[];
 }): Runtime {
@@ -705,6 +706,7 @@ export function createRuntime(cfg: Config, deps: {
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },
         ...(deps.webDist ? { webDist: deps.webDist } : {}),
+        ...(deps.repoRoot ? { testnet: testnetRunner({ repoRoot: deps.repoRoot, log, now: () => clock.now() }) } : {}),
         ...(desk ? { panic: (actor: string) => panic({ sources: desk!.sources, store: desk!.store, broker: desk!.broker, now: () => clock.now() }, actor) } : {}),
       });
       const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];

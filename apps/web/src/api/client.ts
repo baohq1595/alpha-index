@@ -1,5 +1,5 @@
 import { readStored, writeStored } from './storage';
-import type { CandlesResponse, FamilyStatus, Health, LedgerResponse, SnapshotResponse, Timeframe, UniverseResponse } from './types';
+import type { CandlesResponse, FamilyStatus, Health, LedgerResponse, SnapshotResponse, TestnetStatus, Timeframe, UniverseResponse } from './types';
 
 const TOKEN_KEY = 'alpha.token';
 
@@ -75,6 +75,9 @@ export const api = {
     apiGet<{ ok: true }>(`/api/ledger/families/${encodeURIComponent(version)}/status`, undefined, { method: 'POST', body: JSON.stringify({ to, reason }) }),
   snapshot: (instrument: string, signal?: AbortSignal) =>
     apiGet<SnapshotResponse>(`/api/snapshot/${encodeURIComponent(instrument)}?view=plan`, signal),
+  testnet: (signal?: AbortSignal) => apiGet<TestnetStatus>('/api/testnet', signal),
+  testnetRun: () => apiGet<{ startedAt: number }>('/api/testnet/run', undefined, { method: 'POST' }),
+  testnetLog: (name: string, signal?: AbortSignal) => apiGet<{ name: string; text: string }>(`/api/testnet/logs/${encodeURIComponent(name)}`, signal),
 };
 
 export interface ChatMessage { role: 'user' | 'assistant'; content: string; ts: number }

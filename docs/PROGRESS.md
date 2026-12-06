@@ -537,7 +537,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 31 | `/panic` (HALTED first, then `flattenAll`, time and trades not flat in the reply, audit row), `POST /api/panic` (200 flat, 500 not), live `/resume` from HALTED needs a reconciliation with no mismatch | Done; testnet panic 1.26 / 1.35 / 1.35 s (6 Dec) | `2548e94` | desk case: a real paper trade → `/panic` → HALTED, closed `panic`, new card `STATE_HALTED`, live `/resume` refused with a mismatch and accepted clean; API case; panic on the fake Binance cancels stop and target and leaves the venue flat |
 | 29 | Binance USDT-M execution: `SignedClient` (HMAC, server offset, `recvWindow` 5000, `-1021` resync, writes never retried), `BinanceUsdmExecution` (one-way check, isolated margin, leverage, regular orders vs algo stops, idempotent place, fills from `userTrades` with algo-child attribution, positions v3, account mode), `UserDataStream` (`/private` route, keepalive, new key, reconnect, 23 h cut), fake exchange `test/fake-usdm.ts` | Done; testnet suite green 3× (6 Dec), stops switched to quantity + `reduceOnly` after `-4130` | `984f4fc` + the 6 Dec testnet commit | contract suite on the fake; 18 adapter cases (GTX `-5022`, `-4116` after a lost ack, algo params exact, FINISHED → filled with the stop's fills after a restart, 7-day windows, stream mapping and reconnect); 12 bracket flows through `TradeBroker` (stop, target, stop move, lost entry ack, lost stop ack on 503, panic, short, stream-driven sync) |
 | 33 | Live guard at startup (`apps/server/src/live-guard.ts`, `live-desk.ts`): `LIVE_CONFIRM`, `live.db`, owner-set `risk_config` (not `seed`) with capital > 0, testnet/live host match, key restrictions (trade key: no withdrawals, IP allow-list, futures; read key: no withdrawals) on production; every failure listed, any failure stops the process | Done; real-key check pending | `e0cf778` | 4 unit cases (all failures at once, testnet warning, a failed restrictions call fails); `MODE=live` start on a scratch DB refused with the seeded-capital reason before any order path |
-| 32 | `pnpm testnet-suite` (`vitest.testnet.config.ts`, `adapters/venue-binance/testnet/`): contract suite, a bracket with stop move, a reconciliation and `/panic` timed < 5 s, always on the testnet hosts, skips without a key; nightly workflow `.github/workflows/testnet-nightly.yml` (secrets `BINANCE_TESTNET_KEY` / `_SECRET`) | Built; green locally 3× on 6 Dec; 0 of 7 nights (repository secrets not set) | `4ceac92` | runs and skips cleanly with no key; on the testnet: contract suite, bracket + stop move + reconcile + panic; flattens the test symbol before and after, so a failed run leaves no position |
+| 32 | `pnpm testnet-suite` (`vitest.testnet.config.ts`, `adapters/venue-binance/testnet/`): contract suite, a bracket with stop move, a reconciliation and `/panic` timed < 5 s, always on the testnet hosts, skips without a key; nightly workflow `.github/workflows/testnet-nightly.yml` (secrets `BINANCE_TESTNET_KEY` / `_SECRET`) | Built; runs from the web desk's Testnet page on this Mac (GitHub runners get 451); 1 of 7 green days (6 Dec) | `4ceac92` | runs and skips cleanly with no key; on the testnet: contract suite, bracket + stop move + reconcile + panic; flattens the test symbol before and after, so a failed run leaves no position |
 | — | `MODE=live` wiring: Binance execution, live `TradeBroker` with owner alerts, reconciler (startup, 30 s, reconnect; `recon_mismatch` → HALTED), 418 ban → HALTED, time and account-mode refresh every 10 min, `PlanDesk` mode `live` (live and live_half families, broker `live`, every card waits for Approve), `/panic` and `/resume` wired | Done; not run against the testnet | `de815b3` | live desk case: a paper family is skipped, a live_half card is pending with Approve/Reject at half the paper risk %, Approve executes |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
@@ -656,7 +656,11 @@ stops with the list of failures if any. The testnet suite (never touches product
 
 ```bash
 pnpm testnet-suite                      # RECORD_FIXTURES=1 saves the user-stream events to data/testnet/
+tools/testnet-nightly/run.sh            # the same, recorded: log + a line in data/testnet/nights.jsonl
 ```
+
+The recorded run is what the web desk's **Testnet** page starts ("Run testnet check"); the page shows the live log,
+past runs and the green-day streak. The server picks this page up on its next restart.
 
 Backtest (stop the server first: these write to the same `data/market.db`):
 
@@ -1380,6 +1384,10 @@ Shared by every WP-13 family:
   cancels the old one. `reduceOnly` clips the stop to what is open, so it stays right after a target fill (fake
   flow: target fills half, the stop closes only the other half, no reverse position). The fake exchange now enforces
   `-4130`, which it did not before: the docs page for algo orders does not mention it.
+- **Testnet runs from a button, not a schedule** (owner's choice, 6 Dec): GitHub-hosted runners get HTTP 451 from
+  Binance, so the server starts `tools/testnet-nightly/run.sh` on its own machine (`apps/server/src/testnet-runs.ts`,
+  one run at a time, no request input reaches the script, logs served by run-time name only). It is the one file in
+  `apps/server` allowed to import `node:child_process` (a named exception in `eslint.config.js`).
 - **The testnet suite flattens the test symbol** before and after a run. The failed first run left 0.0013 BTC open
   (still under its stop); the next run's cleanup closed it.
 
@@ -1463,11 +1471,13 @@ Work to pick up, roughly in order of importance.
     5 Dec: RSI 30/50/70 allowed when a view prints RSI. 1 of 40
     arguments fell back to the template after quoting "RSI above 50" twice. Options: allow the standard RSI
     thresholds (30, 50, 70) in the number checker, or tell the argue prompt to quote only printed values.
-21. **The nightly testnet job cannot run on GitHub-hosted runners (R3).** The secrets are set (6 Dec, in the GitHub
-    environment `BINANCE_TESTNET_KEY`, which the workflow names), but Binance answers GitHub's US runners with HTTP 451
-    "restricted location" on demo-fapi too (run 47642107241). The schedule stays on and fails red every night until
-    the job moves: a launchd job on this Mac (reaches the testnet), or a server outside the US. A self-hosted runner
-    is not advised while the repo is public. 0 of 7 nights.
+21. **The testnet runs happen on this Mac, started by hand (R3).** GitHub's US runners get HTTP 451 "restricted
+    location" from Binance demo-fapi (run 47642107241; the secrets sit in the GitHub environment `BINANCE_TESTNET_KEY`,
+    which the workflow names). The owner chose a button over a scheduled job: web desk → **Testnet** → "Run testnet
+    check" (`POST /api/testnet/run` → `tools/testnet-nightly/run.sh`), recorded in `data/testnet/nights.jsonl` with
+    the log. A run is green only if the bracket ran and panic was flat in under 5 s; a day counts by its last run; the
+    page shows the streak. The GitHub schedule still fails red every night (disable it in the Actions tab if the
+    emails bother). 1 of 7 days (6 Dec).
 22. **A triggered stop is not recorded on testnet (S2).** The suite moves and cancels stops but never triggers one, so
     the event order at trigger and the client id of the triggered order are still undocumented and unrecorded.
 23. **Fills read cost on long trades (R3).** `fills` reads every 7-day window since the trade opened, per sync; a
