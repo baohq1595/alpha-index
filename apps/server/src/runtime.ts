@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
-  type MarketEvent, type MarketTopic, type Tf, type Unsubscribe,
+  type MarketEvent, type MarketTopic, type Tf, type Unsubscribe, type VenueData,
 } from '@alpha/core';
 import { AuditRepo, BriefRepo, CardRepo, ChatRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
@@ -14,6 +14,7 @@ import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapsh
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
 import { accountNumbers, openTradesView, deskCommands, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
+import { HyperliquidVenueData } from '@alpha/adapter-venue-hyperliquid';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
@@ -30,7 +31,8 @@ import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
-const FALLBACK_WATCH = ['BTCUSDT', 'ETHUSDT'];
+/** watched until the first backfill has built perp_core, per venue kind */
+const FALLBACK_WATCH: Record<VenueKind, string[]> = { usdm: ['BTCUSDT', 'ETHUSDT'], spot: ['BTCUSDT', 'ETHUSDT'], hyperliquid: ['BTC', 'ETH'] };
 /** what the server streams and analyses on a venue; the web picker lists it */
 export const watchUniverse = (venue: string): string => `watch@${venue}`;
 const DEPTH_SAMPLE_MS = 60_000;
@@ -62,10 +64,13 @@ export function chartRenderer(name: Config['CHART_RENDERER']): ChartRenderer | u
 }
 
 /** Venue ids from config map to adapter kinds here, in the composition root only. */
-const VENUE_KINDS: Record<string, BinanceKind> = { 'binance-usdm': 'usdm', 'binance-spot': 'spot' };
+type VenueKind = BinanceKind | 'hyperliquid';
+const VENUE_KINDS: Record<string, VenueKind> = { 'binance-usdm': 'usdm', 'binance-spot': 'spot', hyperliquid: 'hyperliquid' };
+/** venues whose instruments are perps (funding, open interest, the paper desk) */
+const isPerpKind = (k: VenueKind | undefined): boolean => k === 'usdm' || k === 'hyperliquid';
 
 interface VenueRt {
-  data: BinanceVenueData;
+  data: VenueData & { close(): void };
   sync: CandleSync;
   scanner: SignalScanner;
   watch: InstrumentId[];
@@ -137,11 +142,14 @@ export function createRuntime(cfg: Config, deps: {
   for (const id of cfg.VENUES) {
     const kind = VENUE_KINDS[id];
     if (!kind) throw new Error(`no adapter for venue ${id}`);
-    // Market data always comes from the live public endpoints: testnet prices are not real. BINANCE_TESTNET applies to execution.
-    const data = new BinanceVenueData({
-      kind, testnet: false, clock, logger: log,
-      onBanned: (e) => void alerts?.push({ html: `<b>Rate-limit ban</b> on ${id} until ${new Date(e.until).toISOString()}`, severity: 'high', key: `ban:${id}`, audience: 'owner' }),
-    });
+    // Market data always comes from the live public endpoints: testnet prices are not real. BINANCE_TESTNET and
+    // HYPERLIQUID_TESTNET apply to execution.
+    const data = kind === 'hyperliquid'
+      ? new HyperliquidVenueData({ clock, logger: log })
+      : new BinanceVenueData({
+        kind, testnet: false, clock, logger: log,
+        onBanned: (e) => void alerts?.push({ html: `<b>Rate-limit ban</b> on ${id} until ${new Date(e.until).toISOString()}`, severity: 'high', key: `ban:${id}`, audience: 'owner' }),
+      });
     // Scan snapshots take no live mark price: a signal's snapshot is rebuilt identically in replays and backtests.
     const scanner = new SignalScanner({ sources: { market, levels: (i) => analysis.levels(i), risk: () => riskView(), context }, signals, families, venues: [id], clock, logger: log });
     venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), scanner, watch: [], lastEventAt: null, connected: false });
@@ -160,7 +168,7 @@ export function createRuntime(cfg: Config, deps: {
 
   async function loadInstruments(id: string, v: VenueRt): Promise<void> {
     const items = await v.data.instruments();
-    market.upsertVenue(id, 'binance', {}, clock.now());
+    market.upsertVenue(id, VENUE_KINDS[id] === 'hyperliquid' ? 'hyperliquid' : 'binance', {}, clock.now());
     const { added, statusChanged } = market.upsertInstruments(items, clock.now());
     if (added.length || statusChanged.length) log.info({ venue: id, added: added.length, statusChanged: statusChanged.length }, 'instruments updated');
     // the listing calendar the event-risk checks read (WP-15): listing dates and delisting notices
@@ -217,7 +225,7 @@ export function createRuntime(cfg: Config, deps: {
     const trading = new Set(market.instruments(id).filter((i) => i.status === 'trading').map((i) => i.id));
     const core = market.universeAt(perpCoreUniverse(id), clock.now()).filter((i) => trading.has(i));
     if (core.length) return core;
-    return FALLBACK_WATCH.map((s) => `${id}:${s}` as InstrumentId).filter((i) => trading.has(i));
+    return (FALLBACK_WATCH[VENUE_KINDS[id]!] ?? []).map((s) => `${id}:${s}` as InstrumentId).filter((i) => trading.has(i));
   }
 
   function onMarket(id: string, v: VenueRt, e: MarketEvent): void {
@@ -286,7 +294,7 @@ export function createRuntime(cfg: Config, deps: {
   async function derivSync(): Promise<void> {
     const now = clock.now();
     for (const [id, v] of venues) {
-      if (VENUE_KINDS[id] !== 'usdm') continue;
+      if (!isPerpKind(VENUE_KINDS[id])) continue;
       await job(`deriv-sync:${id}`, async () => {
         for (const i of v.watch) {
           const oi = await v.data.openInterest(i);

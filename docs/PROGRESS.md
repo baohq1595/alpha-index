@@ -544,6 +544,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 34 | Binance spot execution: `BinanceSpotExecution` (long only; entry + stop + target as one OPOCO list, then OCO or the stop alone; `STOP_LOSS_LIMIT` 1% beyond the trigger; market close sells at most the free balance; fills from `myTrades`; balances as positions), `SpotUserStream` (WebSocket API `userDataStream.subscribe.signature`), `placeList` on the port, `TradeBroker` order-list path (`atomicBracket`), `Reconciler` `holdings: 'balance'`, fake exchange `test/fake-spot.ts`, `testnet/spot.testnet.ts` | Done; demo suite green (6 Dec) | WP-34 | contract suite on the fake and on the demo; 25 fake cases (OPOCO sized net of the fee, stop, target, stop move as a new OCO, refused new OCO → emergency, gap through the stop-limit → `STOP_GAPPED` close, /panic, dust 0.0000097 recorded, partial entry cancelled after 30 s, post-only refusal, lost list ack, stream-driven sync, owner's coins not adopted, stop cancelled in the app, balance below the trade); on the demo: 0.00014 bought, legs 0.00013, stop moved, reconcile clean, /panic 1.2 s, dust 0.00000986 BTC |
 | 35 | Alpha watch: `AlphaData` port (read only), `BinanceAlphaData` (token list, klines, ticker; keyed by `alphaId`), market migration 0005 `alpha_tokens`, `diffAlpha` / `runAlphaWatch` / `alphaAlert` in `packages/marketdata`, server job `alpha-watch` every 60 s (`ALPHA_WATCH`, default on), events in `listings` (`listed`, `alpha_to_spot`, `alpha_to_perp`, `delisted`) | Done | WP-35 | 9 tests on the recorded S4 responses: token list (duplicate symbol, 36-digit decimals, stock, null holders, a bad row skipped, bad envelope), klines with string timestamps, ticker; the recorded graduation fixture fires NIGHT and TOWNS → spot, CT → perp, old SHARE removed, new SHARE listed, once each; an old same-ticker perp is silent; a short list is ignored; F11: only the 3 read paths under `/bapi/defi/`, no order methods, config refuses an Alpha execution venue |
 | 37 | Holder and liquidity checks: `onchain` block schema and `onchainWarnings` in core, `ContextDeps.tokenOf`, adapter `adapters/ctx-onchain` (GoPlus token security + DexScreener token pairs, keyless, coin scope, hourly, stale after 6 h), `tokenResolver` from `alpha_tokens` in the server, render 9 `onchain:` line (plan and triage), holder line in Alpha alerts, `onchain` in the default `CONTEXT_SOURCES` | Done | WP-37 | done-when test: a stored block prints `onchain: WARN=TOP10_EXTREME,TOP_HOLDER_HIGH ...` in the plan and triage views, no block no line, STALE after 6 h; 10 adapter tests on the recorded S4 responses (YZY 96.69% adjusted top 10, SHARE 75% custody contract left out, liquidity sources kept apart, contract suite); resolver needs a spot or perp link; alert line; one live fetch per token on 6 Dec matched the recordings |
+| 42 | Hyperliquid `VenueData` (`adapters/venue-hyperliquid`, on `@nktkas/hyperliquid` 0.33.3): instruments from `metaAndAssetCtxs` (coin as symbol, USDC, tick and `priceRule` from `szDecimals`, `kPEPE` → `PEPE`, asset index), candles in 5,000-row pages with the forming bar dropped, hourly funding, OI from the asset contexts (one read cached 10 s), `l2Book`, a request-weight budget; streams: `assetCtxs` + `activeAssetCtx` marks, `candle` with the closed bar derived, `bbo` depth; capabilities; server and backfill wiring (`VENUES=…,hyperliquid`, `--quote USDC`) | Done (code); 30 days of candles is a run item | WP-42 | `VenueData` contract suite and 9 adapter tests on public testnet responses recorded 6 Dec (rounding examples from the docs, weight budget, mark, kline and bbo streams); backfill of BTC, ETH, kPEPE from mainnet with no gaps; scratch server on `VENUES=hyperliquid`: feed connected, candle, deriv and depth jobs green, no stale feed |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1560,6 +1561,34 @@ Telegram (the only Approve path) is blocked on the work laptop.
 - **Not built:** Sui holders (GoPlus has its own Sui schema, not recorded), holder history (concentration over time),
   and a family that uses the block (none reads it; it is context for the owner and the LLM views).
 
+### Hyperliquid data (WP-42, R5)
+
+- **Client (S11):** `@nktkas/hyperliquid` 0.33.3, the most used TypeScript client (1.18M downloads in the month to
+  5 Dec 2026, more than all of CCXT); it exposes cloid, `positionTpsl` grouping, `modify` and every stream. Its
+  transports are two small interfaces, so tests replay recorded responses through the real client.
+- **Market data reads mainnet**, as on Binance: testnet prices are not real. Recorded fixtures come from testnet (same
+  shapes). Facts and samples: `docs/spikes/hyperliquid-facts-2026-12-06.md`, `docs/spikes/hl-samples/`.
+- **Instruments:** `hyperliquid:<coin>`, quote and settle USDC, min order $10. Prices: 5 significant figures and
+  `6 − szDecimals` decimals. The tick is the decimal limit; `venuePrice` cuts to 5 significant figures in a chosen
+  direction (execution, WP-43, picks the side that protects the order). `kPEPE` is 1,000 PEPE: canonical `PEPE`.
+  Delisted coins stay with status `delisted`. Hyperliquid gives no listing time, so `onboardAt` is empty.
+- **Only the latest 5,000 candles exist** (1h: about 208 days; 15m: 52 days). Backtests on Hyperliquid have that much
+  history unless the S3 archive is loaded later. Quote volume is not given: it is estimated as base volume × typical
+  price, used only to rank perp_core.
+- **Funding is hourly** (`fundingIntervalH: 1`), capped at 0.5% an hour, on the oracle price.
+- **Marks:** `assetCtxs` sends every perp's context in one message about every 15 s; the watch list also gets
+  `activeAssetCtx` (about 1 s). A coin outside the watch list has a mark at most about 15 s old.
+- **Depth events come from `bbo`.** On 6 Dec the full `l2Book` stream reached this machine about every 12.4 s on
+  mainnet (5 s on testnet), not the 0.5 s the docs give, so books were stale against the 3 s check. `bbo` streams
+  the top of book on every change (median 73 ms). Paper fills and depth samples read the full book by REST, as
+  before. Measured with `adapters/venue-hyperliquid/scripts/cadence.ts`.
+- **Weight budget:** the adapter keeps itself to 1,000 of the 1,200 weight a minute per IP (weights from the docs).
+- **Shared changes (allowed as config by the R5 plan):** the server's composition root maps `hyperliquid`, its
+  fallback watch list is per venue kind, deriv-sync runs on every perp venue; the backfill tool builds perp_core with
+  `settle = --quote` and matches `--symbols` case-insensitively (Hyperliquid symbols are mixed case).
+- **Run items:** a full backfill (`pnpm backfill -- --venue hyperliquid --quote USDC --tf 1h,4h,1d --since <5,000
+  bars back>`, which builds `perp_core@hyperliquid`), then 30 days of our own candles on the host.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1675,6 +1704,10 @@ Work to pick up, roughly in order of importance.
     source counts (DexScreener sees $2.20 for SHARE on BSC; GoPlus sees $270 for YZY on Solana).
 
 ## Next work
+
+**R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data) done; next
+WP-43 (execution on a fake exchange). Blocker for every testnet item: a funded Hyperliquid testnet account and an
+agent key (owner).
 
 **R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. **The R4 build is finished**: WP-51, WP-36,
 WP-34 (spot flows green on the demo), WP-35 (Alpha watch) and WP-37 (holder and liquidity checks). R4 exit, as the

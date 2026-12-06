@@ -59,14 +59,15 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
   repo.upsertVenue(venue.venue, o.adapter, o.capabilities ?? {}, now);
   const diff = repo.upsertInstruments(live, now);
   const quote = o.quote ?? 'USDT';
-  const wanted = o.symbols ? new Set(o.symbols) : null;
+  // case-insensitive: venue symbols can be mixed case (Hyperliquid kPEPE)
+  const wanted = o.symbols ? new Set(o.symbols.map((s) => s.toUpperCase())) : null;
 
   // 1b. instruments only the archive still has (old delisted perps)
   let archived: Instrument[] = [];
   if (o.archive && live.some((i) => i.market === 'perp')) {
     try {
       archived = (await o.archive.missingInstruments(new Set(live.map((i) => i.venueSymbol)), quote, o.since))
-        .filter((i) => !wanted || wanted.has(i.venueSymbol));
+        .filter((i) => !wanted || wanted.has(i.venueSymbol.toUpperCase()));
       repo.upsertInstruments(archived, now);
     } catch (err) {
       res.failed.push({ instrument: `${venue.venue}:*` as InstrumentId, step: 'archive instruments', error: (err as Error).message });
@@ -77,7 +78,7 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
   const source = (i: Instrument): Pick<VenueData, 'candles' | 'funding'> => (fromArchive.has(i.id) ? o.archive! : venue);
   const list = [...live, ...archived];
   res.instruments = list.length;
-  const selected = list.filter((i) => (wanted ? wanted.has(i.venueSymbol) : i.quote === quote) && (i.onboardAt ?? 0) <= now);
+  const selected = list.filter((i) => (wanted ? wanted.has(i.venueSymbol.toUpperCase()) : i.quote === quote) && (i.onboardAt ?? 0) <= now);
   res.selected = selected.length;
   log?.info({ venue: venue.venue, instruments: list.length, archived: archived.length, selected: selected.length, added: diff.added.length }, 'instruments loaded');
 
@@ -124,7 +125,7 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
       if (start !== undefined) {
         resetUniverseFrom(repo, perpCoreUniverse(venue.venue), start);
         for (const t of weeklyTimes(start, now)) {
-          buildPerpCore(repo, venue.venue, t);
+          buildPerpCore(repo, venue.venue, t, { settle: quote }); // perps settle in their quote asset (USDT, USDC)
           res.universeWeeks++;
         }
       }

@@ -1,0 +1,1244 @@
+[
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.92564",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084611.6269999968",
+   "premium": "0.0",
+   "oraclePx": "45998.2",
+   "markPx": "46864.0",
+   "midPx": "46890.5",
+   "impactPxs": [
+    "44619.9",
+    "49591.5"
+   ],
+   "dayBaseVlm": "47.05061"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.92564",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084611.6269999968",
+   "premium": "0.0",
+   "oraclePx": "45991.0",
+   "markPx": "46873.0",
+   "midPx": "46890.5",
+   "impactPxs": [
+    "44154.2",
+    "49593.1"
+   ],
+   "dayBaseVlm": "47.05061"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.92564",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084611.6269999968",
+   "premium": "0.0",
+   "oraclePx": "45991.0",
+   "markPx": "46873.0",
+   "midPx": "46890.5",
+   "impactPxs": [
+    "44193.5",
+    "49596.2"
+   ],
+   "dayBaseVlm": "47.05061"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.92564",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084626.5953199968",
+   "premium": "0.0",
+   "oraclePx": "45991.0",
+   "markPx": "46873.0",
+   "midPx": "46889.5",
+   "impactPxs": [
+    "44637.0",
+    "49596.3"
+   ],
+   "dayBaseVlm": "47.05093"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084957.3016399969",
+   "premium": "0.0",
+   "oraclePx": "45978.7",
+   "markPx": "46859.0",
+   "midPx": "46922.5",
+   "impactPxs": [
+    "44617.3",
+    "49639.9"
+   ],
+   "dayBaseVlm": "47.058"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084957.3016399969",
+   "premium": "0.0",
+   "oraclePx": "45978.7",
+   "markPx": "46859.0",
+   "midPx": "46926.0",
+   "impactPxs": [
+    "44190.3",
+    "49636.6"
+   ],
+   "dayBaseVlm": "47.058"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084957.3016399969",
+   "premium": "0.0",
+   "oraclePx": "45978.7",
+   "markPx": "46859.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44787.3",
+    "49607.2"
+   ],
+   "dayBaseVlm": "47.058"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084957.3016399969",
+   "premium": "0.0",
+   "oraclePx": "45978.7",
+   "markPx": "46850.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44794.0",
+    "49603.8"
+   ],
+   "dayBaseVlm": "47.058"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084957.3016399969",
+   "premium": "0.0",
+   "oraclePx": "45978.7",
+   "markPx": "46850.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44629.3",
+    "49603.8"
+   ],
+   "dayBaseVlm": "47.058"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084968.060119997",
+   "premium": "0.0",
+   "oraclePx": "45978.7",
+   "markPx": "46850.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44509.4",
+    "49609.7"
+   ],
+   "dayBaseVlm": "47.05823"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084968.060119997",
+   "premium": "0.0",
+   "oraclePx": "45978.7",
+   "markPx": "46850.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44159.4",
+    "49609.7"
+   ],
+   "dayBaseVlm": "47.05823"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084968.060119997",
+   "premium": "0.0",
+   "oraclePx": "45958.4",
+   "markPx": "46823.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44233.6",
+    "49601.2"
+   ],
+   "dayBaseVlm": "47.05823"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084968.060119997",
+   "premium": "0.0",
+   "oraclePx": "45958.4",
+   "markPx": "46823.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44130.5",
+    "49599.1"
+   ],
+   "dayBaseVlm": "47.05823"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9378",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084983.028439997",
+   "premium": "0.0",
+   "oraclePx": "45938.7",
+   "markPx": "46819.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44790.3",
+    "49599.1"
+   ],
+   "dayBaseVlm": "47.05855"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93722",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084997.996759997",
+   "premium": "0.0",
+   "oraclePx": "45938.7",
+   "markPx": "46819.0",
+   "midPx": "46896.5",
+   "impactPxs": [
+    "44235.9",
+    "49599.1"
+   ],
+   "dayBaseVlm": "47.05887"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93722",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084997.996759997",
+   "premium": "0.0",
+   "oraclePx": "45938.7",
+   "markPx": "46819.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44228.7",
+    "49598.6"
+   ],
+   "dayBaseVlm": "47.05887"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93722",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2084997.996759997",
+   "premium": "0.0",
+   "oraclePx": "45933.3",
+   "markPx": "46815.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44406.4",
+    "49598.6"
+   ],
+   "dayBaseVlm": "47.05887"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93658",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085012.965079997",
+   "premium": "0.0",
+   "oraclePx": "45933.3",
+   "markPx": "46815.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44221.5",
+    "49598.6"
+   ],
+   "dayBaseVlm": "47.05919"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93658",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085027.933399997",
+   "premium": "0.0",
+   "oraclePx": "45933.3",
+   "markPx": "46815.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44658.7",
+    "49598.6"
+   ],
+   "dayBaseVlm": "47.05951"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93658",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085027.933399997",
+   "premium": "0.0",
+   "oraclePx": "45933.0",
+   "markPx": "46822.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44658.7",
+    "49600.7"
+   ],
+   "dayBaseVlm": "47.05951"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93658",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085027.933399997",
+   "premium": "0.0",
+   "oraclePx": "45933.0",
+   "markPx": "46822.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44666.0",
+    "49600.7"
+   ],
+   "dayBaseVlm": "47.05951"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93658",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085027.933399997",
+   "premium": "0.0",
+   "oraclePx": "45933.0",
+   "markPx": "46822.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44712.5",
+    "49684.0"
+   ],
+   "dayBaseVlm": "47.05951"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93658",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085027.933399997",
+   "premium": "0.0",
+   "oraclePx": "45950.0",
+   "markPx": "46841.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44585.4",
+    "49684.0"
+   ],
+   "dayBaseVlm": "47.05951"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93614",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085054.5957199968",
+   "premium": "0.0",
+   "oraclePx": "45950.0",
+   "markPx": "46841.0",
+   "midPx": "46893.0",
+   "impactPxs": [
+    "44596.9",
+    "49684.0"
+   ],
+   "dayBaseVlm": "47.06008"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93542",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085071.4350799969",
+   "premium": "0.0",
+   "oraclePx": "45950.0",
+   "markPx": "46841.0",
+   "midPx": "46871.5",
+   "impactPxs": [
+    "44498.8",
+    "49600.6"
+   ],
+   "dayBaseVlm": "47.06044"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93476",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085086.8711599968",
+   "premium": "0.0",
+   "oraclePx": "45945.9",
+   "markPx": "46826.0",
+   "midPx": "46871.5",
+   "impactPxs": [
+    "44843.3",
+    "49600.6"
+   ],
+   "dayBaseVlm": "47.06077"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9341",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085102.3072399967",
+   "premium": "0.0",
+   "oraclePx": "45945.9",
+   "markPx": "46826.0",
+   "midPx": "46871.5",
+   "impactPxs": [
+    "44497.5",
+    "49600.5"
+   ],
+   "dayBaseVlm": "47.0611"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93344",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085117.7433199966",
+   "premium": "0.0",
+   "oraclePx": "45933.9",
+   "markPx": "46820.0",
+   "midPx": "46842.5",
+   "impactPxs": [
+    "44028.5",
+    "49596.6"
+   ],
+   "dayBaseVlm": "47.06143"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93344",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085117.7433199966",
+   "premium": "0.0",
+   "oraclePx": "45933.9",
+   "markPx": "46820.0",
+   "midPx": "46842.5",
+   "impactPxs": [
+    "44028.5",
+    "49596.6"
+   ],
+   "dayBaseVlm": "47.06143"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93344",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085133.1793999965",
+   "premium": "0.0",
+   "oraclePx": "45933.9",
+   "markPx": "46820.0",
+   "midPx": "46842.5",
+   "impactPxs": [
+    "44028.5",
+    "49596.6"
+   ],
+   "dayBaseVlm": "47.06176"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93344",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085148.6154799964",
+   "premium": "0.0",
+   "oraclePx": "45933.9",
+   "markPx": "46820.0",
+   "midPx": "46842.5",
+   "impactPxs": [
+    "44561.0",
+    "49598.8"
+   ],
+   "dayBaseVlm": "47.06209"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93344",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085148.6154799964",
+   "premium": "0.0",
+   "oraclePx": "45932.3",
+   "markPx": "46822.0",
+   "midPx": "46824.5",
+   "impactPxs": [
+    "44464.0",
+    "49600.9"
+   ],
+   "dayBaseVlm": "47.06209"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93348",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085175.7455599962",
+   "premium": "0.0",
+   "oraclePx": "45932.3",
+   "markPx": "46822.0",
+   "midPx": "46824.5",
+   "impactPxs": [
+    "44605.3",
+    "49604.3"
+   ],
+   "dayBaseVlm": "47.06267"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93348",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085175.7455599962",
+   "premium": "0.0",
+   "oraclePx": "45923.4",
+   "markPx": "46782.0",
+   "midPx": "46811.5",
+   "impactPxs": [
+    "44262.5",
+    "49600.5"
+   ],
+   "dayBaseVlm": "47.06267"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93348",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085189.3105999962",
+   "premium": "0.0",
+   "oraclePx": "45923.4",
+   "markPx": "46782.0",
+   "midPx": "46811.5",
+   "impactPxs": [
+    "44604.9",
+    "49599.3"
+   ],
+   "dayBaseVlm": "47.06296"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93348",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085189.3105999962",
+   "premium": "0.0",
+   "oraclePx": "45923.4",
+   "markPx": "46782.0",
+   "midPx": "46782.0",
+   "impactPxs": [
+    "44728.0",
+    "49591.8"
+   ],
+   "dayBaseVlm": "47.06296"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93414",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085204.7466799961",
+   "premium": "0.0",
+   "oraclePx": "45904.1",
+   "markPx": "46775.6",
+   "midPx": "46782.0",
+   "impactPxs": [
+    "45736.3",
+    "49583.0"
+   ],
+   "dayBaseVlm": "47.06329"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93414",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085204.7466799961",
+   "premium": "0.0",
+   "oraclePx": "45904.1",
+   "markPx": "46775.6",
+   "midPx": "46782.0",
+   "impactPxs": [
+    "43689.7",
+    "49587.0"
+   ],
+   "dayBaseVlm": "47.06329"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93414",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085204.7466799961",
+   "premium": "0.0",
+   "oraclePx": "45904.1",
+   "markPx": "46775.6",
+   "midPx": "46765.0",
+   "impactPxs": [
+    "44136.9",
+    "49585.9"
+   ],
+   "dayBaseVlm": "47.06329"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93414",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085204.7466799961",
+   "premium": "0.0",
+   "oraclePx": "45884.4",
+   "markPx": "46752.0",
+   "midPx": "46794.0",
+   "impactPxs": [
+    "44816.6",
+    "49614.4"
+   ],
+   "dayBaseVlm": "47.06329"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93414",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085204.7466799961",
+   "premium": "0.0",
+   "oraclePx": "45884.4",
+   "markPx": "46752.0",
+   "midPx": "46794.0",
+   "impactPxs": [
+    "43732.2",
+    "49617.8"
+   ],
+   "dayBaseVlm": "47.06329"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93414",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085220.182759996",
+   "premium": "0.0",
+   "oraclePx": "45884.4",
+   "markPx": "46752.0",
+   "midPx": "46734.5",
+   "impactPxs": [
+    "43760.8",
+    "49585.7"
+   ],
+   "dayBaseVlm": "47.06362"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085255.2647599962",
+   "premium": "0.0",
+   "oraclePx": "45839.0",
+   "markPx": "46709.0",
+   "midPx": "46721.5",
+   "impactPxs": [
+    "43758.7",
+    "49586.4"
+   ],
+   "dayBaseVlm": "47.06437"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085255.2647599962",
+   "premium": "0.0",
+   "oraclePx": "45839.0",
+   "markPx": "46709.0",
+   "midPx": "46721.5",
+   "impactPxs": [
+    "43745.0",
+    "49583.1"
+   ],
+   "dayBaseVlm": "47.06437"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085305.3150799961",
+   "premium": "0.0",
+   "oraclePx": "45839.0",
+   "markPx": "46709.0",
+   "midPx": "46717.5",
+   "impactPxs": [
+    "44762.0",
+    "49593.1"
+   ],
+   "dayBaseVlm": "47.06544"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085305.3150799961",
+   "premium": "0.0",
+   "oraclePx": "45832.7",
+   "markPx": "46720.0",
+   "midPx": "46717.5",
+   "impactPxs": [
+    "43968.2",
+    "49588.0"
+   ],
+   "dayBaseVlm": "47.06544"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085305.3150799961",
+   "premium": "0.0",
+   "oraclePx": "45832.7",
+   "markPx": "46720.0",
+   "midPx": "46717.5",
+   "impactPxs": [
+    "43454.6",
+    "49573.1"
+   ],
+   "dayBaseVlm": "47.06544"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085305.3150799961",
+   "premium": "0.0",
+   "oraclePx": "45832.7",
+   "markPx": "46720.0",
+   "midPx": "46706.5",
+   "impactPxs": [
+    "43824.8",
+    "49558.0"
+   ],
+   "dayBaseVlm": "47.06544"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085305.3150799961",
+   "premium": "0.0",
+   "oraclePx": "45814.3",
+   "markPx": "46683.0",
+   "midPx": "46715.0",
+   "impactPxs": [
+    "43850.5",
+    "49554.8"
+   ],
+   "dayBaseVlm": "47.06544"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93318",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085340.864839996",
+   "premium": "0.0",
+   "oraclePx": "45814.3",
+   "markPx": "46683.0",
+   "midPx": "46704.0",
+   "impactPxs": [
+    "44343.7",
+    "49548.7"
+   ],
+   "dayBaseVlm": "47.0662"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9337",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085380.1566799961",
+   "premium": "0.0",
+   "oraclePx": "45814.3",
+   "markPx": "46683.0",
+   "midPx": "46703.5",
+   "impactPxs": [
+    "44241.2",
+    "49555.2"
+   ],
+   "dayBaseVlm": "47.06704"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9337",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085395.592759996",
+   "premium": "0.0",
+   "oraclePx": "45814.3",
+   "markPx": "46675.0",
+   "midPx": "46703.5",
+   "impactPxs": [
+    "44233.1",
+    "49557.7"
+   ],
+   "dayBaseVlm": "47.06737"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9337",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085395.592759996",
+   "premium": "0.0",
+   "oraclePx": "45814.3",
+   "markPx": "46675.0",
+   "midPx": "46703.5",
+   "impactPxs": [
+    "45232.6",
+    "49557.7"
+   ],
+   "dayBaseVlm": "47.06737"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9337",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085395.592759996",
+   "premium": "0.0",
+   "oraclePx": "45814.3",
+   "markPx": "46675.0",
+   "midPx": "46703.5",
+   "impactPxs": [
+    "44371.8",
+    "49558.8"
+   ],
+   "dayBaseVlm": "47.06737"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9332",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085422.7228399958",
+   "premium": "0.0",
+   "oraclePx": "45778.4",
+   "markPx": "46655.0",
+   "midPx": "46703.5",
+   "impactPxs": [
+    "43925.7",
+    "49567.2"
+   ],
+   "dayBaseVlm": "47.06795"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9332",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085422.7228399958",
+   "premium": "0.0",
+   "oraclePx": "45778.4",
+   "markPx": "46655.0",
+   "midPx": "46683.0",
+   "impactPxs": [
+    "43607.7",
+    "49564.0"
+   ],
+   "dayBaseVlm": "47.06795"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9332",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085422.7228399958",
+   "premium": "0.0",
+   "oraclePx": "45778.4",
+   "markPx": "46655.0",
+   "midPx": "46683.0",
+   "impactPxs": [
+    "43851.4",
+    "49557.0"
+   ],
+   "dayBaseVlm": "47.06795"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9332",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085438.1589199957",
+   "premium": "0.0",
+   "oraclePx": "45786.0",
+   "markPx": "46676.0",
+   "midPx": "46683.0",
+   "impactPxs": [
+    "43859.6",
+    "49555.9"
+   ],
+   "dayBaseVlm": "47.06828"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.9332",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085438.1589199957",
+   "premium": "0.0",
+   "oraclePx": "45786.0",
+   "markPx": "46676.0",
+   "midPx": "46683.0",
+   "impactPxs": [
+    "43590.5",
+    "49558.1"
+   ],
+   "dayBaseVlm": "47.06828"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085479.3217999956",
+   "premium": "0.0",
+   "oraclePx": "45786.0",
+   "markPx": "46676.0",
+   "midPx": "46683.0",
+   "impactPxs": [
+    "44257.4",
+    "49573.6"
+   ],
+   "dayBaseVlm": "47.06916"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085479.3217999956",
+   "premium": "0.0",
+   "oraclePx": "45786.0",
+   "markPx": "46676.0",
+   "midPx": "46683.0",
+   "impactPxs": [
+    "43644.8",
+    "49588.4"
+   ],
+   "dayBaseVlm": "47.06916"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085510.1939599954",
+   "premium": "0.0",
+   "oraclePx": "45786.0",
+   "markPx": "46676.0",
+   "midPx": "46679.5",
+   "impactPxs": [
+    "43466.2",
+    "49577.9"
+   ],
+   "dayBaseVlm": "47.06982"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085510.1939599954",
+   "premium": "0.0",
+   "oraclePx": "45786.0",
+   "markPx": "46676.0",
+   "midPx": "46679.5",
+   "impactPxs": [
+    "43449.6",
+    "49577.9"
+   ],
+   "dayBaseVlm": "47.06982"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085525.6300399953",
+   "premium": "0.0",
+   "oraclePx": "45776.6",
+   "markPx": "46664.0",
+   "midPx": "46679.5",
+   "impactPxs": [
+    "43977.6",
+    "49684.4"
+   ],
+   "dayBaseVlm": "47.07015"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085525.6300399953",
+   "premium": "0.0",
+   "oraclePx": "45776.6",
+   "markPx": "46664.0",
+   "midPx": "46702.0",
+   "impactPxs": [
+    "43297.5",
+    "49686.1"
+   ],
+   "dayBaseVlm": "47.07015"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085525.6300399953",
+   "premium": "0.0",
+   "oraclePx": "45832.0",
+   "markPx": "46678.0",
+   "midPx": "46678.5",
+   "impactPxs": [
+    "43420.9",
+    "49565.0"
+   ],
+   "dayBaseVlm": "47.07015"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085525.6300399953",
+   "premium": "0.0",
+   "oraclePx": "45832.0",
+   "markPx": "46678.0",
+   "midPx": "46678.5",
+   "impactPxs": [
+    "43335.3",
+    "49565.0"
+   ],
+   "dayBaseVlm": "47.07015"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085525.6300399953",
+   "premium": "0.0",
+   "oraclePx": "45832.0",
+   "markPx": "46678.0",
+   "midPx": "46678.5",
+   "impactPxs": [
+    "44433.1",
+    "49565.0"
+   ],
+   "dayBaseVlm": "47.07015"
+  }
+ },
+ {
+  "coin": "BTC",
+  "ctx": {
+   "funding": "0.0000125",
+   "openInterest": "59.93366",
+   "prevDayPx": "42436.0",
+   "dayNtlVlm": "2085525.6300399953",
+   "premium": "0.0",
+   "oraclePx": "45833.9",
+   "markPx": "46678.0",
+   "midPx": "46678.5",
+   "impactPxs": [
+    "44410.0",
+    "49593.5"
+   ],
+   "dayBaseVlm": "47.07015"
+  }
+ }
+]

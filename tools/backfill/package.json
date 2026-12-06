@@ -10,7 +10,7 @@
     "@alpha/core": "workspace:*",
     "@alpha/db": "workspace:*",
     "@alpha/marketdata": "workspace:*",
-    "@alpha/adapter-venue-binance": "workspace:*",
+    "@alpha/adapter-venue-binance": "workspace:*", "@alpha/adapter-venue-hyperliquid": "workspace:*",
     "@alpha/analysis": "workspace:*",
     "@alpha/adapter-analysis-talib-py": "workspace:*"
   }

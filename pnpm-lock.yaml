@@ -206,6 +206,9 @@ importers:
       '@alpha/adapter-venue-binance':
         specifier: workspace:*
         version: link:../../adapters/venue-binance
+      '@alpha/adapter-venue-hyperliquid':
+        specifier: workspace:*
+        version: link:../../adapters/venue-hyperliquid
       '@alpha/analysis':
         specifier: workspace:*
         version: link:../../packages/analysis
@@ -519,6 +522,9 @@ importers:
       '@alpha/adapter-venue-binance':
         specifier: workspace:*
         version: link:../../adapters/venue-binance
+      '@alpha/adapter-venue-hyperliquid':
+        specifier: workspace:*
+        version: link:../../adapters/venue-hyperliquid
       '@alpha/analysis':
         specifier: workspace:*
         version: link:../../packages/analysis
