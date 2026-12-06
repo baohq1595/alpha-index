@@ -10,6 +10,7 @@ import {
 import { hyperliquidCapabilities, MARKET_TRIGGER_SLIPPAGE_PCT } from './config.ts';
 import { instrumentId, MAX_SIG_FIGS, PERP_MAX_DECIMALS, venuePrice, VENUE_ID, type HlAsset } from './map.ts';
 import { defaultStream, type HlStreamTransport } from './venue-data.ts';
+import type { HlUserRateLimit } from './budget.ts';
 
 // ---- wire shapes (only the fields we read) ----
 interface HlOrder {
@@ -223,6 +224,11 @@ export class HyperliquidExecution implements VenueExecution {
       start = page.at(-1)!.time + 1;
     }
     return out;
+  }
+
+  /** The address's action budget (WP-44): `userRateLimit` for the account. */
+  async rateLimit(): Promise<HlUserRateLimit> {
+    return (await this.info.userRateLimit({ user: this.o.account })) as HlUserRateLimit;
   }
 
   /** orderUpdates, userFills (the snapshot on subscribe is skipped: fills() reads history) and userEvents. */

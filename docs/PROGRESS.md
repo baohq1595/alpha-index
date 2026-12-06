@@ -546,6 +546,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 37 | Holder and liquidity checks: `onchain` block schema and `onchainWarnings` in core, `ContextDeps.tokenOf`, adapter `adapters/ctx-onchain` (GoPlus token security + DexScreener token pairs, keyless, coin scope, hourly, stale after 6 h), `tokenResolver` from `alpha_tokens` in the server, render 9 `onchain:` line (plan and triage), holder line in Alpha alerts, `onchain` in the default `CONTEXT_SOURCES` | Done | WP-37 | done-when test: a stored block prints `onchain: WARN=TOP10_EXTREME,TOP_HOLDER_HIGH ...` in the plan and triage views, no block no line, STALE after 6 h; 10 adapter tests on the recorded S4 responses (YZY 96.69% adjusted top 10, SHARE 75% custody contract left out, liquidity sources kept apart, contract suite); resolver needs a spot or perp link; alert line; one live fetch per token on 6 Dec matched the recordings |
 | 42 | Hyperliquid `VenueData` (`adapters/venue-hyperliquid`, on `@nktkas/hyperliquid` 0.33.3): instruments from `metaAndAssetCtxs` (coin as symbol, USDC, tick and `priceRule` from `szDecimals`, `kPEPE` → `PEPE`, asset index), candles in 5,000-row pages with the forming bar dropped, hourly funding, OI from the asset contexts (one read cached 10 s), `l2Book`, a request-weight budget; streams: `assetCtxs` + `activeAssetCtx` marks, `candle` with the closed bar derived, `bbo` depth; capabilities; server and backfill wiring (`VENUES=…,hyperliquid`, `--quote USDC`) | Done (code); 30 days of candles is a run item | WP-42 | `VenueData` contract suite and 9 adapter tests on public testnet responses recorded 6 Dec (rounding examples from the docs, weight budget, mark, kline and bbo streams); backfill of BTC, ETH, kPEPE from mainnet with no gaps; scratch server on `VENUES=hyperliquid`: feed connected, candle, deriv and depth jobs green, no stale feed |
 | 43 | Hyperliquid `VenueExecution` (`HyperliquidExecution`): agent-key signing through the SDK, nonces increasing on our clock, cloid = first 16 bytes of sha256(client id), `Alo` / `Ioc` / `Gtc` limits, no market orders (the broker sends IOC at a protective price), stops as market `sl` triggers on the mark with `positionTpsl` size 0 and a limit 10% past the trigger, stops moved with `modify` by cloid, refusals mapped to paper's reasons, `orderUpdates` / `userFills` / `userEvents`; restart by cloid through the broker store; config `HYPERLIQUID_TESTNET` / `HYPERLIQUID_ACCOUNT_ADDRESS` / `HYPERLIQUID_AGENT_KEY`; testnet suite and its own nightly job | Done (code); testnet suite waits for a key | WP-43 | Contract suite, 8 adapter tests and 11 broker and reconciler flows on a fake exchange at the SDK's transport that recovers every signature to the approved agent (IOC entry → stop → target → OPEN, stop triggers on the mark, target as maker, stop moved in place, partial target then stop, post-only refused, lost ack, /panic, short, stream-driven sync, stop cancelled outside); `pnpm testnet-suite adapters/venue-hyperliquid` skips without a key |
+| 44 | Hyperliquid state from the WebSocket first, a REST reconcile pass every 60 s (`HL_RECONCILE_MS`); the address budget: `rateLimit()` reads `userRateLimit` for the account, `AddressBudgetWatch` tells the owner once below 20% left and again only after it has been above 30% | Done (code); the server runs both with the live Hyperliquid desk (WP-46); `kill -9` and the 7-day soak on testnet wait for a key | WP-44 | 6 tests on the fake exchange: a process killed mid-trade comes back from the broker store and one pass (stop fired while down → closed by stop with the venue fills; stop cancelled in the app while down → one new stop, still movable; target filled while down → open quantity follows); budget alert once below 20%, re-armed above 30%, 0 left past the cap |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1618,6 +1619,11 @@ Telegram (the only Approve path) is blocked on the work laptop.
   `EXECUTION_VENUES`. The nightly workflow runs each venue as its own job; the Hyperliquid job starts once the
   repository variable `HL_TESTNET_ENABLED` is `true`, with the secrets `HYPERLIQUID_TESTNET_ACCOUNT` and
   `HYPERLIQUID_TESTNET_AGENT_KEY` in the environment `HYPERLIQUID_TESTNET_KEY`.
+- **Reconcile and budget (WP-44):** the user stream drives state; REST reconciles every 60 s here (Binance 30 s),
+  which also spends less of the address budget (10,000 actions + 1 per USDC traded; past it, one action every 10 s,
+  so a stop could not be moved). `AddressBudgetWatch` polls `userRateLimit` and alerts below 20% left, once, re-armed
+  above 30%. A restart needs nothing but the broker store: cloids map back to client ids, a stop sent by the old
+  process can be modified by the new one.
 
 ## Performance evaluation backlog
 
@@ -1735,8 +1741,9 @@ Work to pick up, roughly in order of importance.
 
 ## Next work
 
-**R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data) and WP-43
-(execution on a fake exchange, testnet suite ready) done; next WP-44 (reconcile cadence and the address budget). Blocker for every testnet item: a funded Hyperliquid testnet account and an
+**R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data), WP-43
+(execution on a fake exchange, testnet suite ready) and WP-44 (60 s reconcile, address budget) done; next WP-45 (paper
+desk per venue). Blocker for every testnet item: a funded Hyperliquid testnet account and an
 agent key (owner).
 
 **R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. **The R4 build is finished**: WP-51, WP-36,
