@@ -80,12 +80,12 @@ export class Guardian {
     this.cfg = { ...DEFAULT_GUARDIAN_CONFIG, ...o.config };
   }
 
-  /** One pass over every open trade. Protective actions first, then alerts. */
+  /** One pass over every open trade of the broker's venue (a desk per venue, R5). Protective actions first, then alerts. */
   async tick(): Promise<TickResult> {
     const now = this.o.clock.now();
     const fired: FiredEvent[] = [];
     const actions: TickResult['actions'] = [];
-    for (const tr of this.o.store.activeTrades()) {
+    for (const tr of this.o.store.activeTrades(this.o.broker.venue)) {
       if (tr.state !== 'open' || !tr.openedAt) continue;
       for (const d of this.rules(tr, now)) {
         if (this.o.events.has(tr.id, d.kind, d.key)) continue;

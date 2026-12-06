@@ -4,7 +4,7 @@
 // shown, not acted on, so a bad paper run is reported rather than silently stopped. `/scorecard` and the Ledger
 // screen read the stored rows.
 import { AppError, type InstrumentId, type Logger } from '@alpha/core';
-import type { FamilyStatsRow, FamilyStatus, LedgerRepo, MarketRepo, SignalRepo } from '@alpha/db';
+import { ALL_VENUES, type FamilyStatsRow, type FamilyStatus, type LedgerRepo, type MarketRepo, type SignalRepo } from '@alpha/db';
 import type { BrokerStore, TradeRow } from '@alpha/broker';
 import { changeFamilyStatus, type SignalFamily } from '@alpha/signals';
 import { DAY, familyReport, killRules, type FamilyReport, type KillResult, type ReportTrade } from '@alpha/ledger';
@@ -23,6 +23,8 @@ export interface LedgerJobOptions {
   /** risk per trade in % of equity, for the daily return series */
   riskPct: number;
   benchmark: InstrumentId;
+  /** the benchmark of a venue's own rows (BTC on that venue); default `benchmark` */
+  benchmarkOf?: (venue: string) => InstrumentId;
   /** the latest backtest of a version, for the Sharpe and drawdown kill rules */
   reference?: (familyVersion: string) => BacktestReference | undefined;
   placeboRepeats?: number;
@@ -30,7 +32,8 @@ export interface LedgerJobOptions {
   log?: Logger;
 }
 
-export interface LedgerJobRow { familyVersionId: string; status: FamilyStatus; row: FamilyStatsRow; report: FamilyReport; kill: KillResult; action: FamilyStatus | null }
+/** `row`, `report` and `kill` are every venue together; `venues` has one stats row per venue the version traded on. */
+export interface LedgerJobRow { familyVersionId: string; status: FamilyStatus; row: FamilyStatsRow; report: FamilyReport; kill: KillResult; action: FamilyStatus | null; venues: FamilyStatsRow[] }
 
 const LIVE: ReadonlySet<FamilyStatus> = new Set(['live', 'live_half']);
 
@@ -55,40 +58,56 @@ export function runLedgerJob(o: LedgerJobOptions): LedgerJobRow[] {
   const out: LedgerJobRow[] = [];
   for (const v of o.signals.versions()) {
     const sig = o.ledger.closedTradeSignalTimes(v.id);
-    const trades = o.ledger.closedTradeIds(v.id).map((id) => o.store.trade(id)).flatMap((t) => (t ? [reportTrade(t, sig.get(t.id) ?? 0)] : [])).filter((t): t is ReportTrade => t !== null);
-    if (!trades.length) continue;
-    const fam = o.families.find((f) => f.version === v.id);
-    const tpl = fam?.exitTemplate;
-    const daily = fam?.timeframes[0] === '1d' && tpl && typeof tpl.stop === 'object';
-    const from = Math.floor(Math.min(...trades.map((t) => t.openedAt)) / DAY) * DAY;
-    const report = familyReport({
-      trades, market: o.market, from, to: o.now, riskPct: o.riskPct, nTrials: o.signals.nTrials(v.familyId), benchmark: o.benchmark,
-      bootstrap: { resamples: o.bootstrapResamples ?? 2000, seed: 1 }, keepReturns: true,
-      // the placebo simulator replays daily families with an ATR stop (open item: other timeframes)
-      ...(daily && fam && typeof tpl.stop === 'object' ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14' }, analysisVersion: fam.analysisVersion, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
+    const closed = o.ledger.closedTradeIds(v.id).map((id) => o.store.trade(id)).flatMap((t) => {
+      const r = t ? reportTrade(t, sig.get(t.id) ?? 0) : null;
+      return t && r ? [{ venue: t.venue, r }] : [];
     });
+    if (!closed.length) continue;
+    const fam = o.families.find((f) => f.version === v.id);
     const ref = o.reference?.(v.id);
-    const sorted = [...trades].sort((a, b) => a.closedAt - b.closedAt);
-    const dailyRet = report.daily.returns ?? [];
-    const kill = killRules({ netR: sorted.map((t) => t.netR), dailyRet, ciHigh: report.ci.hi, ...(ref ? { reference: ref } : {}) });
-    const row: FamilyStatsRow = {
-      familyVersionId: v.id, asOfDay, n: report.describe.n, meanR: report.describe.mean, medianR: report.describe.median,
-      trimmedMeanR: report.describe.trimmedMean10, winRate: report.describe.winRate, ciLow: report.ci.lo, ciHigh: report.ci.hi,
-      placeboPctile: report.placebo?.percentile ?? null, betaAlphaAnn: report.alpha?.alphaAnnual ?? null, betaAlphaT: report.alpha?.tAlpha ?? null,
-      dsr: report.dsr.dsr, meanR2xCost: report.costs2x.describe.mean, sharpeLive: report.daily.sharpe, gatePass: report.gate.pass, killFlag: kill.flag,
-      detail: { gate: report.gate, kill, nTrials: report.dsr.nTrials, days: report.daily.days, reference: ref ? { sharpeDaily: ref.sharpeDaily, trades: ref.tradeR.length, source: ref.source } : null },
-    };
-    o.ledger.upsertStats(row);
+    // every venue together (the row the kill rules act on), then one row per venue (WP-45: the gate per venue)
+    const all = statsRow(o, v.id, v.familyId, ALL_VENUES, closed.map((c) => c.r), fam, ref, asOfDay, o.benchmark);
+    const venues = [...new Set(closed.map((c) => c.venue))].sort().map((venue) =>
+      statsRow(o, v.id, v.familyId, venue, closed.filter((c) => c.venue === venue).map((c) => c.r), fam, ref, asOfDay, o.benchmarkOf?.(venue) ?? o.benchmark).row);
+    o.ledger.upsertStats(all.row);
+    for (const row of venues) o.ledger.upsertStats(row);
     let action: FamilyStatus | null = null;
-    if (LIVE.has(v.status) && (kill.flag === 'kill' || kill.flag === 'pause')) {
-      action = kill.flag === 'kill' ? 'killed' : 'paused';
-      changeFamilyStatus(o.signals, v.id, action, 'ledger', kill.reasons.join('; '), o.now);
-      o.log?.warn({ family: v.id, to: action, reasons: kill.reasons }, 'ledger: kill rule acted');
+    if (LIVE.has(v.status) && (all.kill.flag === 'kill' || all.kill.flag === 'pause')) {
+      action = all.kill.flag === 'kill' ? 'killed' : 'paused';
+      changeFamilyStatus(o.signals, v.id, action, 'ledger', all.kill.reasons.join('; '), o.now);
+      o.log?.warn({ family: v.id, to: action, reasons: all.kill.reasons }, 'ledger: kill rule acted');
     }
-    out.push({ familyVersionId: v.id, status: v.status, row, report, kill, action });
+    out.push({ familyVersionId: v.id, status: v.status, row: all.row, report: all.report, kill: all.kill, action, venues });
   }
   o.log?.info({ families: out.length, asOfDay }, 'ledger job');
   return out;
+}
+
+/** The statistics, gate and kill rules of one family version on a set of its closed trades. */
+function statsRow(
+  o: LedgerJobOptions, versionId: string, familyId: string, venue: string, trades: ReportTrade[], fam: SignalFamily<unknown> | undefined,
+  ref: BacktestReference | undefined, asOfDay: number, benchmark: InstrumentId,
+): { row: FamilyStatsRow; report: FamilyReport; kill: KillResult } {
+  const tpl = fam?.exitTemplate;
+  const daily = fam?.timeframes[0] === '1d' && tpl && typeof tpl.stop === 'object';
+  const from = Math.floor(Math.min(...trades.map((t) => t.openedAt)) / DAY) * DAY;
+  const report = familyReport({
+    trades, market: o.market, from, to: o.now, riskPct: o.riskPct, nTrials: o.signals.nTrials(familyId), benchmark,
+    bootstrap: { resamples: o.bootstrapResamples ?? 2000, seed: 1 }, keepReturns: true,
+    // the placebo simulator replays daily families with an ATR stop (open item: other timeframes)
+    ...(daily && fam && typeof tpl.stop === 'object' ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14' }, analysisVersion: fam.analysisVersion, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
+  });
+  const sorted = [...trades].sort((a, b) => a.closedAt - b.closedAt);
+  const dailyRet = report.daily.returns ?? [];
+  const kill = killRules({ netR: sorted.map((t) => t.netR), dailyRet, ciHigh: report.ci.hi, ...(ref ? { reference: ref } : {}) });
+  const row: FamilyStatsRow = {
+    familyVersionId: versionId, venue, asOfDay, n: report.describe.n, meanR: report.describe.mean, medianR: report.describe.median,
+    trimmedMeanR: report.describe.trimmedMean10, winRate: report.describe.winRate, ciLow: report.ci.lo, ciHigh: report.ci.hi,
+    placeboPctile: report.placebo?.percentile ?? null, betaAlphaAnn: report.alpha?.alphaAnnual ?? null, betaAlphaT: report.alpha?.tAlpha ?? null,
+    dsr: report.dsr.dsr, meanR2xCost: report.costs2x.describe.mean, sharpeLive: report.daily.sharpe, gatePass: report.gate.pass, killFlag: kill.flag,
+    detail: { gate: report.gate, kill, nTrials: report.dsr.nTrials, days: report.daily.days, reference: ref ? { sharpeDaily: ref.sharpeDaily, trades: ref.tradeR.length, source: ref.source } : null },
+  };
+  return { row, report, kill };
 }
 
 /**
@@ -110,6 +129,7 @@ export function scorecardHtml(ledger: LedgerRepo, signals: SignalRepo): string {
   const rows = ledger.latest();
   if (!rows.length) return 'No closed trades yet, so no scorecard.';
   const status = new Map(signals.versions().map((v) => [v.id, v.status]));
+  const perVenue = ledger.latestByVenue().filter((r) => r.venue !== ALL_VENUES);
   return rows.map((s) => {
     const gate = (s.detail.gate as FamilyReport['gate'] | undefined)?.checks ?? [];
     const passed = gate.filter((c) => c.pass).length;
@@ -120,15 +140,21 @@ export function scorecardHtml(ledger: LedgerRepo, signals: SignalRepo): string {
       `Average ${r2(s.meanR)} R per trade (95% range ${r2(s.ciLow)} to ${r2(s.ciHigh)}), win rate ${s.winRate === null ? 'n/a' : `${Math.round(s.winRate * 100)}%`}, at 2× costs ${r2(s.meanR2xCost)} R`,
       `Gate: ${s.gatePass ? '<b>PASS</b>' : 'not passed'} (${passed}/${gate.length} checks${failed ? `; failing: ${failed}` : ''})`,
       kill?.flag ? `<b>Warning:</b> ${kill.flag} (${escapeHtml(kill.reasons.join('; '))})` : 'No kill rule tripped.',
+      // WP-45: a family goes live on a venue only when the gate passes on that venue's trades
+      ...perVenue.filter((v) => v.familyVersionId === s.familyVersionId).map((v) =>
+        `On ${escapeHtml(v.venue)}: ${v.n} trades, average ${r2(v.meanR)} R, gate ${v.gatePass ? '<b>PASS</b>' : 'not passed'}`),
     ].join('\n');
   }).join('\n\n');
 }
 
-/** Every family version with its status, trials and latest stats row (the Ledger screen and /api/ledger/families). */
+/** Every family version with its status, trials, latest stats row and the rows per venue (the Ledger screen and /api/ledger/families). */
 export function ledgerFamilies(signals: SignalRepo, ledger: LedgerRepo) {
   const stats = new Map(ledger.latest().map((s) => [s.familyVersionId, s]));
+  const byVenue = ledger.latestByVenue().filter((r) => r.venue !== ALL_VENUES);
   return signals.versions().map((v) => ({
     version: v.id, family: v.familyId, status: v.status, universe: v.universe, analysisVersion: v.analysisVersion,
     nTrials: signals.nTrials(v.familyId), statusChangedAt: v.statusChangedAt, stats: stats.get(v.id) ?? null,
+    // WP-45: the same statistics and gate on each venue's trades alone
+    venues: byVenue.filter((r) => r.familyVersionId === v.id),
   }));
 }

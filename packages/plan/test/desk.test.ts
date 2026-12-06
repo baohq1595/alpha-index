@@ -371,6 +371,24 @@ describe('Telegram paper approvals', () => {
 });
 
 describe('exit management', () => {
+  it('R5: exits manage only the broker\'s own venue (two desks share one store)', async () => {
+    const s = setup();
+    const { sig, next } = firstLong(s, Date.UTC(2023, 9, 1));
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const { tradeId } = await s.desk.onSignal(sig);
+    const later = BARS.filter((x) => x.openTime >= next.openTime)[30]!;
+    await s.at(later.closeTime + 1_000, later.close);
+    const sls = () => s.store.orders(tradeId!).filter((o) => o.role === 'sl').length;
+    const before = sls();
+    // the same trade as if another venue's desk had opened it: this desk's exits leave it alone
+    // (the symbol keeps the full instrument id, so its market data still resolves and a trail would be computed)
+    s.store.db.prepare("UPDATE trades SET venue='hyperliquid', symbol=? WHERE id=?").run(BTC_ID, tradeId!);
+    expect(await manageExits({ market: s.market, store: s.store, broker: s.broker, families: [trend] }, '1d', later.closeTime)).toEqual([]);
+    expect(sls()).toBe(before);
+    s.store.db.prepare('UPDATE trades SET venue=?, symbol=? WHERE id=?').run(VENUE, 'BTCUSDT', tradeId!);
+    expect((await manageExits({ market: s.market, store: s.store, broker: s.broker, families: [trend] }, '1d', later.closeTime)).length).toBeGreaterThan(0);
+  }, 60_000);
+
   it('trails an open paper trade at 3 ATR from the best close, ratcheting only, until the trail exits it', async () => {
     const s = setup();
     // the October 2023 breakout runs for months: the trail has room to work

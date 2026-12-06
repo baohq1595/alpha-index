@@ -5,7 +5,7 @@ import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
 import { registerFamilies, trend } from '@alpha/signals';
 import { book, capabilities, FakeVenueData, instrument, VENUE } from '../../broker/test/helpers.ts';
 import { loadBars } from '../../signals/test/helpers.ts';
-import { ownerStatusChange, runLedgerJob, scorecardHtml } from '../src/index.ts';
+import { ledgerFamilies, ownerStatusChange, runLedgerJob, scorecardHtml } from '../src/index.ts';
 
 const inst = instrument();
 const I = inst.id as InstrumentId;
@@ -68,6 +68,21 @@ describe('daily ledger job', () => {
     runLedgerJob(opts(w));
     expect(w.ledger.latest()).toHaveLength(1);
     expect(scorecardHtml(w.ledger, w.signals)).toMatch(/trend@1\.0\.0<\/b> · research · 15 trades\nAverage -0\.\d\d R per trade[\s\S]*Gate: not passed \(\d\/6 checks; failing: [^)]*ci_low[\s\S]*Warning:<\/b> kill/);
+  }, 60_000);
+
+  it('WP-45: one row per venue next to every venue together; the gate is read per venue; kill rules act on the whole', async () => {
+    const w = await world(15, (k) => (k % 3 === 0 ? 0.98 : 1.03));
+    // the first five trades were on a second venue (relabelled: the paper broker above runs one venue)
+    w.store.db.prepare("UPDATE trades SET venue='hyperliquid' WHERE id IN (SELECT id FROM trades ORDER BY opened_at LIMIT 5)").run();
+    const [r] = runLedgerJob({ ...opts(w), benchmarkOf: () => I });
+    expect([r!.row.venue, r!.row.n]).toEqual(['*', 15]);
+    expect(r!.venues.map((v) => [v.venue, v.n])).toEqual([['hyperliquid', 5], [VENUE, 10]]);
+    expect(w.ledger.latest('trend@1.0.0').map((x) => [x.venue, x.n])).toEqual([['*', 15]]);
+    expect(w.ledger.latest('trend@1.0.0', 'hyperliquid').map((x) => x.n)).toEqual([5]);
+    expect(w.ledger.latestByVenue('trend@1.0.0').map((x) => x.venue)).toEqual(['*', 'hyperliquid', VENUE]);
+    expect(scorecardHtml(w.ledger, w.signals)).toMatch(/On hyperliquid: 5 trades, average [+-]\d\.\d\d R, gate not passed\nOn [^:]+: 10 trades/);
+    const f = ledgerFamilies(w.signals, w.ledger).find((x) => x.version === 'trend@1.0.0')!;
+    expect([f.stats?.venue, f.venues.map((v) => v.venue)]).toEqual(['*', ['hyperliquid', VENUE]]);
   }, 60_000);
 
   it('a live family that trips a kill rule is killed by the job', async () => {

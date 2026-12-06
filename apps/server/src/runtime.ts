@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
-  type MarketEvent, type MarketTopic, type Tf, type Unsubscribe, type VenueData,
+  type CommandReply, type InboundCommand, type MarketEvent, type MarketTopic, type Tf, type Unsubscribe, type VenueData,
 } from '@alpha/core';
 import { AuditRepo, BriefRepo, CardRepo, ChatRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
@@ -12,9 +12,9 @@ import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, 
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
-import { accountNumbers, openTradesView, deskCommands, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
+import { accountNumbers, openTradesView, deskCommands, parseCardButton, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
-import { HyperliquidVenueData } from '@alpha/adapter-venue-hyperliquid';
+import { HyperliquidVenueData, hyperliquidCapabilities } from '@alpha/adapter-venue-hyperliquid';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
@@ -69,8 +69,18 @@ const VENUE_KINDS: Record<string, VenueKind> = { 'binance-usdm': 'usdm', 'binanc
 /** venues whose instruments are perps (funding, open interest, the paper desk) */
 const isPerpKind = (k: VenueKind | undefined): boolean => k === 'usdm' || k === 'hyperliquid';
 
+interface Desk {
+  venue: string; plan: PlanDesk; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources;
+  /** paper only: the simulated venue the mark price and funding feed */
+  paper?: PaperExecution;
+  /** live only (R3): the reconciliation pass (startup, every 30 s, after a user-stream reconnect) */
+  reconcile?: () => Promise<{ mismatches: unknown[] }>;
+}
+
 interface VenueRt {
   data: VenueData & { close(): void };
+  /** venues that publish no listing time (Hyperliquid): the listing date from the venue's own first candle */
+  listedAt?: (i: InstrumentId) => Promise<number | null>;
   sync: CandleSync;
   scanner: SignalScanner;
   watch: InstrumentId[];
@@ -127,14 +137,13 @@ export function createRuntime(cfg: Config, deps: {
   let notifierRetry: NodeJS.Timeout | undefined;
   let server: Server | undefined;
   let busy = false;
-  /** paper desk (MODE=paper only): one USDT-M venue, paper broker, plan cards; created at start, once instruments are loaded */
-  let desk: {
-    venue: string; plan: PlanDesk; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources;
-    /** paper only: the simulated venue the mark price and funding feed */
-    paper?: PaperExecution;
-    /** live only (R3): the reconciliation pass (startup, every 30 s, after a user-stream reconnect) */
-    reconcile?: () => Promise<{ mismatches: unknown[] }>;
-  } | undefined;
+  /**
+   * One desk per perp venue (R5): its own broker, plan desk and guardian over one trading DB, so heat, loss limits and
+   * equity count every venue. Paper: every perp venue in VENUES; live: the execution venues. Created at start.
+   */
+  const desks = new Map<string, Desk>();
+  /** the first desk: account-wide reads (equity, heat, open trades) go through it; its store holds every venue */
+  const primary = (): Desk | undefined => desks.values().next().value;
   /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
   const activeJobs = new Set<string>();
   const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
@@ -152,7 +161,8 @@ export function createRuntime(cfg: Config, deps: {
       });
     // Scan snapshots take no live mark price: a signal's snapshot is rebuilt identically in replays and backtests.
     const scanner = new SignalScanner({ sources: { market, levels: (i) => analysis.levels(i), risk: () => riskView(), context }, signals, families, venues: [id], clock, logger: log });
-    venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), scanner, watch: [], lastEventAt: null, connected: false });
+    const listedAt = data instanceof HyperliquidVenueData ? (i: InstrumentId) => data.listedAt(i) : undefined;
+    venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), scanner, watch: [], lastEventAt: null, connected: false, ...(listedAt ? { listedAt } : {}) });
   }
 
   const job = async (name: string, fn: () => Promise<void>) => {
@@ -174,7 +184,7 @@ export function createRuntime(cfg: Config, deps: {
     // the listing calendar the event-risk checks read (WP-15): listing dates and delisting notices
     const listings = recordListingEvents(market, { instruments: items, changed: statusChanged, now: clock.now(), source: `${id}.exchangeInfo` });
     if (listings.added) log.info({ venue: id, added: listings.added, delistNotices: listings.newDelistNotices.length }, 'listing events');
-    const held = new Set(desk ? desk.store.activeTrades().map((t) => tradeInstrument(t)) : []);
+    const held = new Set(primary()?.store.activeTrades().map((t) => tradeInstrument(t)) ?? []);
     const bySym = new Map(items.map((i) => [i.id, i.venueSymbol]));
     for (const n of listings.newDelistNotices) {
       if (!v.watch.includes(n.id) && !held.has(n.id)) continue;
@@ -183,6 +193,24 @@ export function createRuntime(cfg: Config, deps: {
         severity: 'high', key: `delist:${n.id}`, audience: 'owner',
       });
     }
+  }
+
+  /**
+   * R5: a venue without listing times gets one for each watched instrument that has none yet (its first daily candle
+   * on the venue), so the listing-age check can pass; until then the check refuses longs (listing date unknown).
+   */
+  async function listingDates(id: string, v: VenueRt): Promise<void> {
+    const of = v.listedAt;
+    if (!of) return;
+    let added = 0;
+    for (const i of v.watch) {
+      if (market.listingEvents(i, Number.MAX_SAFE_INTEGER).some((e) => e.event === 'listed')) continue;
+      const at = await of(i);
+      if (at === null) continue;
+      market.addListing(i, 'listed', at, `${id}.firstCandle`);
+      added++;
+    }
+    if (added) log.info({ venue: id, added }, 'listing dates from first candles');
   }
 
   /**
@@ -240,7 +268,8 @@ export function createRuntime(cfg: Config, deps: {
     if (e.kind === 'markPrice') {
       marks.set(e.instrument, { price: e.price, ts: e.ts });
       // paper stops trigger on the mark, as the venue's MARK_PRICE working type does
-      if (desk?.venue === id && desk.paper) void desk.paper.onMarkPrice(e.instrument, e.price).catch((err) => log.warn({ err: (err as Error).message }, 'paper: mark price'));
+      const paperDesk = desks.get(id)?.paper;
+      if (paperDesk) void paperDesk.onMarkPrice(e.instrument, e.price).catch((err) => log.warn({ err: (err as Error).message }, 'paper: mark price'));
       if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
     } else if (e.kind === 'kline' && e.closed) {
       v.sync.ingest(e);
@@ -273,19 +302,20 @@ export function createRuntime(cfg: Config, deps: {
             for (const tf of due) {
               const r = v.scanner.scan(tf, lastClosedBarClose(tf, t));
               if (r.signals.length || Object.keys(r.skipped).length) log.info({ venue: id, tf, families: r.families.length, signals: r.signals.length, inserted: r.inserted, skipped: r.skipped }, 'signal scan');
-              if (desk?.venue === id) for (const sig of r.signals) await desk.plan.onSignal(sig);
+              const sd = desks.get(id);
+              if (sd) for (const sig of r.signals) await sd.plan.onSignal(sig);
             }
           });
         }
-        if (desk?.venue === id) {
-          const d = desk;
+        const d = desks.get(id);
+        if (d) {
           await job(`exits:${id}`, async () => { for (const tf of due) await manageExits({ market, store: d.store, broker: d.broker, families, log }, tf, lastClosedBarClose(tf, t)); });
           // the guardian looks again after exits (a bar close is when structure events and trails change)
           if (due.length) await job(`guardian:${id}`, () => guardianTick(d));
         }
       }
       freshness.check(clock.now());
-      desk?.plan.expire();
+      for (const d of desks.values()) d.plan.expire();
     } finally {
       busy = false;
     }
@@ -303,8 +333,9 @@ export function createRuntime(cfg: Config, deps: {
           const rows = await v.data.funding(i, last + 1, now);
           market.insertFunding(rows, now);
           // paper positions pay or receive each settlement they were open for (idempotent per trade and settlement time)
-          const openedAt = desk?.venue === id ? desk.store.activeTrades().find((t) => tradeInstrument(t) === i)?.openedAt : null;
-          if (desk?.paper && openedAt) for (const f of rows) if (f.fundingTime >= openedAt) desk.paper.applyFunding(i, f.rate, f.markPrice ?? marks.get(i)?.price ?? ZERO, f.fundingTime);
+          const fd = desks.get(id);
+          const openedAt = fd?.store.activeTrades(id).find((t) => tradeInstrument(t) === i)?.openedAt;
+          if (fd?.paper && openedAt) for (const f of rows) if (f.fundingTime >= openedAt) fd.paper.applyFunding(i, f.rate, f.markPrice ?? marks.get(i)?.price ?? ZERO, f.fundingTime);
           freshness.record(i, 'oi', now);
         }
       });
@@ -380,17 +411,22 @@ export function createRuntime(cfg: Config, deps: {
   };
 
   /** One guardian pass; its annotation runs after it and is not awaited, so the next tick never waits on the LLM. */
-  async function guardianTick(d: NonNullable<typeof desk>): Promise<void> {
+  async function guardianTick(d: Desk): Promise<void> {
     const r = await d.guardian.tick();
     if (r.fired.length) void d.annotator.annotate(r).catch((err: unknown) => log.warn({ err: (err as Error).message }, 'guardian annotation failed'));
   }
 
   /** the web trade ticket over the desk (paper or live): signals, preview, place, open trades, close */
-  function ticketDesk(d: NonNullable<typeof desk>) {
+  /**
+   * The web trade ticket over the desks (paper or live): a ticket goes to the desk of its instrument's venue (an
+   * instrument without a desk gets the first desk's WRONG_VENUE answer); the summary is the whole account.
+   */
+  function ticketDesk(d: Desk) {
+    const deskFor = (i: InstrumentId) => desks.get(splitInstrumentId(i).venue) ?? d;
     return {
       summary: () => {
         const n = accountNumbers(d.sources, clock.now());
-        return { venue: d.venue, mode: cfg.MODE, equity: n.equity, heatPct: n.heatPct, lossTodayR: n.lossTodayR, trades: openTradesView(d.sources, d.store, cardRepo) };
+        return { venue: d.venue, venues: [...desks.keys()], mode: cfg.MODE, equity: n.equity, heatPct: n.heatPct, lossTodayR: n.lossTodayR, trades: openTradesView(d.sources, d.store, cardRepo) };
       },
       signals: (instrument: InstrumentId) => {
         const now = clock.now();
@@ -399,14 +435,19 @@ export function createRuntime(cfg: Config, deps: {
           card: cardRepo.bySignal(s.id)?.status ?? null,
         }));
       },
-      suggest: (signalId: string) => d.plan.suggestFromSignal(signalId),
-      preview: (t: Parameters<PlanDesk['previewTicket']>[0]) => d.plan.previewTicket(t),
-      place: (t: Parameters<PlanDesk['placeTicket']>[0], seen?: string) => d.plan.placeTicket(t, seen),
+      suggest: (signalId: string) => {
+        const sig = signals.signal(signalId);
+        return (sig ? deskFor(sig.instrument as InstrumentId) : d).plan.suggestFromSignal(signalId);
+      },
+      preview: (t: Parameters<PlanDesk['previewTicket']>[0]) => deskFor(t.instrument as InstrumentId).plan.previewTicket(t),
+      place: (t: Parameters<PlanDesk['placeTicket']>[0], seen?: string) => deskFor(t.instrument as InstrumentId).plan.placeTicket(t, seen),
       close: async (tradeId: string) => {
         const t = d.store.activeTrades().find((x) => x.id === tradeId);
         if (!t) return { ok: false, message: `no open trade ${tradeId}` };
-        await d.broker.closeTrade(tradeId, 'owner');
-        await d.broker.idle();
+        const td = desks.get(t.venue);
+        if (!td) return { ok: false, message: `no desk for ${t.venue} in this process` };
+        await td.broker.closeTrade(tradeId, 'owner');
+        await td.broker.idle();
         const after = d.store.trade(tradeId);
         return { ok: after?.state === 'closed', message: `Trade ${tradeId} is ${after?.state ?? 'unknown'}.` };
       },
@@ -414,23 +455,39 @@ export function createRuntime(cfg: Config, deps: {
   }
 
   /**
-   * The paper desk (WP-16): paper families' signals become cards that execute on the paper broker; /plan cards wait for
-   * Approve. Paper only, on the first USDT-M venue (perps are what the families trade). Instruments listed later reach
-   * the broker on the next restart.
+   * The desks (WP-16, R5): paper families' signals become cards that execute on a venue's broker; /plan cards wait for
+   * Approve. Paper: one desk per perp venue in VENUES (perps are what the families trade), each on its own paper
+   * venue with that venue's fees, funding interval and order types. Live (R3): Binance USDT-M when it is an execution
+   * venue. All desks share one trading DB. Instruments listed later reach a broker on the next restart.
    */
-  async function startDesk(): Promise<void> {
-    const id = cfg.VENUES.find((v) => VENUE_KINDS[v] === 'usdm');
-    const v = id ? venues.get(id) : undefined;
-    if (!id || !v) return;
-    const instruments = market.instruments(id).filter((i) => i.status === 'trading');
+  async function startDesks(): Promise<void> {
     const store = new BrokerStore(trading.db);
+    for (const id of cfg.VENUES) {
+      const kind = VENUE_KINDS[id];
+      const v = venues.get(id);
+      if (!v || !isPerpKind(kind)) continue;
+      // live mode trades only the execution venues; a non-execution venue gets no desk (paper trades never go into live.db)
+      if (cfg.MODE === 'live' && (!cfg.EXECUTION_VENUES.includes(id) || kind !== 'usdm')) continue;
+      await startDesk(id, kind!, v, store);
+    }
+  }
+
+  async function startDesk(id: string, kind: VenueKind, v: VenueRt, store: BrokerStore): Promise<void> {
+    const instruments = market.instruments(id).filter((i) => i.status === 'trading');
     const live = cfg.MODE === 'live' ? await startLive(id, store) : undefined;
-    const paper = live ? undefined : new PaperExecution({ venue: id, capabilities: binanceVenueCapabilities.usdm, instruments, fees: trading, clock, books: v.data });
+    const capabilities = kind === 'hyperliquid' ? hyperliquidCapabilities : binanceVenueCapabilities.usdm;
+    const paper = live ? undefined : new PaperExecution({ venue: id, capabilities, instruments, fees: trading, clock, books: v.data });
+    // venues without market orders: entries and closes go as IOC limits at a protective price from the mark
+    const referencePrice = async (i: InstrumentId): Promise<Decimal> => {
+      const m = marks.get(i);
+      if (!m) throw new Error(`no mark price for ${i}`);
+      return m.price;
+    };
     const brokerAlert = (code: string, detail: Record<string, unknown>) => {
       log.warn({ code, ...detail }, 'broker alert');
       void alerts?.push({ html: `<b>${code}</b> ${escapeHtml(JSON.stringify(detail)).slice(0, 600)}`, severity: 'high', key: `broker:${code}:${String(detail.tradeId ?? detail.clientId ?? detail.key ?? '')}`, audience: 'owner' });
     };
-    const broker = new TradeBroker({ mode: cfg.MODE, execution: live?.execution ?? paper!, store, clock, instruments, ...(live ? { onAlert: brokerAlert } : {}) });
+    const broker = new TradeBroker({ mode: cfg.MODE, execution: live?.execution ?? paper!, store, clock, instruments, referencePrice, ...(live ? { onAlert: brokerAlert } : {}) });
     // a card's chart draws the levels the plan view prints (the same ids the render and the web chart show)
     const renderer = chartRenderer(cfg.CHART_RENDERER);
     const chart: DeskChart | undefined = renderer && { renderer, levels: (i, t) => overlay(snapshot(snapshotSources, i, t), 'plan').levels };
@@ -473,7 +530,8 @@ export function createRuntime(cfg: Config, deps: {
         };
       },
     });
-    desk = { venue: id, plan, broker, store, guardian, annotator, sources, ...(paper ? { paper } : {}) };
+    const desk: Desk = { venue: id, plan, broker, store, guardian, annotator, sources, ...(paper ? { paper } : {}) };
+    desks.set(id, desk);
     if (live) {
       const rec = new Reconciler({
         broker, execution: live.execution, store, clock, instrumentOf: (s) => market.instrument(`${id}:${s}` as InstrumentId)?.id,
@@ -562,6 +620,7 @@ export function createRuntime(cfg: Config, deps: {
         // no price or no data yet: the brief leaves the instrument out
       }
     }
+    const desk = primary();
     const equity = desk ? accountNumbers(desk.sources, now).equity.toFixed(2) : undefined;
     return renderBrief({ t: now, risk: riskView(), openTrades: desk?.store.activeTrades().length ?? 0, snapshots: snaps, ...(equity ? { equity } : {}) });
   }
@@ -588,7 +647,7 @@ export function createRuntime(cfg: Config, deps: {
   let auditBusy = false;
   /** An instrument's snapshot now, with the open trade's position and plan lines when there is one; throws without data. */
   function positionSnapshot(instrument: InstrumentId, now: number): Snapshot {
-    const d = desk;
+    const d = primary();
     const tr = d?.store.activeTrades().find((t) => tradeInstrument(t) === instrument);
     const v = d && tr ? tradeViews(d.store, tr, tr.cardId ? cardRepo.get(tr.cardId) : undefined, marks.get(instrument)?.price) : undefined;
     return snapshot(v ? { ...snapshotSources, position: () => ({ position: v.position, ...(v.plan ? { plan: v.plan } : {}) }) } : snapshotSources, instrument, now);
@@ -607,6 +666,7 @@ export function createRuntime(cfg: Config, deps: {
   const chatRepo = new ChatRepo(trading.db);
   const chat = {
     async turn(req: { conversationId: string; symbol: string | null; text: string }, send: (event: string, data: unknown) => void): Promise<void> {
+      const desk = primary();
       const venue = desk?.venue ?? venues.keys().next().value ?? '';
       const tools = chatTools({
         market, news: newsRepo, cards: cardRepo, now: () => clock.now(), venue, snapshot: positionSnapshot,
@@ -654,11 +714,21 @@ export function createRuntime(cfg: Config, deps: {
     }
   }
 
+  /** BTC on a venue: the benchmark of its ledger rows */
+  const benchmarkOf = (venue: string): InstrumentId => (VENUE_KINDS[venue] === 'hyperliquid' ? `${venue}:BTC` : `${venue}:BTCUSDT`) as InstrumentId;
+  /** /panic and /halt over every desk; one reconciliation pass per live desk */
+  const allBrokers = { flattenAll: async (reason: 'panic' | 'halt') => { for (const d of desks.values()) await d.broker.flattenAll(reason); } };
+  const reconcileAll = async () => {
+    const mismatches: unknown[] = [];
+    for (const d of desks.values()) if (d.reconcile) mismatches.push(...(await d.reconcile()).mismatches);
+    return { mismatches };
+  };
+
   let ledgerDay = -1;
   /** once a day after 00:10 UTC (and once at startup when that time has passed): stats, gate and kill rules */
   async function ledgerJob(): Promise<void> {
-    if (!desk) return;
-    const d = desk;
+    const d = primary();
+    if (!d) return;
     // the journal (WP-20) runs every minute: closed trades get delay cost, MAE/MFE and plan adherence
     await job('journal', async () => void journalClosedTrades({ store: d.store, cards: cardRepo, market, log }));
     // trading states (drawdown, daily and weekly loss stops) every minute; protective, so it never waits on anything else
@@ -669,10 +739,35 @@ export function createRuntime(cfg: Config, deps: {
     await job('ledger-stats', async () => {
       runLedgerJob({
         market, store: d.store, ledger, signals, families, now, riskPct: trading.riskConfig().config.baseRiskPct,
-        benchmark: `${d.venue}:BTCUSDT` as InstrumentId, reference: backtestReference, log,
+        benchmark: benchmarkOf(d.venue), benchmarkOf, reference: backtestReference, log,
       });
     });
     ledgerDay = day;
+  }
+
+  /**
+   * /plan and the card buttons over the desks: `/plan SYMBOL` goes to the first desk, `/plan venue:SYMBOL` (e.g.
+   * `/plan hyperliquid:ETH`) to that venue's desk; a button goes to the desk of its card's venue.
+   */
+  function telegramDeskCommands(first: Desk) {
+    const byVenue = new Map([...desks].map(([v, d]) => [v, deskCommands(d.plan, v, 'telegram', (i) => market.instrument(i as InstrumentId))]));
+    const fallback = byVenue.get(first.venue)!;
+    return {
+      plan: async (cmd: InboundCommand): Promise<CommandReply | null> => {
+        const sym = cmd.args.trim().split(/\s+/)[0] ?? '';
+        const i = sym.indexOf(':');
+        if (i < 0) return fallback.plan(cmd);
+        const c = byVenue.get(sym.slice(0, i));
+        if (!c) return { html: `No desk for ${escapeHtml(sym.slice(0, i))}; desks: ${[...byVenue.keys()].join(', ')}` };
+        return c.plan({ ...cmd, args: sym.slice(i + 1) });
+      },
+      callback: async (cmd: InboundCommand): Promise<CommandReply> => {
+        const b = parseCardButton(cmd.args);
+        const card = b ? cardRepo.get(b.cardId) : undefined;
+        const c = card ? byVenue.get(splitInstrumentId(card.instrument as InstrumentId).venue) : undefined;
+        return (c ?? fallback).callback(cmd);
+      },
+    };
   }
 
   async function startNotifier(): Promise<void> {
@@ -680,12 +775,16 @@ export function createRuntime(cfg: Config, deps: {
     const notifier = createTelegramNotifier({ token: cfg.TELEGRAM_BOT_TOKEN, ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, allowedChatIds: cfg.TELEGRAM_ALLOWED_CHAT_IDS, clock, log });
     const router = new CommandRouter({ ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, log });
     const provider = {
-      status: async (): Promise<StatusSnapshot> => ({
-        tradingState: trading.tradingState(), mode: cfg.MODE, openTrades: desk?.store.activeTrades().length ?? 0,
-        ...(desk ? (() => { const n = accountNumbers(desk.sources, clock.now()); return { equity: n.equity.toFixed(2), equityCurrency: 'USDT', heatPct: n.heatPct }; })() : {}),
-        feeds: feeds().map((f) => ({ venue: f.venue, connected: f.connected, staleFeeds: f.stale })),
-        jobs: currentJobs(),
-      }),
+      status: async (): Promise<StatusSnapshot> => {
+        const desk = primary();
+        const n = desk ? accountNumbers(desk.sources, clock.now()) : undefined;
+        return {
+          tradingState: trading.tradingState(), mode: cfg.MODE, openTrades: desk?.store.activeTrades().length ?? 0,
+          ...(n ? { equity: n.equity.toFixed(2), equityCurrency: 'USDT', heatPct: n.heatPct } : {}),
+          feeds: feeds().map((f) => ({ venue: f.venue, connected: f.connected, staleFeeds: f.stale })),
+          jobs: currentJobs(),
+        };
+      },
     };
     router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
     router.on('scorecard', async () => ({ html: scorecardHtml(ledger, signals) }), 'family results, gate and kill rules');
@@ -712,17 +811,19 @@ export function createRuntime(cfg: Config, deps: {
     router.on('audit', async (cmd) => {
       const sym = cmd.args.trim().split(/\s+/)[0];
       if (!sym) return { html: 'Usage: /audit SYMBOL (e.g. /audit BTCUSDT)' };
-      const venue = desk?.venue ?? venues.keys().next().value;
+      const venue = primary()?.venue ?? venues.keys().next().value;
       if (!venue) return { html: 'No venue.' };
       const instrument = (sym.includes(':') ? sym : `${venue}:${sym.toUpperCase()}`) as InstrumentId;
       const id = newId('aud', clock.now());
       void job('audit', () => audit(id, instrument));
       return { html: `Audit of ${instrument} started: a bull, a bear and a judge (3 LLM calls).` };
     }, 'bull, bear and judge on a symbol\'s plan view');
+    const desk = primary();
     if (desk) {
-      const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
+      const c = telegramDeskCommands(desk);
       const s = desk.store;
-      const sc = stateCommands({ sources: desk.sources, store: s, now: () => clock.now(), mode: cfg.MODE, broker: desk.broker, ...(desk.reconcile ? { reconcile: desk.reconcile } : {}) });
+      const live = [...desks.values()].some((d) => d.reconcile);
+      const sc = stateCommands({ sources: desk.sources, store: s, now: () => clock.now(), mode: cfg.MODE, broker: allBrokers, ...(live ? { reconcile: reconcileAll } : {}) });
       router.on('halt', sc.halt, 'stop new entries (REDUCING); exits and stops keep working').on('resume', sc.resume, 'back to ACTIVE after /halt or a drawdown stop')
         .on('panic', sc.panic, 'close every trade at market, then HALTED')
         .on('pos', sc.pos, 'open trades: result now, stop and target distances in R');
@@ -759,9 +860,10 @@ export function createRuntime(cfg: Config, deps: {
         market.setUniverse(watchUniverse(id), v.watch, clock.now());
         log.info({ venue: id, watch: v.watch.length }, 'watch list');
         subscribe(id, v);
-        timers.push(setInterval(() => void job(`instruments:${id}`, () => loadInstruments(id, v)), v.data.schedule.exchangeInfoSyncMs));
+        timers.push(setInterval(() => void job(`instruments:${id}`, async () => { await loadInstruments(id, v); await listingDates(id, v); }), v.data.schedule.exchangeInfoSyncMs));
+        if (v.listedAt) void job(`listing-dates:${id}`, () => listingDates(id, v));
       }
-      await startDesk();
+      await startDesks();
       if (cfg.ALPHA_WATCH) {
         const alpha = new BinanceAlphaData({ clock, logger: log });
         const tick = () => job('alpha-watch', () => alphaTick(alpha));
@@ -772,7 +874,7 @@ export function createRuntime(cfg: Config, deps: {
       await loop();
       void derivSync();
       void depthSync();
-      if (desk) { const d = desk; timers.push(setInterval(() => void job(`guardian:${d.venue}`, () => guardianTick(d)), GUARDIAN_MS)); }
+      for (const d of desks.values()) timers.push(setInterval(() => void job(`guardian:${d.venue}`, () => guardianTick(d)), GUARDIAN_MS));
       void ledgerJob();
       timers.push(setInterval(() => void ledgerJob(), 60_000));
       void briefTick();
@@ -786,6 +888,7 @@ export function createRuntime(cfg: Config, deps: {
       }
       timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
       await startNotifier();
+      const first = primary();
       const app = createApp({
         mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
@@ -793,8 +896,10 @@ export function createRuntime(cfg: Config, deps: {
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },
         ...(deps.webDist ? { webDist: deps.webDist } : {}),
         ...(deps.repoRoot ? { testnet: testnetRunner({ repoRoot: deps.repoRoot, log, now: () => clock.now() }) } : {}),
-        ...(desk ? { panic: (actor: string) => panic({ sources: desk!.sources, store: desk!.store, broker: desk!.broker, now: () => clock.now() }, actor) } : {}),
-        ...(desk ? { desk: ticketDesk(desk) } : {}),
+        ...(first ? {
+          panic: (actor: string) => panic({ sources: first.sources, store: first.store, broker: allBrokers, now: () => clock.now() }, actor),
+          desk: ticketDesk(first),
+        } : {}),
       });
       const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];
       server = app.listen(port, host);
@@ -803,7 +908,7 @@ export function createRuntime(cfg: Config, deps: {
     },
     async stop() {
       for (const t of timers) clearInterval(t);
-      desk?.broker.close();
+      for (const d of desks.values()) d.broker.close();
       for (const v of venues.values()) { v.unsub?.(); v.data.close(); }
       hub.stop();
       await new Promise<void>((r) => (server ? server.close(() => r()) : r()));

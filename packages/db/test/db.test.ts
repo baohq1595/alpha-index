@@ -91,6 +91,23 @@ describe('migrations', () => {
     expect((db.prepare('PRAGMA table_info(family_stats)').all() as Array<{ name: string }>).map((c) => c.name)).toContain('detail_json');
     db.close();
   });
+  it('apply trading 0006 on a copy of the 0005 schema: family_stats rows keep their numbers under venue *', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'paper.db');
+    const all = loadMigrations('trading');
+    const old = openDb(path, 'trading', all.slice(0, 5));
+    old.prepare("INSERT INTO families (id, description) VALUES ('f', 'test')").run();
+    old.prepare("INSERT INTO family_versions (id, family_id, params_json, universe, status, created_at, status_changed_at) VALUES ('f@1.0.0','f','{}','perp_core','paper',0,0)").run();
+    old.prepare("INSERT INTO family_stats (family_version_id, as_of_day, n, mean_r, gate_pass, detail_json) VALUES ('f@1.0.0', 86400000, 12, 0.3, 0, '{}')").run();
+    old.close();
+    const db = openDb(path, 'trading', all);
+    expect(schemaVersion(db)).toBe(all.length);
+    expect(db.prepare('SELECT family_version_id, venue, as_of_day, n, mean_r FROM family_stats').all()).toEqual([{ family_version_id: 'f@1.0.0', venue: '*', as_of_day: 86400000, n: 12, mean_r: 0.3 }]);
+    // a venue row for the same day is a separate row
+    db.prepare("INSERT INTO family_stats (family_version_id, venue, as_of_day, n, gate_pass) VALUES ('f@1.0.0', 'hyperliquid', 86400000, 4, 0)").run();
+    expect((db.prepare('SELECT COUNT(*) AS n FROM family_stats').get() as { n: number }).n).toBe(2);
+    db.close();
+  });
   it('apply trading 0005 on a copy of the 0004 schema: the LLM output tables exist and keep their checks', () => {
     const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
     const path = join(dir, 'paper.db');

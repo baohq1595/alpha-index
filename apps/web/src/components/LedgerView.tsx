@@ -58,6 +58,27 @@ function FamilyRow({ f, onChanged }: { f: LedgerFamily; onChanged: () => void })
                   ))}
                 </ul>
                 {s.detail.kill?.reasons.length ? <div className="mt-2 text-amber-300">Why the warning: {s.detail.kill.reasons.join('; ')}</div> : null}
+                {f.venues.length > 0 && (
+                  <>
+                    <div className="mb-1 mt-3 font-semibold text-zinc-300">By venue: a strategy goes live on a venue only when the gate passes on that venue's trades</div>
+                    <table className="text-xs">
+                      <tbody>
+                        {f.venues.map((v) => {
+                          const vc = v.detail.gate?.checks ?? [];
+                          return (
+                            <tr key={v.venue}>
+                              <td className="pr-4 text-zinc-300">{v.venue}</td>
+                              <td className="num pr-4 text-right">{v.n} trades</td>
+                              <td className={`num pr-4 text-right ${v.meanR == null ? '' : v.meanR >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>{r(v.meanR)} R</td>
+                              <td className="num pr-4 text-zinc-400">{r(v.ciLow)} to {r(v.ciHigh)}</td>
+                              <td>{v.gatePass ? <span className="rounded bg-emerald-950 px-1.5 text-emerald-300">passed</span> : <span className="text-zinc-400">{vc.filter((c) => c.pass).length} of {vc.length} checks</span>}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </>
+                )}
               </>
             ) : <div className="text-zinc-500">No closed trades in this database yet. Paper trades appear here after the daily ledger run (00:10 UTC).</div>}
             {f.status === 'research' && (

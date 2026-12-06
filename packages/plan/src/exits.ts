@@ -23,10 +23,13 @@ export interface ExitAction {
   to?: string;
 }
 
-/** Run at the close `t` of a `tf` bar: trail every open trade of a family on that timeframe. */
+/**
+ * Run at the close `t` of a `tf` bar: trail every open trade of a family on that timeframe. Only the broker's own
+ * venue: with a desk per venue (R5) the store holds every venue's trades.
+ */
 export async function manageExits(o: ExitManagerOptions, tf: Tf, t: number): Promise<ExitAction[]> {
   const out: ExitAction[] = [];
-  for (const tr of o.store.activeTrades()) {
+  for (const tr of o.store.activeTrades(o.broker.venue)) {
     if (tr.state !== 'open' || !tr.familyVersionId || !tr.openedAt) continue;
     const fam = o.families.find((f) => f.version === tr.familyVersionId);
     const trail = fam?.exitTemplate.trail;

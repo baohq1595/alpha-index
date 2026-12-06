@@ -108,6 +108,19 @@ export class HyperliquidVenueData implements VenueData {
     return out;
   }
 
+  /**
+   * When the coin was listed on Hyperliquid: the open of its first daily candle (the venue gives no listing time, and
+   * keeps the latest 5,000 candles, which for 1d reaches back past the venue's launch). One request; null when the
+   * coin has no candles. The event-risk listing-age check reads it through a stored listing event.
+   */
+  async listedAt(i: InstrumentId): Promise<number | null> {
+    const coin = this.coinOf(i);
+    const now = this.o.clock.now();
+    await this.charge(W.candleBase + Math.ceil(MAX_CANDLES / W.perCandles));
+    const rows = (await this.info.candleSnapshot({ coin, interval: '1d', startTime: 0, endTime: now })) as HlCandle[];
+    return rows.length ? Math.min(...rows.map((r) => r.t)) : null;
+  }
+
   async funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]> {
     const coin = this.coinOf(i);
     const out: FundingRow[] = [];

@@ -121,6 +121,8 @@ export interface GateCheck {
 
 export interface FamilyStats {
   familyVersionId: string;
+  /** a venue id, or '*' for every venue together */
+  venue: string;
   asOfDay: number;
   n: number;
   meanR: number | null;
@@ -147,6 +149,8 @@ export interface LedgerFamily {
   nTrials: number;
   statusChangedAt: number;
   stats: FamilyStats | null;
+  /** the same statistics on each venue's trades alone (R5: the gate is read per venue) */
+  venues: FamilyStats[];
 }
 
 export interface LedgerResponse {

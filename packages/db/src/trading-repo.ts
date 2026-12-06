@@ -10,6 +10,9 @@ export const DEFAULT_FEES: Array<{ venue: VenueId; liquidity: 'maker' | 'taker';
   { venue: 'binance-usdm', liquidity: 'taker', rate: '0.0005', bnbDiscount: 0.1 },
   { venue: 'binance-spot', liquidity: 'maker', rate: '0.001', bnbDiscount: 0.25 },
   { venue: 'binance-spot', liquidity: 'taker', rate: '0.001', bnbDiscount: 0.25 },
+  // Hyperliquid perps, base tier (docs "Fees", read 6 Dec 2026): taker 0.045%, maker 0.015%; no BNB discount
+  { venue: 'hyperliquid', liquidity: 'maker', rate: '0.00015', bnbDiscount: 0 },
+  { venue: 'hyperliquid', liquidity: 'taker', rate: '0.00045', bnbDiscount: 0 },
 ];
 
 /**

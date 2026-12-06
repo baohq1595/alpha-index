@@ -39,6 +39,12 @@ describe('HyperliquidVenueData (WP-42)', () => {
     expect(await make().assetIndex(BTC)).toBe(3);
   });
 
+  it('listedAt: the open of the first daily candle (no listing time from the venue); null without candles', async () => {
+    const D1 = fixture<Array<{ t: number }>>('candleSnapshot-BTC-1d');
+    expect(await make().listedAt(BTC)).toBe(Math.min(...D1.map((c) => c.t)));
+    expect(await make().listedAt('hyperliquid:ETH' as InstrumentId)).toBeNull();
+  });
+
   it('candles: the forming bar is dropped; quote volume is base volume × typical price', async () => {
     const cs = await make().candles(BTC, '1h', H1[0]!.t, H1.at(-1)!.t);
     expect(cs).toHaveLength(H1.length - 1);

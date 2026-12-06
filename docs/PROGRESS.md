@@ -547,6 +547,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 42 | Hyperliquid `VenueData` (`adapters/venue-hyperliquid`, on `@nktkas/hyperliquid` 0.33.3): instruments from `metaAndAssetCtxs` (coin as symbol, USDC, tick and `priceRule` from `szDecimals`, `kPEPE` → `PEPE`, asset index), candles in 5,000-row pages with the forming bar dropped, hourly funding, OI from the asset contexts (one read cached 10 s), `l2Book`, a request-weight budget; streams: `assetCtxs` + `activeAssetCtx` marks, `candle` with the closed bar derived, `bbo` depth; capabilities; server and backfill wiring (`VENUES=…,hyperliquid`, `--quote USDC`) | Done (code); 30 days of candles is a run item | WP-42 | `VenueData` contract suite and 9 adapter tests on public testnet responses recorded 6 Dec (rounding examples from the docs, weight budget, mark, kline and bbo streams); backfill of BTC, ETH, kPEPE from mainnet with no gaps; scratch server on `VENUES=hyperliquid`: feed connected, candle, deriv and depth jobs green, no stale feed |
 | 43 | Hyperliquid `VenueExecution` (`HyperliquidExecution`): agent-key signing through the SDK, nonces increasing on our clock, cloid = first 16 bytes of sha256(client id), `Alo` / `Ioc` / `Gtc` limits, no market orders (the broker sends IOC at a protective price), stops as market `sl` triggers on the mark with `positionTpsl` size 0 and a limit 10% past the trigger, stops moved with `modify` by cloid, refusals mapped to paper's reasons, `orderUpdates` / `userFills` / `userEvents`; restart by cloid through the broker store; config `HYPERLIQUID_TESTNET` / `HYPERLIQUID_ACCOUNT_ADDRESS` / `HYPERLIQUID_AGENT_KEY`; testnet suite and its own nightly job | Done (code); testnet suite waits for a key | WP-43 | Contract suite, 8 adapter tests and 11 broker and reconciler flows on a fake exchange at the SDK's transport that recovers every signature to the approved agent (IOC entry → stop → target → OPEN, stop triggers on the mark, target as maker, stop moved in place, partial target then stop, post-only refused, lost ack, /panic, short, stream-driven sync, stop cancelled outside); `pnpm testnet-suite adapters/venue-hyperliquid` skips without a key |
 | 44 | Hyperliquid state from the WebSocket first, a REST reconcile pass every 60 s (`HL_RECONCILE_MS`); the address budget: `rateLimit()` reads `userRateLimit` for the account, `AddressBudgetWatch` tells the owner once below 20% left and again only after it has been above 30% | Done (code); the server runs both with the live Hyperliquid desk (WP-46); `kill -9` and the 7-day soak on testnet wait for a key | WP-44 | 6 tests on the fake exchange: a process killed mid-trade comes back from the broker store and one pass (stop fired while down → closed by stop with the venue fills; stop cancelled in the app while down → one new stop, still movable; target filled while down → open quantity follows); budget alert once below 20%, re-armed above 30%, 0 left past the cap |
+| 45 | A paper desk per perp venue (Binance USDT-M and Hyperliquid) on one trading DB: each with its own broker, plan desk, guardian and paper venue (Hyperliquid: no market orders, IOC at a protective price from the mark; hourly funding); fees from `fee_schedule` seed rows (Hyperliquid taker 0.045%, maker 0.015%); ledger rows per family and venue next to every venue together (`family_stats.venue`, migration trading 0006), shown in `/scorecard` and on the Ledger screen; heat, equity and the loss limits over every venue; `/plan venue:SYMBOL`, card buttons and the web ticket routed to the instrument's desk; `/panic` over every desk; Hyperliquid listing dates from the first daily candle | Done | WP-45 | Cross-venue tests (fees per venue, hourly funding on the trade, heat and open loss over both venues); per-venue ledger rows, scorecard lines and families API; migration test (old rows become `*`); exits and the guardian act only on their broker's venue (tests fail without the fix); scratch server on `VENUES=binance-usdm,hyperliquid`: both desks ready, every per-venue job green, a `hyperliquid:BTC` ticket previewed, placed (IOC entry, 0.045% taker fee) and closed |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1625,6 +1626,36 @@ Telegram (the only Approve path) is blocked on the work laptop.
   above 30%. A restart needs nothing but the broker store: cloids map back to client ids, a stop sent by the old
   process can be modified by the new one.
 
+### Paper desk per venue (WP-45, R5)
+
+- **A desk per perp venue.** `MODE=paper`: every perp venue in `VENUES` gets a desk (broker, plan desk, guardian,
+  paper venue). `MODE=live`: Binance USDT-M when it is an execution venue (Hyperliquid live is WP-46). All desks write
+  one trading DB, so equity, heat, the daily and weekly loss limits and the trading state count every venue.
+- **The Hyperliquid paper venue** uses `hyperliquidCapabilities`: no market orders (entries and closes are IOC limits
+  0.5% / 2% through the mark), stops on the mark, hourly funding. Fees are seed rows in `fee_schedule`
+  (`hyperliquid`: taker 0.045%, maker 0.015%, base tier), added to an existing DB on the next start.
+- **Ledger per venue.** `family_stats` has a `venue` column (migration trading 0006; old rows became `*`). The daily
+  job writes one row per family and venue plus `*` (every venue together). Kill rules and the owner's promotion check
+  still read `*`; `/scorecard` adds an "On <venue>" line per venue and the Ledger screen a "By venue" table. The R5
+  rule "a family passes the gate on Hyperliquid paper trades before any live order" reads the `hyperliquid` row
+  (enforced in WP-46). The benchmark of a venue's rows is BTC on that venue.
+- **Routing.** `/plan SYMBOL` goes to the first desk, `/plan hyperliquid:ETH` to that venue's; a card button to its
+  card's venue; the web ticket by the instrument's venue; `/panic` and `/halt` flatten every desk.
+- **Listing dates.** Hyperliquid publishes none, so the listing-age check refused every long. The server now records
+  each watched coin's first daily candle on the venue as its listing (`hyperliquid.firstCandle`), once per coin. For
+  old coins the venue serves back-filled history (BTC's first candle is 2020-08-19, before the venue existed), which
+  can only make a coin look older; a new listing has no back-fill.
+- **Shared-code fixes (R5 rule: each proved by a test that fails without it):**
+  - `manageExits` and the guardian walked every active trade in the store; with two desks each would act on the
+    other venue's trades. Both now take only their broker's venue.
+  - `accountContext` read an open trade's quantity and entry from the trades row, which is written only at close, so
+    open trades never counted in the daily and weekly loss (or in used margin) on any venue. It now reads them from
+    the fills (entries less exits, at the entries' average).
+- **Run items for the owner:** add `hyperliquid` to `VENUES` in the paper desk's `.env` and run the backfill
+  (`pnpm backfill -- --venue hyperliquid --quote USDC --tf 1h,4h,1d`), which builds `perp_core@hyperliquid`; without
+  it every Hyperliquid card gets the 0.5 venue multiplier and the `perp_all` slippage (25 bps), so most fail the
+  cost cap.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1742,8 +1773,8 @@ Work to pick up, roughly in order of importance.
 ## Next work
 
 **R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data), WP-43
-(execution on a fake exchange, testnet suite ready) and WP-44 (60 s reconcile, address budget) done; next WP-45 (paper
-desk per venue). Blocker for every testnet item: a funded Hyperliquid testnet account and an
+(execution on a fake exchange, testnet suite ready), WP-44 (60 s reconcile, address budget) and WP-45 (a paper desk
+per venue, ledger per venue, limits over both) done; next WP-46 (live guard and the trigger gap). Blocker for every testnet item: a funded Hyperliquid testnet account and an
 agent key (owner).
 
 **R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. **The R4 build is finished**: WP-51, WP-36,

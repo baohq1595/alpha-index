@@ -172,13 +172,15 @@ export function accountContext(s: ContextSources, now: number, betaOf: (i: Instr
   const open: OpenPosition[] = active.map((t) => {
     const id = tradeInstrument(t);
     const mark = s.mark(id)?.price;
-    if (mark && t.avgEntry && t.qty && t.riskAmount.gt(0)) {
-      const pnl = (t.side === 'long' ? mark.minus(t.avgEntry) : t.avgEntry.minus(mark)).mul(t.qty);
+    // an active trade's quantity and entry come from its fills (the trades row gets qty and avg_entry only at close)
+    const { qty, entry } = openPosition(s.store.fills(t.id));
+    if (mark && entry && qty.gt(0) && t.riskAmount.gt(0)) {
+      const pnl = (t.side === 'long' ? mark.minus(entry) : entry.minus(mark)).mul(qty);
       const r = pnl.div(t.riskAmount).toNumber();
       if (r < 0) openLossR += -r;
     }
     const lev = t.cardId ? (s.store.db.prepare('SELECT leverage FROM plan_cards WHERE id=?').get(t.cardId) as { leverage: number | null } | undefined)?.leverage : null;
-    if (t.qty && t.avgEntry) margin = margin.plus(t.qty.mul(t.avgEntry).div(lev ?? 1));
+    if (entry && qty.gt(0)) margin = margin.plus(qty.mul(entry).div(lev ?? 1));
     return { instrument: id, side: t.side, riskAmount: t.riskAmount, beta60d: betaOf(id) };
   });
   const loss = (r: number) => Math.max(0, -r + openLossR);
@@ -191,6 +193,16 @@ export function accountContext(s: ContextSources, now: number, betaOf: (i: Instr
       : 0,
     mode: s.accountMode?.() ?? null,
   };
+}
+
+/** What an active trade holds now from its fills: entries less exits, at the entries' average price. */
+function openPosition(fills: Array<{ role: string; qty: Decimal; price: Decimal }>): { qty: Decimal; entry: Decimal | null } {
+  const en = fills.filter((f) => f.role === 'en');
+  const inQty = en.reduce((a, f) => a.plus(f.qty), ZERO);
+  if (inQty.isZero()) return { qty: ZERO, entry: null };
+  const entry = en.reduce((a, f) => a.plus(f.qty.mul(f.price)), ZERO).div(inQty);
+  const out = fills.filter((f) => f.role !== 'en').reduce((a, f) => a.plus(f.qty), ZERO);
+  return { qty: inQty.minus(out), entry };
 }
 
 export const venueOf = (i: InstrumentId) => splitInstrumentId(i).venue;

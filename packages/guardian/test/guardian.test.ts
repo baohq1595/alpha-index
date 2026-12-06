@@ -74,6 +74,17 @@ describe('Guardian: each event kind fires on a fixture, once', () => {
     expect(kinds(await s.g.tick())).toEqual(['stop_near']);
   });
 
+  it('R5: a guardian watches only its broker\'s venue (two desks share one store)', async () => {
+    const s = await setup();
+    s.later();
+    s.setMark('110');
+    // the trade as if another venue's desk had opened it (full id kept, so its mark still resolves)
+    s.store.db.prepare("UPDATE trades SET venue='hyperliquid', symbol=? WHERE id=?").run(I, s.tradeId);
+    expect((await s.g.tick()).fired).toEqual([]);
+    s.store.db.prepare('UPDATE trades SET venue=?, symbol=? WHERE id=?').run(VENUE, 'BTCUSDT', s.tradeId);
+    expect(kinds(await s.g.tick())).toEqual(['target_touched']);
+  });
+
   it('target_touched when the mark reaches a target', async () => {
     const s = await setup();
     s.later();
