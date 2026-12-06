@@ -1546,6 +1546,9 @@ Work to pick up, roughly in order of importance.
 
 ## Next work
 
+**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51 done; next WP-36 (chart vision),
+WP-34 (spot execution), WP-35 (Alpha watch), WP-37 (holder and liquidity checks).
+
 **R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
 `.env`). Next, in order: a place the nightly job can reach Binance from (open item 21; GitHub runners get 451) → a triggered stop on testnet (open
 item 22) → a testnet desk run
