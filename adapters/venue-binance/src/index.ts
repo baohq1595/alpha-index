@@ -7,3 +7,6 @@ export { StreamClient, backoffDelay, DEFAULT_TUNING, type StreamTuning, type WsF
 export { StreamManager } from './stream/manager.ts';
 export { parseStream, topicStream } from './stream/topics.ts';
 export { BinanceArchive, parseArchiveSymbol, ARCHIVE_FILE_BASE, ARCHIVE_LIST_BASE, type BinanceArchiveOptions } from './archive.ts';
+export { SignedClient, BinanceApiError, isBinanceCode, type SignedClientOptions, type CallOptions, type Security, type HttpMethod } from './signed.ts';
+export { BinanceUsdmExecution, type BinanceUsdmExecutionOptions } from './execution.ts';
+export { UserDataStream, type UserStreamOptions, type WsLike } from './user-stream.ts';

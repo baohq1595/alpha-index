@@ -135,6 +135,13 @@ importers:
       ws:
         specifier: ^8.23.1
         version: 8.23.1
+    devDependencies:
+      '@alpha/broker':
+        specifier: workspace:*
+        version: link:../../packages/broker
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../../packages/db
 
   apps/server:
     dependencies:
@@ -189,6 +196,9 @@ importers:
       '@alpha/plan':
         specifier: workspace:*
         version: link:../../packages/plan
+      '@alpha/risk':
+        specifier: workspace:*
+        version: link:../../packages/risk
       '@alpha/signals':
         specifier: workspace:*
         version: link:../../packages/signals

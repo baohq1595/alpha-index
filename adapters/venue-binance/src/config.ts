@@ -3,12 +3,16 @@ import type { VenueCapabilities, VenueSchedule } from '@alpha/core';
 export type BinanceKind = 'usdm' | 'spot';
 /** Stream routes: USDT-M splits public streams into /market (kline, markPrice) and /public (depth). Spot has one. */
 export type StreamRoute = 'market' | 'public';
+/** user data (listenKey) streams: USDT-M moved them to /private (legacy /ws stopped delivering on 2026-04-23) */
+export type PrivateRoute = 'private';
 
 export const VENUE_ID: Record<BinanceKind, string> = { usdm: 'binance-usdm', spot: 'binance-spot' };
 
 interface Endpoints {
   rest: string;
   ws: Record<StreamRoute, string>;
+  /** private WS base for the user-data stream (`${base}/ws/<listenKey>`) */
+  private: string;
 }
 
 const ENDPOINTS: Record<BinanceKind, { live: Endpoints; testnet: Endpoints }> = {
@@ -16,20 +20,26 @@ const ENDPOINTS: Record<BinanceKind, { live: Endpoints; testnet: Endpoints }> = 
     live: {
       rest: 'https://fapi.binance.com',
       ws: { market: 'wss://fstream.binance.com/market/stream', public: 'wss://fstream.binance.com/public/stream' },
+      private: 'wss://fstream.binance.com/private',
     },
+    // S1: the USDT-M general-info page names demo-fapi / demo-fstream as the testnet (keys from demo.binance.com);
+    // the older testnet.binancefuture.com is still referenced elsewhere. The /private path on demo is inferred.
     testnet: {
-      rest: 'https://testnet.binancefuture.com',
-      ws: { market: 'wss://fstream.binancefuture.com/market/stream', public: 'wss://fstream.binancefuture.com/public/stream' },
+      rest: 'https://demo-fapi.binance.com',
+      ws: { market: 'wss://demo-fstream.binance.com/market/stream', public: 'wss://demo-fstream.binance.com/public/stream' },
+      private: 'wss://demo-fstream.binance.com/private',
     },
   },
   spot: {
     live: {
       rest: 'https://api.binance.com',
       ws: { market: 'wss://stream.binance.com:9443/stream', public: 'wss://stream.binance.com:9443/stream' },
+      private: 'wss://stream.binance.com:9443',
     },
     testnet: {
       rest: 'https://testnet.binance.vision',
       ws: { market: 'wss://stream.testnet.binance.vision/stream', public: 'wss://stream.testnet.binance.vision/stream' },
+      private: 'wss://stream.testnet.binance.vision',
     },
   },
 };
