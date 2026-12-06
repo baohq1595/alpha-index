@@ -1,0 +1,20 @@
+{
+  "name": "@alpha/adapter-venue-hyperliquid",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alpha/contract-tests": "workspace:*",
+    "@alpha/core": "workspace:*",
+    "@nktkas/hyperliquid": "0.33.3",
+    "viem": "^2.58.10"
+  },
+  "devDependencies": {
+    "@alpha/broker": "workspace:*",
+    "@alpha/db": "workspace:*",
+    "@alpha/marketdata": "workspace:*"
+  }
+}

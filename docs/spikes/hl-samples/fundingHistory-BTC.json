@@ -1,0 +1,38 @@
+[
+ {
+  "coin": "BTC",
+  "fundingRate": "0.0000125",
+  "premium": "0.0000033409",
+  "time": 1796544000004
+ },
+ {
+  "coin": "BTC",
+  "fundingRate": "0.0000125",
+  "premium": "0.000001336",
+  "time": 1796547600014
+ },
+ {
+  "coin": "BTC",
+  "fundingRate": "0.0000125",
+  "premium": "0.0",
+  "time": 1796551200035
+ },
+ {
+  "coin": "BTC",
+  "fundingRate": "0.0000125",
+  "premium": "0.0",
+  "time": 1796554800001
+ },
+ {
+  "coin": "BTC",
+  "fundingRate": "0.0000125",
+  "premium": "0.0001331936",
+  "time": 1796558400077
+ },
+ {
+  "coin": "BTC",
+  "fundingRate": "0.0000125",
+  "premium": "0.0000033579",
+  "time": 1796562000042
+ }
+]
