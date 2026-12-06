@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-05 (branch `main`, pushed to github.com/baohq1595/alpha-index).
+- Last updated: 2026-12-06 (R3 build on branch `r3`, not merged or pushed yet; `main` pushed to github.com/baohq1595/alpha-index).
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -495,6 +495,12 @@ Checks at the WP-50 commit:
 - Live run on 4 Dec against public Binance data: every API endpoint, the SSE stream and the web page work;
   TA-Lib frames and structure events are written; snapshots render with real numbers.
 
+**R3 (Live perps) build, 6 Dec 2026, branch `r3`** ([`docs/plans/R3.md`](plans/R3.md)): WP-29 to WP-33 are in code and
+tested against a fake Binance USDT-M exchange that follows the documented API. **Nothing has run on the testnet**: the
+key in `.env` is a spot testnet key (`-2015` on both futures hosts); R3 needs a USDT-M futures key from
+demo.binance.com. Live trading is still blocked by the R3 exit: a family promoted by the gate (none passes), a fixed IP
+for the key allow-list, an owner-set starting capital, and 7 green testnet nights. See "Live perps (R3)".
+
 ## Work packages
 
 | WP | What | Status | Commit | Evidence |
@@ -527,6 +533,15 @@ Checks at the WP-50 commit:
 | 19 | Python ledger sidecar (`tools/ledger-sidecar`, uv, numpy/pandas/scipy/statsmodels) recomputes every family statistic from a trading DB read-only, trades rebuilt from fills and funding; `pnpm ledger-check` compares it with the TS ledger read from the same DB (`tools/ledger-check`, `ledgerTrades`, `openDbReadOnly`) | Done | WP-19 | trend@1.0.0 fixture DB (59 trades): 55/55 rows pass (stats within 1e-12 + 1e-9·\|x\|, settings and integers exact), largest difference kurtosis 1.2e-13; bootstrap CI and placebo equal because both use the ledger's seeded draws; DB files byte-identical after the run; a 1e-6 shift fails the check; a tampered `net_r` shows in the reconciliation |
 | 40 | ChartRenderer canvas adapter (`adapters/chart-canvas`, `@napi-rs/canvas`): candles, the plan view's levels in plain words, the plan layer (entry, stop, targets) to PNG; `/plan` cards go to Telegram as a photo with the card as caption; `CHART_RENDERER=canvas\|none` | Done, not tried live | WP-40 | 3 golden PNGs match within a pixel tolerance (0.1% of pixels, ≤ 40 in any 24 px window; a 0.5% stop move, a renamed label and a changed title fail it); ChartRenderer contract suite; desk test: the sent card carries a PNG drawn from its 1d bars, the overlay's level ids and its stored entry/stop/targets; server test: desk → canvas → Telegram adapter → fake Bot API gets `sendPhoto` (multipart) with a 960×540 PNG and the card caption; Linux x64 (Docker `node:24-slim`, amd64): the lockfile installs the prebuilt `linux-x64-gnu` binary with no build and the 3 golden PNGs match the macOS ones with 0 differing pixels |
 | 13 | Scanner families on engine features only, registered in `research` (the owner promotes): `dow`, `htf_candle`, `pattern_4h`, `oi_spike`, `confluence` | Built (5 of 5); no backtest run yet; `pattern_4h` is not a faithful port (no stored candle patterns) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 on Mar-Nov 2025 ETH 4h, two hand-checked; oi_spike: every regime on hand-made inputs, 17 on ETH 1h with synthetic OI; confluence: 31 on Mar-Nov 2025, components agree with the dow and htf_candle families, two hand-checked; lookahead check for every family on real-engine history (OI: synthetic OI and funding); no-indicator check over every family module |
+| 30 | Reconciler (`packages/broker/src/reconciler.ts`): startup, every 30 s, after a user-stream reconnect; protection first (`ensureProtected`), external position → trade + 5% close-position stop, size and orphan checks, mismatch unresolved 5 min → HALTED; restart recovery in `TradeBroker` (`NOT_ON_VENUE` rows re-sent under the same client id, a stop cancelled outside → re-protected, rejected/expired stop → emergency close) | Done (fake venue); testnet run pending | `d0d49dc` | 11 `kill -9` cases on the paper venue (entry lost / filled with the ack lost, stop lost / accepted, target lost, stop cancelled outside, close filled / lost, external position adopted and stopped out, size mismatch halts once after 5 min, orphan cancelled) + 3 on the fake Binance |
+| 31 | `/panic` (HALTED first, then `flattenAll`, time and trades not flat in the reply, audit row), `POST /api/panic` (200 flat, 500 not), live `/resume` from HALTED needs a reconciliation with no mismatch | Done (paper + fake venue); "< 5 s three times on testnet" pending | `2548e94` | desk case: a real paper trade → `/panic` → HALTED, closed `panic`, new card `STATE_HALTED`, live `/resume` refused with a mismatch and accepted clean; API case; panic on the fake Binance cancels stop and target and leaves the venue flat |
+| 29 | Binance USDT-M execution: `SignedClient` (HMAC, server offset, `recvWindow` 5000, `-1021` resync, writes never retried), `BinanceUsdmExecution` (one-way check, isolated margin, leverage, regular orders vs algo stops, idempotent place, fills from `userTrades` with algo-child attribution, positions v3, account mode), `UserDataStream` (`/private` route, keepalive, new key, reconnect, 23 h cut), fake exchange `test/fake-usdm.ts` | Done (fake venue); testnet pending | `984f4fc` | contract suite on the fake; 18 adapter cases (GTX `-5022`, `-4116` after a lost ack, algo params exact, FINISHED → filled with the stop's fills after a restart, 7-day windows, stream mapping and reconnect); 12 bracket flows through `TradeBroker` (stop, target, stop move, lost entry ack, lost stop ack on 503, panic, short, stream-driven sync) |
+| 33 | Live guard at startup (`apps/server/src/live-guard.ts`, `live-desk.ts`): `LIVE_CONFIRM`, `live.db`, owner-set `risk_config` (not `seed`) with capital > 0, testnet/live host match, key restrictions (trade key: no withdrawals, IP allow-list, futures; read key: no withdrawals) on production; every failure listed, any failure stops the process | Done; real-key check pending | `e0cf778` | 4 unit cases (all failures at once, testnet warning, a failed restrictions call fails); `MODE=live` start on a scratch DB refused with the seeded-capital reason before any order path |
+| 32 | `pnpm testnet-suite` (`vitest.testnet.config.ts`, `adapters/venue-binance/testnet/`): contract suite, a bracket with stop move, a reconciliation and `/panic` timed < 5 s, always on the testnet hosts, skips without a key; nightly workflow `.github/workflows/testnet-nightly.yml` (secrets `BINANCE_TESTNET_KEY` / `_SECRET`) | Built; 0 of 7 green nights (no key) | `4ceac92` | runs and skips cleanly with no key |
+| — | `MODE=live` wiring: Binance execution, live `TradeBroker` with owner alerts, reconciler (startup, 30 s, reconnect; `recon_mismatch` → HALTED), 418 ban → HALTED, time and account-mode refresh every 10 min, `PlanDesk` mode `live` (live and live_half families, broker `live`, every card waits for Approve), `/panic` and `/resume` wired | Done; not run against the testnet | `de815b3` | live desk case: a paper family is skipped, a live_half card is pending with Approve/Reject at half the paper risk %, Approve executes |
+| S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
+| S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
+| S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
 | S15 | smartmoneyconcepts stability | Done | `1af693b` | [`docs/spikes/S15.md`](spikes/S15.md) |
 | S16 | Worker throughput | Done | `1af693b` | [`docs/spikes/S16.md`](spikes/S16.md) |
 
@@ -633,6 +648,15 @@ node --import tsx apps/server/src/main.ts   # API on HTTP_BIND, default 127.0.0.
   watches is published as the universe `watch@<venue>`, which the web picker lists.
 - Web dev server: `pnpm --filter @alpha/web dev` (proxies to 127.0.0.1:8790). `VITE_CHART=lightweight` swaps
   the chart library.
+
+Live (R3; testnet first): put a USDT-M **futures** testnet key in `.env` (`BINANCE_TESTNET=true`,
+`BINANCE_TRADE_KEY`, `BINANCE_TRADE_SECRET`; `MODE=live` also needs `LIVE_CONFIRM=I_UNDERSTAND` and the read key pair),
+set the starting capital as a new `risk_config` version, then start the server as above. It runs the live guard and
+stops with the list of failures if any. The testnet suite (never touches production; skips without a key):
+
+```bash
+pnpm testnet-suite                      # RECORD_FIXTURES=1 saves the user-stream events to data/testnet/
+```
 
 Backtest (stop the server first: these write to the same `data/market.db`):
 
@@ -1285,7 +1309,7 @@ Shared by every WP-13 family:
   as an alert.
 - REDUCING blocks new entries in the risk engine (`STATE_REDUCING`); exits, stops and reduce-only orders keep working.
 - `/halt` (ACTIVE → REDUCING), `/resume` (lifts a halt or a drawdown stop; a loss stop lifts only at its period end;
-  paper counts as reconciled, live needs the R3 reconciler), `/pos` (each open trade: result now, stop and target
+  paper counts as reconciled; live runs a reconciliation pass and needs it clean, R3), `/pos` (each open trade: result now, stop and target
   distances in R; flags a trade with no working stop). Actor in the log: `owner:msg<message id>`.
 - `/status` now shows equity and heat (open risk / equity) from the same account numbers.
 - Drawdown is on realised equity (closed trades), like the risk engine's peak; an open loss counts towards the loss
@@ -1326,6 +1350,30 @@ Shared by every WP-13 family:
 - **Owner decision (4 Dec 2026): delisted pairs are history for backtests only, never monitored.** The server's
   watch list keeps only `status = 'trading'` instruments, and `SignalScanner` skips non-trading instruments unless a
   backtest sets `includeDelisted: true` (point-in-time `perp_core` members that died later still count there).
+
+### Live perps (R3)
+
+- Plan and the decisions where the design is silent: [`docs/plans/R3.md`](plans/R3.md). Binance facts: [`docs/spikes/S1-S2.md`](spikes/S1-S2.md).
+- **Venue-neutral first.** Recovery, reconciliation and panic live in `packages/broker` and were tested on
+  `PaperExecution` (the `Crashy` wrapper simulates `kill -9` before or after the venue gets an order). The Binance
+  adapter then passes the same contract suite and the same flows on the fake exchange.
+- **Unknown is not failed.** A write that fails without a Binance error code (network, timeout, HTTP 5xx including
+  503 "unknown error") is thrown; the broker queries it for 10 s and never resends. A Binance refusal (`-5022`,
+  `-2019`, `-4164`, `-2022`, `-2021`, 429, 418) becomes a rejected ack with the paper reason names.
+- **Stops are algo orders** with `clientAlgoId` = our client id, so query and cancel need no symbol. Regular-order
+  query and cancel need the symbol: the live server reads it from the broker store (`orderInstrument`).
+- **A triggered stop's fills** belong to the stop: linked by `ai` / `actualOrderId`; after a restart through
+  `allAlgoOrders`. FINISHED with a filled quantity → `filled`, with none → `expired` (→ emergency rules).
+- **A stop cancelled outside the desk** is replaced at once (`STOP_CANCELLED_OUTSIDE`); a rejected or expired stop
+  closes the trade (`STOP_DEAD`). The first version closed on any dead stop, which also fired on a normal stop move.
+- **External positions** get a reduce-only close-position stop 5% from the mark and become trades
+  (`EXTERNAL_POSITION` alert, synthetic fill `ext-<tradeId>`); the reconciler re-reads positions after protection so a
+  just-closed trade is not adopted again.
+- **The live risk context had two holes**, found by the live desk test: `mode: null` made every live card fail
+  `ACCOUNT_MODE`, and `newLiveEntriesToday` was a constant 0. Both now come from the venue and the live DB.
+- **Live desk scope:** the live process trades only `live` and `live_half` families; every card waits for Approve
+  (TTL 10 min). Paper families keep running in the paper process (its own `paper.db`).
+- **Testnet host:** demo-fapi / demo-fstream (named by the USDT-M general-info page). User data on `/private`.
 
 ## Performance evaluation backlog
 
@@ -1407,8 +1455,23 @@ Work to pick up, roughly in order of importance.
     5 Dec: RSI 30/50/70 allowed when a view prints RSI. 1 of 40
     arguments fell back to the template after quoting "RSI above 50" twice. Options: allow the standard RSI
     thresholds (30, 50, 70) in the number checker, or tell the argue prompt to quote only printed values.
+21. **No USDT-M futures testnet key (R3).** The key in `.env` is a spot testnet key. Every "passes on testnet" item of
+    WP-29 to WP-33 and the S1/S2 live part wait for it.
+22. **Testnet host and paths unconfirmed (S1).** demo-fapi vs testnet.binancefuture.com for algo orders; the demo
+    `/private/ws` path is inferred; which client id the triggered stop's order carries is undocumented.
+23. **Fills read cost on long trades (R3).** `fills` reads every 7-day window since the trade opened, per sync; a
+    30-day trade costs about 25 weight a pass. Fine for a few trades; cache read windows if the desk holds many.
+24. **Funding on live** is stored from `ACCOUNT_UPDATE` (`FUNDING_FEE`, its `S` symbol field since Aug 2026); no
+    backfill from `/fapi/v1/income` after a stream gap yet.
 
 ## Next work
+
+**R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). Next, in order: a USDT-M futures testnet key
+from demo.binance.com in `.env` (`BINANCE_TESTNET=true`, trade key and secret) → `pnpm testnet-suite` with
+`RECORD_FIXTURES=1` (S1/S2 live part, open items 21 to 23) → repository secrets for the nightly job → a testnet desk run
+(`MODE=live`, `BINANCE_TESTNET=true`, after an owner `risk_config` with the starting capital). Going live also needs a
+fixed IP, a gate-promoted family and 7 green nights.
+
 
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
@@ -1451,7 +1514,7 @@ also needs a Binance testnet key and spikes S1 to S3.
   `labelEvent`), the LLM eval suites, gates and reports (`data/replay/`).
 - `packages/signals`: `SignalFamily`, `registerFamilies`, `changeFamilyStatus`, `evaluateFamily`, `SignalScanner`,
   `checkNoLookahead`, `ALL_FAMILIES` (`src/families/`). `packages/db` `SignalRepo` holds families, versions and signals.
-- `packages/broker`: `PaperExecution`, `TradeBroker`, `BrokerStore`, cost model, book-walk fixtures.
+- `packages/broker`: `PaperExecution`, `TradeBroker` (incl. `ensureProtected`, `adoptExternal`), `Reconciler`, `BrokerStore`, cost model, book-walk fixtures.
 - `packages/backtest`: `runBacktest`, `summarize`; `tools/backtest` is its CLI; `tools/backfill/src/analysis-cli.ts`
   is the analysis backfill.
 - `packages/risk`: `checkDraft`, `REJECT_CODES`, `chooseLeverage`, trading states (`transition`, `allows`,
@@ -1467,7 +1530,10 @@ also needs a Binance testnet key and spikes S1 to S3.
   names to adapters (`adapters/llm-gemini`).
 - `adapters/venue-binance`, `adapters/analysis-talib-py`, `adapters/notify-telegram`, `adapters/llm-gemini`: the only places SDKs,
   child processes and venue names may appear (lint enforces it).
-- `apps/server`: composition root (`src/runtime.ts`), HTTP + SSE (`src/http.ts`, `src/sse.ts`).
+- `apps/server`: composition root (`src/runtime.ts`), HTTP + SSE (`src/http.ts`, `src/sse.ts`), live guard and
+  live execution wiring (`src/live-guard.ts`, `src/live-desk.ts`).
+- `adapters/venue-binance` execution (R3): `src/signed.ts`, `src/execution.ts`, `src/user-stream.ts`; fake exchange
+  `test/fake-usdm.ts`; testnet suite `testnet/`.
 - `apps/web`: Vite + React desk; `src/chart/` holds the swappable chart adapters.
 - `apps/analysis-worker`: Python uv project; `tools/ta-fixtures`: fixture recording, cross-check, S15/S16 scripts.
 - `tools/backfill`: the backfill CLI and `unlocks-import` (`src/unlocks-cli.ts`). `tools/contract-tests`: port contract suites and lint-boundary tests.
