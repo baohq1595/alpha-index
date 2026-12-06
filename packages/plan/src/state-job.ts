@@ -86,8 +86,46 @@ export async function riskStateTick(o: {
   return { changes, equity: n.equity, peak: n.peak, drawdownPct: n.drawdownPct, lossTodayR: n.lossTodayR, lossWeekR: n.lossWeekR, heatPct: n.heatPct };
 }
 
-/** /halt, /resume and /pos (owner only; the router enforces it). */
-export function stateCommands(o: { sources: ContextSources; store: BrokerStore; now: () => number; mode: string }) {
+/** What /panic needs from the broker and the reconciler (live desk, R3). */
+export interface PanicDeps {
+  sources: ContextSources;
+  broker?: { flattenAll(reason: 'panic' | 'halt'): Promise<void> };
+  store: BrokerStore;
+  now: () => number;
+  /** wall-clock ms for the timing in the reply (default Date.now) */
+  wallMs?: () => number;
+}
+export interface PanicResult { state: string; flat: boolean; openTrades: number; ms: number; error?: string }
+
+/**
+ * /panic (F3, WP-31): HALTED first, so nothing new can open while it runs, then every active trade is closed
+ * reduce-only at market (unfilled entries are cancelled). The exchange stops stay until each close fills.
+ */
+export async function panic(o: PanicDeps, actor: string): Promise<PanicResult> {
+  const wall = o.wallMs ?? Date.now;
+  const t0 = wall();
+  const risk = new RiskStateStore(o.sources.trading);
+  const t = risk.apply({ kind: 'panic' }, actor, o.now(), o.sources.trading.riskConfig().config);
+  let error: string | undefined;
+  try {
+    await o.broker?.flattenAll('panic');
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  const open = o.store.activeTrades().length;
+  const res: PanicResult = { state: t.state, flat: open === 0, openTrades: open, ms: wall() - t0, ...(error ? { error } : {}) };
+  o.sources.trading.audit(actor, 'panic', res, o.now());
+  return res;
+}
+
+/** /halt, /resume, /panic and /pos (owner only; the router enforces it). */
+export function stateCommands(o: {
+  sources: ContextSources; store: BrokerStore; now: () => number; mode: string;
+  /** the live broker; without it /panic only halts (paper: the paper broker) */
+  broker?: PanicDeps['broker'];
+  /** a reconciliation pass; /resume from HALTED needs one with no mismatch (live). Paper has no account to reconcile. */
+  reconcile?: () => Promise<{ mismatches: unknown[] }>;
+}) {
   const risk = new RiskStateStore(o.sources.trading);
   const actor = (cmd: InboundCommand) => `owner:msg${cmd.messageId}`;
   const reply = (t: Transition, what: string): CommandReply => ({
@@ -101,9 +139,16 @@ export function stateCommands(o: { sources: ContextSources; store: BrokerStore; 
       return reply(t, '/halt');
     },
     async resume(cmd: InboundCommand): Promise<CommandReply> {
-      // paper has no exchange account to reconcile; a live /resume (R3) must pass the reconciler's result here
-      const t = risk.apply({ kind: 'resume', cleanReconciliation: o.mode === 'paper' }, actor(cmd), o.now(), o.sources.trading.riskConfig().config);
+      // paper has no exchange account to reconcile; live runs a reconciliation pass and needs it clean
+      let clean = o.mode === 'paper';
+      if (!clean && o.reconcile) clean = (await o.reconcile().catch(() => ({ mismatches: ['reconcile failed'] }))).mismatches.length === 0;
+      const t = risk.apply({ kind: 'resume', cleanReconciliation: clean }, actor(cmd), o.now(), o.sources.trading.riskConfig().config);
       return reply(t, '/resume');
+    },
+    async panic(cmd: InboundCommand): Promise<CommandReply> {
+      const r = await panic({ sources: o.sources, store: o.store, now: o.now, ...(o.broker ? { broker: o.broker } : {}) }, actor(cmd));
+      const head = r.flat ? `<b>PANIC</b>: flat in ${(r.ms / 1000).toFixed(1)} s` : `<b>PANIC</b>: <b>${r.openTrades} trade(s) not flat</b> after ${(r.ms / 1000).toFixed(1)} s`;
+      return { html: `${head}. Trading state <b>${r.state}</b>; /resume needs a clean reconciliation.${r.error ? ` Error: ${escapeHtml(r.error)}` : ''}` };
     },
     async pos(): Promise<CommandReply> {
       return { html: positionsHtml(o.sources, o.store, o.now()) };

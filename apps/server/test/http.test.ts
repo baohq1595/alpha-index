@@ -19,6 +19,7 @@ let server: Server;
 let base: string;
 let hub: SseHub;
 const clock = new ManualClock(T);
+const panicSeen: string[] = [];
 const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
 
 beforeAll(async () => {
@@ -43,6 +44,7 @@ beforeAll(async () => {
     feeds: () => [{ venue: 'v1', connected: true, lastEventAgeMs: 120, stale: [] }],
     analysisHealthy: () => true,
     ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as 'paper', reason, clock.now()) },
+    panic: async (actor) => { panicSeen.push(actor); return { state: 'HALTED', flat: true, openTrades: 0, ms: 12 }; },
     // a stand-in chat turn: one tool event, one answer
     chat: {
       async turn(req, send) {
@@ -163,5 +165,16 @@ describe('chat (WP-25)', () => {
     const r = await chat({ conversationId: '../etc', text: 'hi' });
     expect(/"conversationId":"(c[0-9a-z]+)"/.exec(await r.text())?.[1]).toMatch(/^c[0-9a-z]+$/);
     expect(await (await get('/api/chat/c1')).json()).toEqual({ conversationId: 'c1', messages: [{ role: 'user', content: 'hi', ts: T }, { role: 'assistant', content: 'hello', ts: T }] });
+  });
+});
+
+
+describe('panic API (WP-31)', () => {
+  it('POST /api/panic needs the token and runs the desk panic as owner:api', async () => {
+    expect((await fetch(`${base}/api/panic`, { method: 'POST' })).status).toBe(401);
+    const r = await fetch(`${base}/api/panic`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ state: 'HALTED', flat: true, openTrades: 0, ms: 12 });
+    expect(panicSeen).toEqual(['owner:api']);
   });
 });

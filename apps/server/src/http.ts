@@ -34,6 +34,8 @@ export interface ServerDeps {
     turn(req: { conversationId: string; symbol: string | null; text: string }, send: (event: string, data: unknown) => void): Promise<void>;
     history(conversationId: string): Array<{ role: 'user' | 'assistant'; content: string; ts: number }>;
   };
+  /** /panic (WP-31): HALTED, then every trade closed at market; absent when the server has no desk */
+  panic?(actor: string): Promise<{ state: string; flat: boolean; openTrades: number; ms: number; error?: string }>;
   /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
   webDist?: string;
 }
@@ -144,6 +146,13 @@ export function createApp(d: ServerDeps): express.Express {
       throw err;
     }
     res.json({ ok: true });
+  });
+
+  // panic (WP-31): same as the owner's /panic; 200 when flat, 500 when a trade is still open
+  app.post('/api/panic', guard, async (_req, res) => {
+    if (!d.panic) throw new HttpError(404, 'NOT_FOUND', 'no desk in this server');
+    const r = await d.panic('owner:api');
+    res.status(r.flat ? 200 : 500).json(r);
   });
 
   // chat (WP-25): POST a question, the answer streams back as server-sent events on the same response
