@@ -17,6 +17,6 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["apps/*/src", "packages/*/src", "adapters/*/src", "tools/*/src", "apps/*/test", "packages/*/test", "adapters/*/test", "tools/*/test"],
+  "include": ["apps/*/src", "packages/*/src", "adapters/*/src", "tools/*/src", "apps/*/test", "packages/*/test", "adapters/*/test", "adapters/*/testnet", "tools/*/test"],
   "exclude": ["apps/web", "**/fixtures/lint/**"]
 }

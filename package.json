@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "testnet-suite": "vitest run --config vitest.testnet.config.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "server": "tsx apps/server/src/main.ts",
     "backfill": "tsx tools/backfill/src/cli.ts",
