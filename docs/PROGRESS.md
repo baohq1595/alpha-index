@@ -1463,8 +1463,11 @@ Work to pick up, roughly in order of importance.
     5 Dec: RSI 30/50/70 allowed when a view prints RSI. 1 of 40
     arguments fell back to the template after quoting "RSI above 50" twice. Options: allow the standard RSI
     thresholds (30, 50, 70) in the number checker, or tell the argue prompt to quote only printed values.
-21. **Nightly testnet job has no secrets (R3).** The futures key is in `.env` (6 Dec); the GitHub job needs
-    `BINANCE_TESTNET_KEY` / `BINANCE_TESTNET_SECRET` as repository secrets before nights count.
+21. **The nightly testnet job cannot run on GitHub-hosted runners (R3).** The secrets are set (6 Dec, in the GitHub
+    environment `BINANCE_TESTNET_KEY`, which the workflow names), but Binance answers GitHub's US runners with HTTP 451
+    "restricted location" on demo-fapi too (run 47642107241). The schedule stays on and fails red every night until
+    the job moves: a launchd job on this Mac (reaches the testnet), or a server outside the US. A self-hosted runner
+    is not advised while the repo is public. 0 of 7 nights.
 22. **A triggered stop is not recorded on testnet (S2).** The suite moves and cancels stops but never triggers one, so
     the event order at trigger and the client id of the triggered order are still undocumented and unrecorded.
 23. **Fills read cost on long trades (R3).** `fills` reads every 7-day window since the trade opened, per sync; a
@@ -1475,7 +1478,7 @@ Work to pick up, roughly in order of importance.
 ## Next work
 
 **R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
-`.env`). Next, in order: repository secrets for the nightly job (open item 21) → a triggered stop on testnet (open
+`.env`). Next, in order: a place the nightly job can reach Binance from (open item 21; GitHub runners get 451) → a triggered stop on testnet (open
 item 22) → a testnet desk run
 (`MODE=live`, `BINANCE_TESTNET=true`, after an owner `risk_config` with the starting capital). Going live also needs a
 fixed IP, a gate-promoted family and 7 green nights.
