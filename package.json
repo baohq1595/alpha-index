@@ -18,6 +18,7 @@
     "backtest": "tsx tools/backtest/src/cli.ts",
     "render-cost": "tsx tools/render-cost/src/cli.ts",
     "replay-eval": "tsx tools/replay-eval/src/cli.ts",
+    "vision-smoke": "tsx tools/vision-smoke/src/cli.ts",
     "unlocks-import": "tsx tools/backfill/src/unlocks-cli.ts",
     "ledger-check": "uv run --frozen --project tools/ledger-sidecar ledger-sidecar check"
   },

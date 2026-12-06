@@ -20,7 +20,7 @@ import { ContextSync } from '@alpha/context';
 import { contextSources } from './context.ts';
 import { buildLlm } from './llm.ts';
 import { chatTools } from './chat.ts';
-import { briefHtml, dueSlot, newsInputs, produceBrief, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type Llm, type NewsIn } from '@alpha/llm';
+import { briefHtml, dueSlot, newsInputs, produceBrief, readChart, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type ImageMime, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { testnetRunner } from './testnet-runs.ts';
 import { liveExecution, runLiveGuard } from './live-desk.ts';
@@ -574,6 +574,14 @@ export function createRuntime(cfg: Config, deps: {
       .filter((m) => m.role === 'user' || (m.role === 'assistant' && m.toolName !== TOOL_CALLS_ROW))
       .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content, ts: m.ts })),
   };
+  // chart vision (WP-36): the plan view of the same snapshot the check runs against
+  const vision = {
+    async read(instrument: InstrumentId, image: { mime: ImageMime; data: Uint8Array }) {
+      const now = clock.now();
+      const s = positionSnapshot(instrument, now);
+      return readChart({ llm, input: { id: newId('vis', now), snapshot: s, view: render(s, 'plan'), image }, log });
+    },
+  };
   async function audit(id: string, instrument: InstrumentId): Promise<void> {
     const now = clock.now();
     const a = auditInput(id, instrument, now);
@@ -729,7 +737,7 @@ export function createRuntime(cfg: Config, deps: {
       timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
       await startNotifier();
       const app = createApp({
-        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat,
+        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },

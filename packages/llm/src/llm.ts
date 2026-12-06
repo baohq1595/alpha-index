@@ -15,6 +15,8 @@ export interface Prompt {
   output?: { jsonSchema: JsonSchema };
   temperature?: number;
   cacheKey?: string;
+  /** how finely the provider samples an attached image (chart vision asks for high) */
+  mediaResolution?: 'low' | 'medium' | 'high';
 }
 
 /** What identifies a run: symbol + eventId make the idempotency key; memoInput (the bucketed rendered input) turns the memo on. */
@@ -164,6 +166,7 @@ export function createLlm(d: LlmDeps): Llm {
         model, system: prompt.system, messages, reasoning: e.reasoning, maxOutputTokens: e.maxOutputTokens,
         ...(prompt.tools ? { tools: prompt.tools } : {}), ...(prompt.output ? { output: prompt.output } : {}),
         ...(prompt.temperature !== undefined ? { temperature: prompt.temperature } : {}), ...(prompt.cacheKey ? { cacheKey: prompt.cacheKey } : {}),
+        ...(prompt.mediaResolution ? { mediaResolution: prompt.mediaResolution } : {}),
       };
       const t0 = performance.now();
       const ts = d.clock.now();

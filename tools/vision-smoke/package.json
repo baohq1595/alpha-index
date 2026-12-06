@@ -1,0 +1,13 @@
+{
+  "name": "@alpha/vision-smoke",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@alpha/adapter-chart-canvas": "workspace:*",
+    "@alpha/core": "workspace:*",
+    "@alpha/db": "workspace:*",
+    "@alpha/llm": "workspace:*",
+    "@alpha/snapshot": "workspace:*"
+  }
+}

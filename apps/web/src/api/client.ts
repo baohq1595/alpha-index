@@ -42,7 +42,7 @@ const BASE_URL = '';
 async function apiGet<T>(path: string, signal?: AbortSignal, init: RequestInit = {}): Promise<T> {
   const res = await fetch(BASE_URL + path, {
     ...init,
-    headers: { Accept: 'application/json', ...authHeaders(), ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Accept: 'application/json', ...authHeaders(), ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...((init.headers as Record<string, string> | undefined) ?? {}) },
     ...(signal ? { signal } : {}),
   });
   if (!res.ok) {
@@ -61,7 +61,13 @@ async function apiGet<T>(path: string, signal?: AbortSignal, init: RequestInit =
   return (await res.json()) as T;
 }
 
+/** What `/api/vision/:instrument` returns (WP-36): the code-checked report, or why the image was declined. */
+export interface ChartReadResponse { ok: boolean; text: string; check?: { flagged: number } }
+
 export const api = {
+  /** chart vision (WP-36): the file itself is the body; the server checks its type from its bytes */
+  readChart: (instrument: string, file: File) =>
+    apiGet<ChartReadResponse>(`/api/vision/${encodeURIComponent(instrument)}`, undefined, { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'image/png' } }),
   health: (signal?: AbortSignal) => apiGet<Health>('/api/health', signal),
   universe: (signal?: AbortSignal) => apiGet<UniverseResponse>('/api/universe', signal),
   candles: (instrument: string, tf: Timeframe, range: { from?: number; to?: number }, signal?: AbortSignal) => {

@@ -52,6 +52,23 @@ export const NewsItemOutput = z.object({
 }).strict();
 export type NewsItemOutput = z.infer<typeof NewsItemOutput>;
 
+/** A chart image read-out (WP-36): prices as printed on the image, checked by code against the snapshot's levels. */
+const readPrice = z.string().regex(/^\d{1,12}(\.\d{1,12})?$/, 'a plain decimal string, e.g. 98450.5');
+export const CHART_LINE_KINDS = ['support', 'resistance', 'entry', 'stop', 'target', 'zone_top', 'zone_bottom', 'other'] as const;
+export const ChartReading = z.object({
+  symbol_seen: z.string().max(30).nullable(),
+  timeframe_seen: z.string().max(10).nullable(),
+  last_price: readPrice.nullable(),
+  lines: z.array(z.object({
+    price: readPrice,
+    what: z.enum(CHART_LINE_KINDS),
+    ref: z.string().regex(/^L[0-9a-f]{1,16}$/).nullable(),
+    note: z.string().max(160),
+  }).strict()).max(12),
+  notes: z.string().max(600),
+}).strict();
+export type ChartReading = z.infer<typeof ChartReading>;
+
 /** The JSON Schema a provider gets for a Zod schema (no `$schema` key: Gemini's responseJsonSchema rejects it). */
 export function jsonSchemaOf(schema: z.ZodType): JsonSchema {
   const { $schema: _drop, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;

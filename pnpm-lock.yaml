@@ -608,6 +608,24 @@ importers:
         specifier: workspace:*
         version: link:../../packages/snapshot
 
+  tools/vision-smoke:
+    dependencies:
+      '@alpha/adapter-chart-canvas':
+        specifier: workspace:*
+        version: link:../../adapters/chart-canvas
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@alpha/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
+      '@alpha/snapshot':
+        specifier: workspace:*
+        version: link:../../packages/snapshot
+
 packages:
 
   '@babel/code-frame@7.29.17':

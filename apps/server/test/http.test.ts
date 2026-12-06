@@ -24,6 +24,7 @@ const clock = new ManualClock(T);
 const panicSeen: string[] = [];
 const ticketSeen: Array<{ t: unknown; seen?: string }> = [];
 const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
+const visionSeen: Array<{ instrument: string; mime: string; bytes: number }> = [];
 
 beforeAll(async () => {
   const market = new MarketRepo(openDb(':memory:', 'market'));
@@ -58,6 +59,8 @@ beforeAll(async () => {
       place: async (t, seen) => { ticketSeen.push({ t, ...(seen ? { seen } : {}) }); return seen === '1' ? { ok: false, message: 'DRIFT' } : { ok: true, message: 'Executed' }; },
       close: async (id) => ({ ok: id === 'trd1', message: id }),
     },
+    // a stand-in chart reader: records what reached it
+    vision: { read: async (instrument, image) => { visionSeen.push({ instrument, mime: image.mime, bytes: image.data.length }); return { ok: true, text: 'Nothing flagged.' }; } },
     // a stand-in chat turn: one tool event, one answer
     chat: {
       async turn(req, send) {
@@ -181,6 +184,29 @@ describe('chat (WP-25)', () => {
   });
 });
 
+
+describe('chart vision API (WP-36)', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const post = (body: Uint8Array, type = 'image/png', path = '/api/vision/v1%3ABTCUSDT', token = TOKEN) =>
+    fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': type }, body });
+  it('an image body reaches the reader with the type taken from its bytes', async () => {
+    const r = await post(PNG, 'image/jpeg');
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, text: 'Nothing flagged.' });
+    expect(visionSeen.at(-1)).toEqual({ instrument: 'v1:BTCUSDT', mime: 'image/png', bytes: 11 });
+  });
+  it('refuses a body that is not an image, an unknown instrument, a body over 4 MB and a missing token', async () => {
+    const n = visionSeen.length;
+    expect((await post(new Uint8Array([1, 2, 3]))).status).toBe(400);
+    expect((await post(PNG, 'text/plain')).status).toBe(400);
+    expect((await post(PNG, 'image/png', '/api/vision/v1%3AETHUSDT')).status).toBe(404);
+    const big = new Uint8Array(4 * 1024 * 1024 + 10);
+    big.set(PNG);
+    expect((await post(big)).status).toBe(413);
+    expect((await post(PNG, 'image/png', '/api/vision/v1%3ABTCUSDT', 'wrong')).status).toBe(401);
+    expect(visionSeen.length).toBe(n);
+  });
+});
 
 describe('panic API (WP-31)', () => {
   it('POST /api/panic needs the token and runs the desk panic as owner:api', async () => {

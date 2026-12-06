@@ -4,6 +4,7 @@ import { AppError, isTf, toCanonical, type Clock, type InstrumentId, type Logger
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { Ticket, TicketPrice } from '@alpha/plan';
+import { IMAGE_MIMES, MAX_IMAGE_BYTES, sniffImage, type ImageMime } from '@alpha/llm';
 import type { SseHub } from './sse.ts';
 import type { TestnetRunner } from './testnet-runs.ts';
 
@@ -35,6 +36,13 @@ export interface ServerDeps {
   chat?: {
     turn(req: { conversationId: string; symbol: string | null; text: string }, send: (event: string, data: unknown) => void): Promise<void>;
     history(conversationId: string): Array<{ role: 'user' | 'assistant'; content: string; ts: number }>;
+  };
+  /**
+   * Chart vision (WP-36): the owner uploads a chart image of an instrument; the model reads its prices and code checks
+   * each against the snapshot's levels. Absent when the server has no LLM wiring.
+   */
+  vision?: {
+    read(instrument: InstrumentId, image: { mime: ImageMime; data: Uint8Array }): Promise<unknown>;
   };
   /** /panic (WP-31): HALTED, then every trade closed at market; absent when the server has no desk */
   panic?(actor: string): Promise<{ state: string; flat: boolean; openTrades: number; ms: number; error?: string }>;
@@ -213,6 +221,17 @@ export function createApp(d: ServerDeps): express.Express {
     res.json({ name, text });
   });
 
+  // chart vision (WP-36): the body is the image itself (image/png, image/jpeg or image/webp, at most 4 MB)
+  app.post('/api/vision/:instrument', guard, express.raw({ type: [...IMAGE_MIMES], limit: MAX_IMAGE_BYTES }), async (req, res) => {
+    if (!d.vision) throw new HttpError(404, 'NOT_FOUND', 'chart vision is not wired in this server');
+    const id = instrumentParam(req);
+    if (!d.market.instrument(id)) throw new HttpError(404, 'NOT_FOUND', `unknown instrument ${id}`);
+    const data = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : new Uint8Array();
+    const mime = sniffImage(data);
+    if (!mime) throw new HttpError(400, 'BAD_IMAGE', 'send a PNG, JPEG or WebP image as the body');
+    res.json(await d.vision.read(id, { mime, data }));
+  });
+
   // chat (WP-25): POST a question, the answer streams back as server-sent events on the same response
   const CONV = /^[A-Za-z0-9_-]{1,64}$/;
   app.post('/api/chat', guard, async (req, res) => {
@@ -283,6 +302,7 @@ export function createApp(d: ServerDeps): express.Express {
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) return res.status(err.status).json({ code: err.code, message: err.message });
+    if ((err as { status?: number }).status === 413) return res.status(413).json({ code: 'TOO_LARGE', message: 'the body is too large' });
     d.log.error({ err }, 'http handler failed');
     res.status(500).json({ code: 'INTERNAL', message: 'internal error' });
   });

@@ -68,6 +68,7 @@ export function toGeminiRequest(req: LlmRequest): GeminiRequest {
     thinkingConfig: { thinkingLevel: thinkingLevel(req.model, req.reasoning), includeThoughts: false },
   };
   if (req.temperature !== undefined) config.temperature = req.temperature;
+  if (req.mediaResolution) config.mediaResolution = `MEDIA_RESOLUTION_${req.mediaResolution.toUpperCase()}`;
   if (req.output) {
     config.responseMimeType = 'application/json';
     config.responseJsonSchema = req.output.jsonSchema;

@@ -9,3 +9,4 @@ export * from './features/brief.ts';
 export * from './features/audit.ts';
 export * from './features/news.ts';
 export * from './features/chat.ts';
+export * from './features/vision.ts';

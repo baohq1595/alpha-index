@@ -23,6 +23,8 @@ export interface LlmRequest {
   maxOutputTokens: number;
   temperature?: number;
   cacheKey?: string;
+  /** how finely an attached image is sampled; adapters without the control ignore it */
+  mediaResolution?: 'low' | 'medium' | 'high';
 }
 export interface LlmResponse {
   text: string;

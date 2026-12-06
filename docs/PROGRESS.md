@@ -540,6 +540,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 32 | `pnpm testnet-suite` (`vitest.testnet.config.ts`, `adapters/venue-binance/testnet/`): contract suite, a bracket with stop move, a reconciliation and `/panic` timed < 5 s, always on the testnet hosts, skips without a key; nightly workflow `.github/workflows/testnet-nightly.yml` (secrets `BINANCE_TESTNET_KEY` / `_SECRET`) | Built; runs from the web desk's Testnet page on this Mac (GitHub runners get 451); 1 of 7 green days (6 Dec) | `4ceac92` | runs and skips cleanly with no key; on the testnet: contract suite, bracket + stop move + reconcile + panic; flattens the test symbol before and after, so a failed run leaves no position |
 | — | `MODE=live` wiring: Binance execution, live `TradeBroker` with owner alerts, reconciler (startup, 30 s, reconnect; `recon_mismatch` → HALTED), 418 ban → HALTED, time and account-mode refresh every 10 min, `PlanDesk` mode `live` (live and live_half families, broker `live`, every card waits for Approve), `/panic` and `/resume` wired | Done; not run against the testnet | `de815b3` | live desk case: a paper family is skipped, a live_half card is pending with Approve/Reject at half the paper risk %, Approve executes |
 | 51 | Candle patterns: market migration 0004 (`ta_frames.patterns_json`), `putFrame` stores the worker's `CDL*` names, `patternsAsOf`; `ClosedBars.patterns` filtered to the family's frozen `patterns` allow-list; render 8 `candles:` line from a shown list per analysis version; grey chart markers | Done | WP-51 | adapter test on the real worker: stored names equal the TA-Lib fixture on 8 steps; a family without a list sees `[]`, with a list only its names; no current family lists patterns; goldens at render 8 |
+| 36 | Chart vision on uploads: `visionSpec` (plan view + image, `mediaResolution: high`, `ChartReading` schema), `checkChart` (every read price against every snapshot level), `POST /api/vision/:instrument` (image body, type from its bytes, 4 MB), **Chart** button in the copilot dock, `pnpm vision-smoke` | Done | WP-36 | 7 vision tests (match, no level, wrong ref, far last price, other symbol, retry, cap, memo), 2 HTTP tests; one Vertex call on a synthetic chart: support matched, off-level stop flagged, $0.0012 |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1444,6 +1445,25 @@ Telegram (the only Approve path) is blocked on the work laptop.
   the view prints is what the chart shows.
 - Goldens and three older tests moved to `render_v=8`.
 
+### Chart vision (WP-36, R4)
+
+- **The model's prices are read-outs, never inputs.** It gets the plan view (levels as refs and % distances, no
+  absolute prices, so it has to read the axis) and the image, and returns the symbol, timeframe and last price it
+  sees, up to 12 horizontal prices (support, resistance, entry, stop, target, zone edges, other) with the ref it
+  thinks each is, and up to 3 sentences of geometry notes.
+- **Code checks every price** against every level of the snapshot, not only the 8 the view prints. Tolerance is
+  max(0.3%, 0.25 × the 1h ATR%) (`VISION_TOLERANCE`). A price with no level inside it is flagged (`no_level`), and so is
+  a named ref that is not inside it (`wrong_ref`), a last price more than 1% from px_ref (an old chart or another
+  market), and a chart that names another symbol. Matched prices are reported with the level's own price, rendered
+  by code.
+- **Upload:** `POST /api/vision/:instrument` with the image as the body (PNG, JPEG or WebP, 4 MB). The type comes from
+  the first bytes, not the header. The web copilot dock has a **Chart** button; the report shows in the dock, red
+  when anything is flagged. Telegram photos are not wired (the notifier does not receive images).
+- `LlmRequest.mediaResolution` (new, optional): Gemini maps it to `MEDIA_RESOLUTION_HIGH`; other adapters ignore it.
+- Budget: the `charts` budget ($0.15 and 40 images a day). The same image on the same view is a memo hit.
+- Smoke on Vertex (6 Dec, one call, $0.0012): support at 98,000 matched, a plan stop at 97,000 flagged. A resistance
+  above the chart's range, drawn only as an arrow note, was not listed as a line.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1465,6 +1485,9 @@ worked in a separate evaluation session. Each line gives the question and what i
 9. **A faithful `pattern_4h` is now possible** (WP-51 stores the `CDL*` names). A `pattern_4h@2.0.0` listing the
    old scanner's patterns is a new trial; it needs the 4h pattern backfill and its own backtest before anyone
    decides whether it beats `@1.0.0`.
+10. **Chart vision accuracy** (design gate: Wilson lower bound > 50%, long/short gap < 10 pp). Needs a labelled set
+   of real chart uploads; one synthetic smoke call says nothing about accuracy. Cost estimate and owner approval
+   first.
 
 ## Open items and known issues
 
@@ -1546,7 +1569,7 @@ Work to pick up, roughly in order of importance.
 
 ## Next work
 
-**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51 done; next WP-36 (chart vision),
+**R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. WP-51 and WP-36 done; next
 WP-34 (spot execution), WP-35 (Alpha watch), WP-37 (holder and liquidity checks).
 
 **R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
