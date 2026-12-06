@@ -594,7 +594,7 @@ commit that adds this section):
 
 - [x] `trend@1.0.0` backtest report stored (net R, CI, placebo, DSR, 2× costs): run of 5 Dec 2026 in
   `data/backtests/trend_1.0.0_2021-01-01_2026-12-04_*` (gate FAIL, 4 of 6 checks; see "Backtests, 5 Dec 2026").
-- [ ] Paper desk ran 4 weeks with no manual DB edits. Needs an always-on host with Telegram (S10).
+- [ ] Paper desk ran 4 weeks with no manual DB edits. Running on this Mac since 6 Dec 2026 (S10), `trend@1.0.0` on paper.
 - [ ] At least 100 paper trades for trend, or a written decision to extend the paper window.
 - [x] Ledger numbers match the Python sidecar (WP-19, on the fixture DB; rerun on the paper DB at exit).
 - [x] Every risk rejection code fired at least once in tests (`packages/risk/test/check.test.ts`). Daily and weekly
@@ -626,6 +626,8 @@ node --import tsx apps/server/src/main.ts   # API on HTTP_BIND, default 127.0.0.
 ```
 
 - Without Telegram set up, put `NOTIFIERS=` (empty) in `.env`.
+- The local paper desk (S10): `NOTIFIERS= nohup caffeinate -i node --import tsx apps/server/src/main.ts >>
+  data/logs/server-local.log 2>&1 &`; stop with `pkill -f "apps/server/src/main.ts"`.
 - Every `/api` and `/stream` request needs `Authorization: Bearer $ADMIN_TOKEN`; the web desk asks for it once.
 - Until the backfill has built `perp_core@binance-usdm`, the server watches only BTCUSDT and ETHUSDT. What it
   watches is published as the universe `watch@<venue>`, which the web picker lists.
@@ -1431,8 +1433,11 @@ needs things this laptop does not have:
 - the always-on host (S10): 14 days of LLM spend and 200 sampled live outputs, the R2 exit items;
 - a live news source (S5).
 
-S10 was held until the R2 build was finished; it is the next decision. After it, R3 (live perps, WP-29 to WP-33)
-needs a Binance testnet key and spikes S1 to S3.
+**S10 decided 6 Dec 2026: the desk runs on this Mac for now** ([`docs/spikes/S10.md`](spikes/S10.md)). The paper
+desk started at 08:30 UTC with Telegram off (blocked here), the LLM layer off, and `trend@1.0.0` moved to paper (the
+only family on paper). Its first scan is the 00:00 UTC daily close. Telegram items in the R0 and R1 exits still need
+a machine outside the proxy; R3 needs a fixed IP and the latency check before WP-33. R3 (live perps, WP-29 to WP-33)
+also needs a Binance testnet key and spikes S1 to S3.
 
 ## Repository map
 
