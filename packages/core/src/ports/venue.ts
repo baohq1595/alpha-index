@@ -170,6 +170,8 @@ export interface VenueExecution {
   query(clientId: string): Promise<OrderState | null>;
   positions(): Promise<PositionState[]>;
   openOrders(): Promise<OrderState[]>;
-  fills(since: number): Promise<Fill[]>;
+  /** Fills since `since`. Venues that read fills per symbol (Binance) use `instrument`; without it they read the
+   *  symbols that have open orders or positions. */
+  fills(since: number, instrument?: InstrumentId): Promise<Fill[]>;
   userStream(onEvent: (e: VenueEvent) => void): Unsubscribe;
 }

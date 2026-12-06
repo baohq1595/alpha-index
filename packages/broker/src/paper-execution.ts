@@ -201,8 +201,8 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
     return [...this.orders.values()].filter(isOpen).map((r) => ({ ...r.state }));
   }
 
-  async fills(since: number): Promise<PaperFill[]> {
-    return this.allFills.filter((f) => f.ts >= since).map((f) => ({ ...f }));
+  async fills(since: number, instrument?: InstrumentId): Promise<PaperFill[]> {
+    return this.allFills.filter((f) => f.ts >= since && (!instrument || f.instrument === instrument)).map((f) => ({ ...f }));
   }
 
   userStream(onEvent: (e: VenueEvent) => void): Unsubscribe {

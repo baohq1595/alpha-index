@@ -1,6 +1,6 @@
 import {
   AppError, D, ZERO, floorToStep, instrumentId, newId,
-  type Clock, type Decimal, type Fill, type Instrument, type InstrumentId, type OrderIntent, type OrderRole, type OrderState,
+  type Clock, type Decimal, type Fill, type Instrument, type InstrumentId, type OrderIntent, type OrderRole, type OrderState, type PositionState,
   type Side, type VenueEvent, type VenueExecution, type VenueId,
 } from '@alpha/core';
 import { roundPriceForSide } from './book.ts';
@@ -25,6 +25,9 @@ export interface PlanCardInput {
   cardId?: string;
   familyVersionId?: string;
 }
+
+/** What ensureProtected did: nothing needed, a stop re-created, a close (re)sent, or the trade is flat. */
+export type EnsureResult = 'ok' | 'stop_placed' | 'closing' | 'flat';
 
 export interface TradeBrokerOptions {
   mode: 'paper' | 'live';
@@ -127,6 +130,28 @@ export class TradeBroker {
     });
   }
 
+  /**
+   * Restart recovery and reconciliation (WP-30): an active trade with an open position gets a working stop before
+   * anything else; one that never reached OPEN also gets its targets. Emergency trades are closed again instead.
+   */
+  ensureProtected(tradeId: string, hasPosition = true): Promise<EnsureResult> {
+    return this.serial(() => this.doEnsure(tradeId, hasPosition));
+  }
+
+  /**
+   * A position on the venue with no local trade (reconciler): record it as an `external` trade, entry at the venue's
+   * entry price, and protect it with a stop at `stopPrice`. Returns the new trade id.
+   */
+  adoptExternal(p: PositionState, stopPrice: Decimal): Promise<string> {
+    return this.serial(() => this.doAdopt(p, stopPrice));
+  }
+
+  /** Open quantity of a trade from its stored fills (entry minus exits). */
+  openQty(tradeId: string): Decimal {
+    const fills = this.store.fills(tradeId);
+    return sumQty(fills.filter((f) => f.role === 'en')).minus(sumQty(fills.filter((f) => f.role !== 'en')));
+  }
+
   /** Pull orders and fills for one trade from the venue and advance its state. */
   sync(tradeId: string): Promise<void> {
     return this.serial(() => this.doSync(tradeId));
@@ -186,7 +211,7 @@ export class TradeBroker {
     }
     const since = Math.min(...orders.map((o) => o.createdAt));
     const byClient = new Map(orders.map((o) => [o.clientId, o]));
-    for (const f of (await this.x.fills(since)) as FillWithMid[]) {
+    for (const f of (await this.x.fills(since, this.instrumentFor(t.symbol).id)) as FillWithMid[]) {
       const o = byClient.get(f.clientId);
       if (o) this.store.insertFill(o.id, f, f.midAtDecision ?? this.midByClientId.get(f.clientId));
     }
@@ -207,13 +232,30 @@ export class TradeBroker {
       }
       return;
     }
-    if (entryQty.gt(0) && entriesDone && exitQty.gte(entryQty)) await this.finalize(t, fresh, fills);
+    if (entryQty.gt(0) && entriesDone && exitQty.gte(entryQty)) {
+      await this.finalize(t, fresh, fills);
+      return;
+    }
+    // the protective stop died while the position is open (rejected or expired at trigger, cancelled outside the
+    // desk): close reduce-only at once and alert (design: Perp bracket sequence, Failure handling)
+    if (t.state === 'open' && entryQty.gt(exitQty)) {
+      const stops = fresh.filter((o) => o.role === 'sl');
+      const last = stops.at(-1);
+      if (last && stops.every((o) => isTerminal(o.state)) && STOP_DEAD.has(last.state)) {
+        if (last.state === 'cancelled') {
+          // cancelled outside the desk (exchange app): put a stop back at once
+          this.alert('STOP_CANCELLED_OUTSIDE', { tradeId, clientId: last.clientId });
+          await this.reprotect(t, entryQty.minus(exitQty), stops);
+        } else {
+          await this.emergency(t, last.clientId, 'STOP_DEAD');
+        }
+      }
+    }
   }
 
   /** First entry fill: stop, confirm it, targets, then OPEN; an unconfirmed stop → emergency close. */
   private async protect(t: TradeRow, entryQty: Decimal, fills: FillRow[]): Promise<void> {
     const inst = this.instrumentFor(t.symbol);
-    const caps = this.x.capabilities;
     this.store.setTradeState(t.id, 'protecting', { openedAt: fills.find((f) => f.role === 'en')!.ts });
     const exitSide = t.side === 'long' ? 'sell' : 'buy';
     const card = this.cardOf(t.id);
@@ -223,14 +265,23 @@ export class TradeBroker {
       await this.emergency(t, stop.clientId, 'STOP_NOT_CONFIRMED');
       return;
     }
-    const targets = card.targetPrices;
+    await this.placeTargets(t, inst, entryQty, card.targetPrices);
+    this.store.setTradeState(t.id, 'open');
+  }
+
+  /** Reduce-only targets sized to the filled entry: tp1 takes 1/n, the last takes what is left. Skips roles already placed. */
+  private async placeTargets(t: TradeRow, inst: Instrument, entryQty: Decimal, targets: Decimal[]): Promise<void> {
+    const caps = this.x.capabilities;
+    const exitSide = t.side === 'long' ? 'sell' : 'buy';
+    // a target row lost in a crash (never reached the venue) is sent again under the same client id
+    const placed = new Set(this.store.orders(t.id).filter((o) => (o.role === 'tp1' || o.role === 'tp2') && !(o.state === 'rejected' && o.lastError === 'NOT_ON_VENUE')).map((o) => o.role));
     let left = entryQty;
     for (let k = 0; k < targets.length; k++) {
       const last = k === targets.length - 1;
       const q = last ? left : floorToStep(entryQty.div(targets.length), inst.stepSize);
       left = left.minus(q);
-      if (q.lte(0)) continue;
       const role: OrderRole = k === 0 ? 'tp1' : 'tp2';
+      if (q.lte(0) || placed.has(role)) continue;
       const intent: OrderIntent = {
         clientId: this.clientId(t.id, role, 1), instrument: inst.id, role, side: exitSide, type: 'limit', qty: q,
         price: roundPriceForSide(exitSide, targets[k]!, inst.tickSize), tif: caps.postOnly ? 'GTX' : 'GTC', reduceOnly: caps.reduceOnly, closePosition: false,
@@ -238,7 +289,6 @@ export class TradeBroker {
       const a = await this.send(intent);
       if (a.state === 'rejected') this.alert('TARGET_REJECTED', { tradeId: t.id, clientId: intent.clientId, reason: a.reason });
     }
-    this.store.setTradeState(t.id, 'open');
   }
 
   private stopIntent(tradeId: string, inst: Instrument, side: 'buy' | 'sell', price: Decimal, qty: Decimal, seq: number): OrderIntent {
@@ -281,6 +331,84 @@ export class TradeBroker {
     } catch {
       // alerted in sendClose; the trade stays 'emergency' for the owner and the reconciler
     }
+  }
+
+  /** `hasPosition` false (the venue is flat on this instrument): only drop lost orders and sync, never place a stop. */
+  private async doEnsure(tradeId: string, hasPosition = true): Promise<EnsureResult> {
+    if (!this.store.trade(tradeId)) return 'flat';
+    // orders the venue never received (lost in a crash between the DB write and the send) are dead, not pending
+    for (const o of this.store.orders(tradeId)) {
+      if (o.state !== 'intent' && o.state !== 'submitting' && o.state !== 'unknown') continue;
+      const q = await this.x.query(o.clientId).catch(() => undefined);
+      if (q === null) this.store.setOrderState(o.clientId, 'rejected', this.clock.now(), 'NOT_ON_VENUE');
+    }
+    await this.doSync(tradeId);
+    const t = this.store.trade(tradeId);
+    if (!t || !this.isActive(t.state)) return 'flat';
+    if (!hasPosition) return 'ok';
+    const open = this.openQty(tradeId);
+    if (open.lte(0)) return 'flat';
+    const orders = this.store.orders(tradeId);
+    if (t.state === 'emergency' || t.state === 'exiting') {
+      if (!orders.some((o) => o.role === 'x' && !isTerminal(o.state))) {
+        await this.sendClose(t, t.state === 'emergency' ? 'emergency' : (t.exitReason ?? 'rule')).catch(() => undefined);
+        await this.doSync(tradeId);
+      }
+      return 'closing';
+    }
+    const inst = this.instrumentFor(t.symbol);
+    const card = this.cardOf(tradeId);
+    let result: EnsureResult = 'ok';
+    const stops = orders.filter((o) => o.role === 'sl');
+    if (!stops.some((o) => STOP_OK.has(o.state))) {
+      if (t.state === 'entering') this.store.setTradeState(tradeId, 'protecting', { openedAt: this.store.fills(tradeId)[0]?.ts ?? this.clock.now() });
+      if (!(await this.reprotect(t, open, stops))) return 'closing';
+      result = 'stop_placed';
+    }
+    const cur = this.store.trade(tradeId)!;
+    if (cur.state === 'protecting' || cur.state === 'entering') {
+      await this.placeTargets(cur, inst, sumQty(this.store.fills(tradeId).filter((f) => f.role === 'en')), card.targetPrices);
+      this.store.setTradeState(tradeId, 'open');
+    }
+    return result;
+  }
+
+  /** Place a new stop at the stop of record (the last one that reached the venue, else the card's); unconfirmed → emergency. */
+  private async reprotect(t: TradeRow, open: Decimal, stops: OrderRow[]): Promise<boolean> {
+    const inst = this.instrumentFor(t.symbol);
+    const exitSide = t.side === 'long' ? 'sell' : 'buy';
+    const price = stops.filter((o) => o.triggerPrice && o.state !== 'rejected').at(-1)?.triggerPrice ?? this.cardOf(t.id).stopPrice;
+    const stop = this.stopIntent(t.id, inst, exitSide, price, open, stops.length + 1);
+    this.store.audit('broker', 'stop.recreate', { tradeId: t.id, clientId: stop.clientId, triggerPrice: stop.triggerPrice }, this.clock.now());
+    const ack = await this.send(stop);
+    if (await this.confirmStop(stop.clientId, ack)) return true;
+    await this.emergency(this.store.trade(t.id)!, stop.clientId, 'STOP_NOT_CONFIRMED');
+    return false;
+  }
+
+  private async doAdopt(p: PositionState, stopPrice: Decimal): Promise<string> {
+    const inst = this.instruments.get(p.instrument);
+    if (!inst) throw new AppError('UNKNOWN_INSTRUMENT', `${p.instrument} on ${this.venue}`);
+    const now = this.clock.now();
+    const tradeId = newId('trd', now);
+    const side = p.qty.gt(0) ? 'long' : 'short';
+    const qty = p.qty.abs();
+    const entry: OrderIntent = {
+      clientId: this.clientId(tradeId, 'en', 1), instrument: inst.id, role: 'en', side: side === 'long' ? 'buy' : 'sell', type: 'market', qty,
+      reduceOnly: false, closePosition: false,
+    };
+    const card = { symbol: inst.venueSymbol, side, entryPrice: p.entryPrice, stopPrice, targetPrices: [] as Decimal[], qty, external: true };
+    this.store.insertTradeWithOrder({
+      id: tradeId, symbol: inst.venueSymbol, venue: this.venue, side, state: 'entering', riskAmount: qty.mul(p.entryPrice.minus(stopPrice).abs()),
+    }, entry, now);
+    this.store.audit('broker', 'trade.open', { tradeId, mode: this.mode, card }, now);
+    this.store.audit('broker', 'trade.adopt', { tradeId, instrument: inst.id, qty: p.qty, entryPrice: p.entryPrice, stopPrice }, now);
+    const orderId = this.store.orderByClientId(entry.clientId)!.id;
+    this.store.insertFill(orderId, { id: `ext-${tradeId}`, price: p.entryPrice, qty, fee: ZERO, feeAsset: inst.settle, isMaker: false, ts: now });
+    this.store.setOrderState(entry.clientId, 'filled', now, 'EXTERNAL_POSITION');
+    this.alert('EXTERNAL_POSITION', { tradeId, instrument: inst.id, qty: p.qty.toFixed(), stopPrice: stopPrice.toFixed() });
+    await this.doEnsure(tradeId);
+    return tradeId;
   }
 
   private async doMoveStop(tradeId: string, newStop: Decimal): Promise<void> {

@@ -215,4 +215,25 @@ describe('TradeBroker on paper', () => {
     await broker.openTrade(card());
     await expect(broker.openTrade(card())).rejects.toThrow(/TRADE_ALREADY_OPEN/);
   });
+
+  it('a working stop that dies while the trade is open (expired at trigger) → reduce-only close at once, STOP_DEAD alert', async () => {
+    let killed = false;
+    class DyingStop extends PaperExecution {
+      override async query(clientId: string) {
+        const q = await super.query(clientId);
+        return q && killed && clientId.includes('-sl-') ? { ...q, state: 'expired' as const, reason: 'ALGO_EXPIRED' } : q;
+      }
+    }
+    const { store, broker, alerts } = setup({ Paper: DyingStop });
+    const id = await broker.openTrade(card());
+    expect(store.trade(id)!.state).toBe('open');
+    killed = true;
+    await broker.sync(id);
+    await broker.sync(id);
+    const t = store.trade(id)!;
+    expect(alerts).toContain('STOP_DEAD');
+    expect(t.state).toBe('closed');
+    expect(t.exitReason).toBe('emergency');
+    expect(store.orders(id).some((o) => o.role === 'x' && o.reduceOnly)).toBe(true);
+  });
 });
