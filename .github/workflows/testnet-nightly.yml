@@ -2,6 +2,9 @@ name: testnet-nightly
 # WP-32: the execution contract suite and the bracket flows against the Binance USDT-M testnet, every night.
 # Needs secrets BINANCE_TESTNET_KEY and BINANCE_TESTNET_SECRET (a demo.binance.com futures key) in the environment below;
 # without them the suite skips. R3 exit: 7 green nights in a row.
+# R5 (WP-43): the Hyperliquid suite runs as its own job, so one venue's key never turns the other's night red. It runs
+# once the repository variable HL_TESTNET_ENABLED is 'true' (set it with the secrets HYPERLIQUID_TESTNET_ACCOUNT and
+# HYPERLIQUID_TESTNET_AGENT_KEY in the environment HYPERLIQUID_TESTNET_KEY). R5 exit: 7 green nights in a row.
 on:
   schedule:
     - cron: '17 2 * * *'
@@ -19,8 +22,24 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm testnet-suite
+      - run: pnpm testnet-suite adapters/venue-binance
         env:
           CI: 'true'
           BINANCE_TESTNET_KEY: ${{ secrets.BINANCE_TESTNET_KEY }}
           BINANCE_TESTNET_SECRET: ${{ secrets.BINANCE_TESTNET_SECRET }}
+  hyperliquid:
+    if: vars.HL_TESTNET_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: HYPERLIQUID_TESTNET_KEY
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm testnet-suite adapters/venue-hyperliquid
+        env:
+          CI: 'true'
+          HYPERLIQUID_TESTNET_ACCOUNT: ${{ secrets.HYPERLIQUID_TESTNET_ACCOUNT }}
+          HYPERLIQUID_TESTNET_AGENT_KEY: ${{ secrets.HYPERLIQUID_TESTNET_AGENT_KEY }}

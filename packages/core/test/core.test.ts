@@ -80,6 +80,16 @@ describe('config', () => {
   it('execution venues must be loaded venues', () => {
     expect(() => loadConfig({ ...base, VENUES: 'a', EXECUTION_VENUES: 'b' })).toThrow(/not in VENUES/);
   });
+  it('hyperliquid: testnet by default; live execution needs the account address and an agent key; the key is a secret', () => {
+    expect(loadConfig(base).HYPERLIQUID_TESTNET).toBe(true);
+    const live = { ...base, MODE: 'live', LIVE_CONFIRM: 'I_UNDERSTAND', BINANCE_TRADE_KEY: 'k'.repeat(16), BINANCE_TRADE_SECRET: 's'.repeat(16), BINANCE_READ_KEY: 'r'.repeat(16), BINANCE_READ_SECRET: 't'.repeat(16), VENUES: 'binance-usdm,hyperliquid', EXECUTION_VENUES: 'hyperliquid' };
+    expect(() => loadConfig(live)).toThrow(/HYPERLIQUID_ACCOUNT_ADDRESS[^]*HYPERLIQUID_AGENT_KEY/);
+    const key = `0x${'ab'.repeat(32)}`;
+    expect(() => loadConfig({ ...base, HYPERLIQUID_AGENT_KEY: 'not-a-key' })).toThrow(/HYPERLIQUID_AGENT_KEY: must be/);
+    const c = loadConfig({ ...live, HYPERLIQUID_ACCOUNT_ADDRESS: `0x${'1'.repeat(40)}`, HYPERLIQUID_AGENT_KEY: key });
+    expect(secretValues(c)).toContain(key);
+    expect(loadConfig({ ...base, HYPERLIQUID_AGENT_KEY: '' }).HYPERLIQUID_AGENT_KEY).toBeUndefined();
+  });
 });
 
 describe('logger', () => {

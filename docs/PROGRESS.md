@@ -545,6 +545,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 35 | Alpha watch: `AlphaData` port (read only), `BinanceAlphaData` (token list, klines, ticker; keyed by `alphaId`), market migration 0005 `alpha_tokens`, `diffAlpha` / `runAlphaWatch` / `alphaAlert` in `packages/marketdata`, server job `alpha-watch` every 60 s (`ALPHA_WATCH`, default on), events in `listings` (`listed`, `alpha_to_spot`, `alpha_to_perp`, `delisted`) | Done | WP-35 | 9 tests on the recorded S4 responses: token list (duplicate symbol, 36-digit decimals, stock, null holders, a bad row skipped, bad envelope), klines with string timestamps, ticker; the recorded graduation fixture fires NIGHT and TOWNS → spot, CT → perp, old SHARE removed, new SHARE listed, once each; an old same-ticker perp is silent; a short list is ignored; F11: only the 3 read paths under `/bapi/defi/`, no order methods, config refuses an Alpha execution venue |
 | 37 | Holder and liquidity checks: `onchain` block schema and `onchainWarnings` in core, `ContextDeps.tokenOf`, adapter `adapters/ctx-onchain` (GoPlus token security + DexScreener token pairs, keyless, coin scope, hourly, stale after 6 h), `tokenResolver` from `alpha_tokens` in the server, render 9 `onchain:` line (plan and triage), holder line in Alpha alerts, `onchain` in the default `CONTEXT_SOURCES` | Done | WP-37 | done-when test: a stored block prints `onchain: WARN=TOP10_EXTREME,TOP_HOLDER_HIGH ...` in the plan and triage views, no block no line, STALE after 6 h; 10 adapter tests on the recorded S4 responses (YZY 96.69% adjusted top 10, SHARE 75% custody contract left out, liquidity sources kept apart, contract suite); resolver needs a spot or perp link; alert line; one live fetch per token on 6 Dec matched the recordings |
 | 42 | Hyperliquid `VenueData` (`adapters/venue-hyperliquid`, on `@nktkas/hyperliquid` 0.33.3): instruments from `metaAndAssetCtxs` (coin as symbol, USDC, tick and `priceRule` from `szDecimals`, `kPEPE` → `PEPE`, asset index), candles in 5,000-row pages with the forming bar dropped, hourly funding, OI from the asset contexts (one read cached 10 s), `l2Book`, a request-weight budget; streams: `assetCtxs` + `activeAssetCtx` marks, `candle` with the closed bar derived, `bbo` depth; capabilities; server and backfill wiring (`VENUES=…,hyperliquid`, `--quote USDC`) | Done (code); 30 days of candles is a run item | WP-42 | `VenueData` contract suite and 9 adapter tests on public testnet responses recorded 6 Dec (rounding examples from the docs, weight budget, mark, kline and bbo streams); backfill of BTC, ETH, kPEPE from mainnet with no gaps; scratch server on `VENUES=hyperliquid`: feed connected, candle, deriv and depth jobs green, no stale feed |
+| 43 | Hyperliquid `VenueExecution` (`HyperliquidExecution`): agent-key signing through the SDK, nonces increasing on our clock, cloid = first 16 bytes of sha256(client id), `Alo` / `Ioc` / `Gtc` limits, no market orders (the broker sends IOC at a protective price), stops as market `sl` triggers on the mark with `positionTpsl` size 0 and a limit 10% past the trigger, stops moved with `modify` by cloid, refusals mapped to paper's reasons, `orderUpdates` / `userFills` / `userEvents`; restart by cloid through the broker store; config `HYPERLIQUID_TESTNET` / `HYPERLIQUID_ACCOUNT_ADDRESS` / `HYPERLIQUID_AGENT_KEY`; testnet suite and its own nightly job | Done (code); testnet suite waits for a key | WP-43 | Contract suite, 8 adapter tests and 11 broker and reconciler flows on a fake exchange at the SDK's transport that recovers every signature to the approved agent (IOC entry → stop → target → OPEN, stop triggers on the mark, target as maker, stop moved in place, partial target then stop, post-only refused, lost ack, /panic, short, stream-driven sync, stop cancelled outside); `pnpm testnet-suite adapters/venue-hyperliquid` skips without a key |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1589,6 +1590,35 @@ Telegram (the only Approve path) is blocked on the work laptop.
 - **Run items:** a full backfill (`pnpm backfill -- --venue hyperliquid --quote USDC --tf 1h,4h,1d --since <5,000
   bars back>`, which builds `perp_core@hyperliquid`), then 30 days of our own candles on the host.
 
+### Hyperliquid execution (WP-43, R5)
+
+- **Signing:** the SDK signs every action with the agent wallet (a viem account from `HYPERLIQUID_AGENT_KEY`); every
+  query uses `HYPERLIQUID_ACCOUNT_ADDRESS`. Nonces are the injected clock's milliseconds, raised by one when two
+  actions fall in the same millisecond. The fake exchange recovers each signature (EIP-712 `Agent`, chain 1337) and
+  refuses any signer but the approved agent, so the signing path is proved offline.
+- **Ids:** cloid = `0x` + the first 16 bytes of sha256(our client id), stored as the order's `venue_client_id`. After
+  a restart the adapter maps a cloid back through the broker store (`clientIdOf`).
+- **Orders:** limit entries go `Alo` (post-only); entries and closes "at market" go as `Ioc` at the broker's
+  protective price (0.5% entry, 2% exit, from the mark). Prices are cut to 5 significant figures toward the side that
+  protects the order: resting buys down, resting sells up, IOC toward the market, stops never looser than asked.
+- **Stops:** a market `sl` trigger on the mark, reduce-only, `positionTpsl` with size 0 (it closes the whole position
+  when it fires); the order's limit is the trigger moved 10% against the position, the venue's own bound for market
+  triggers. A stop moves with `modify` (same cloid, new oid), not place-then-cancel.
+- **States:** venue statuses map by name; `iocCancelRejected` (an IOC that found nothing) is `expired`, as on paper
+  and Binance; refusal texts map to paper's reasons (`POST_ONLY_WOULD_CROSS`, `MIN_NOTIONAL`,
+  `REDUCE_ONLY_NO_POSITION`, `IOC_NO_MATCH`, ...). A write that gets no answer is thrown, and the broker queries it
+  by cloid (no blind resend).
+- **Streams:** `orderUpdates`, `userFills` (the snapshot on subscribe is skipped: `fills()` reads history) and
+  `userEvents` (funding, on the `user` channel). The venue sends addresses lowercase.
+- **Where the fake had to pick (S12, unrecorded):** a modified order's old oid is not reported cancelled; a trigger
+  may be answered `resting` or the bare `waitingForTrigger` (both handled); fills of a `positionTpsl` stop carry its
+  cloid.
+- **Config (shared, allowed by the R5 rule):** `HYPERLIQUID_TESTNET` (default true), `HYPERLIQUID_ACCOUNT_ADDRESS`,
+  `HYPERLIQUID_AGENT_KEY` (a secret: scrubbed from logs), both required for `MODE=live` with `hyperliquid` in
+  `EXECUTION_VENUES`. The nightly workflow runs each venue as its own job; the Hyperliquid job starts once the
+  repository variable `HL_TESTNET_ENABLED` is `true`, with the secrets `HYPERLIQUID_TESTNET_ACCOUNT` and
+  `HYPERLIQUID_TESTNET_AGENT_KEY` in the environment `HYPERLIQUID_TESTNET_KEY`.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1705,8 +1735,8 @@ Work to pick up, roughly in order of importance.
 
 ## Next work
 
-**R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data) done; next
-WP-43 (execution on a fake exchange). Blocker for every testnet item: a funded Hyperliquid testnet account and an
+**R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data) and WP-43
+(execution on a fake exchange, testnet suite ready) done; next WP-44 (reconcile cadence and the address budget). Blocker for every testnet item: a funded Hyperliquid testnet account and an
 agent key (owner).
 
 **R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. **The R4 build is finished**: WP-51, WP-36,

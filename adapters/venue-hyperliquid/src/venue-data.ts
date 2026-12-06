@@ -48,8 +48,9 @@ const W = { meta: 20, l2Book: 2, candleBase: 20, perCandles: 60, fundingBase: 20
 const MAX_CANDLES = 5000;
 const FUNDING_PAGE = 500;
 
-export function defaultStream(): HlStreamTransport {
-  const t = new WebSocketTransport({ isTestnet: false });
+/** A WebSocket to mainnet (market data) or, for the user stream of a testnet account, to testnet. */
+export function defaultStream(isTestnet = false): HlStreamTransport {
+  const t = new WebSocketTransport({ isTestnet });
   // the SDK adds one listener per subscription to one event target (a channel's listeners filter by coin); a watch
   // list passes Node's default warning level of 10, which is not a leak here
   const target = (t as unknown as { _hlEvents?: EventTarget })._hlEvents;
@@ -202,7 +203,7 @@ export class HyperliquidVenueData implements VenueData {
 
   private openStream(onEvent: (e: MarketEvent) => void): { client: SubscriptionClient } {
     if (!this.stream) {
-      const transport = (this.o.stream ?? defaultStream)();
+      const transport = (this.o.stream ?? (() => defaultStream(false)))();
       transport.onStatus?.((connected, reason) => onEvent({ kind: 'status', connected, reason, ts: this.o.clock.now() }));
       this.stream = { transport, client: new SubscriptionClient({ transport }), users: 0 };
     }

@@ -26,6 +26,13 @@ export const ConfigSchema = z
     BINANCE_TRADE_SECRET: z.string().optional(),
     BINANCE_READ_KEY: z.string().optional(),
     BINANCE_READ_SECRET: z.string().optional(),
+    // Hyperliquid (R5). Orders go to testnet unless HYPERLIQUID_TESTNET=false; market data is always mainnet.
+    HYPERLIQUID_TESTNET: bool,
+    // the account (master or sub-account) address: every query and position read uses it
+    HYPERLIQUID_ACCOUNT_ADDRESS: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'must be a 0x address').optional()),
+    // the private key of an agent (API) wallet the account approved: it signs orders and cannot withdraw.
+    // Never the account's own key (startup refuses it, WP-46).
+    HYPERLIQUID_AGENT_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'must be a 0x-prefixed 32-byte hex key').optional()),
     VENUES: csv('binance-usdm,binance-spot'),
     EXECUTION_VENUES: csv('binance-usdm'),
     // Alpha watch (WP-35, F11): token-list poll every minute, alerts on new listings, graduations to spot or perp and
@@ -80,6 +87,10 @@ export const ConfigSchema = z
     }
     if (c.GEMINI_BACKEND === 'api-key') need('GEMINI_API_KEY', 'when GEMINI_BACKEND=api-key');
     if (c.GEMINI_BACKEND === 'vertex') need('GEMINI_VERTEX_KEY_FILE', 'when GEMINI_BACKEND=vertex');
+    if (c.MODE === 'live' && c.EXECUTION_VENUES.includes('hyperliquid')) {
+      need('HYPERLIQUID_ACCOUNT_ADDRESS', 'when EXECUTION_VENUES includes hyperliquid');
+      need('HYPERLIQUID_AGENT_KEY', 'when EXECUTION_VENUES includes hyperliquid');
+    }
     for (const v of c.EXECUTION_VENUES) {
       if (!c.VENUES.includes(v)) ctx.addIssue({ code: 'custom', path: ['EXECUTION_VENUES'], message: `${v} is not in VENUES` });
       if (/alpha/i.test(v)) ctx.addIssue({ code: 'custom', path: ['EXECUTION_VENUES'], message: `${v}: Alpha is alerts only (F11), never an execution venue` });
