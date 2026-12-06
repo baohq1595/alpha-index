@@ -1278,6 +1278,25 @@ Shared by every WP-13 family:
   watch list keeps only `status = 'trading'` instruments, and `SignalScanner` skips non-trading instruments unless a
   backtest sets `includeDelisted: true` (point-in-time `perp_core` members that died later still count there).
 
+## Performance evaluation backlog
+
+The build session implements only. Questions about whether a family makes money net of costs are tracked here and
+worked in a separate evaluation session. Each line gives the question and what it needs.
+
+1. **trend's edge is concentrated in 2026** (76 of 97 R). Needs a frozen in-sample/out-of-sample split
+   (open item 11) and a check by year and regime before treating it as a candidate.
+2. **pattern_4h: costs eat a gross edge** (+461 R gross, −586 R net, 0.059 R costs per trade). Candidates for a new
+   version: wider stops, fewer trades, maker entries. Every new version is a trial and lowers the deflated Sharpe.
+3. **htf_candle and dow: timing beats random but the edge is smaller than the costs.** Funding is htf_candle's
+   largest cost (0.020 R per trade).
+4. **confluence loses before costs** (−12.9 R gross). Decide: retire or redesign.
+5. **pattern_4h has no valid placebo** until the simulator takes 4h bars (implementation, open item 11).
+6. **trend, dow and htf_candle ran before the trail tick rounding** (less than a tick per trailed exit). Rerun when
+   their numbers are next used.
+7. **Paper sample.** Run the paper desk on live signals to compare live costs and fills with the backtest. Needs a
+   host with Telegram (S10).
+8. **Backfill gaps** (open item 3): decide whether venue gaps count against the 0.1% target.
+
 ## Open items and known issues
 
 Work to pick up, roughly in order of importance.
@@ -1346,8 +1365,9 @@ Order chosen on 4 Dec 2026 for the money goal (prove net edge before building mo
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
 ~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → ~~WP-18~~ done → ~~WP-20~~ done → ~~WP-39~~ done → ~~WP-19~~ done → ~~WP-13~~ done → ~~WP-40~~ done → ~~full backfill and the five backtests~~ done 5 Dec (no family passes; see "Backtests, 5 Dec 2026").
-Next: the paper sample. Spike S10 (hosting) should be
-decided early: Telegram and the 72 h stream run need that host.
+Next (implementation): the 4h placebo simulator and runner sizing through `checkDraft` (open items 10 to 12), then
+the shared clean-ups (items 4 to 6). Evaluation work, the paper sample included, is in "Performance evaluation
+backlog". Spike S10 (hosting) should be decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the
 `minimal` reasoning level, migration trading 0005, the model map file), WP order, parallel lanes and the decisions
