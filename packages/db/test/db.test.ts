@@ -124,6 +124,20 @@ describe('market repo', () => {
     expect(last).toHaveLength(1);
     expect(last[0]!.openTime).toBe(0);
   });
+  it('lastCandles finds the last bars across a gap longer than its recent window, and keeps the latest correction', () => {
+    const r = market();
+    const H = 3_600_000;
+    r.insertCandles([bar(0, '100'), bar(H, '101'), bar(2 * H, '102')], 1000);
+    r.insertCandles([bar(2 * H, '103')], 2000); // a correction of the third bar
+    r.insertCandles([bar(30 * 24 * H, '110')], 1000); // trading resumes 30 days later
+    const t = 10 * 24 * H; // in the gap: nothing in the last two days
+    expect(r.lastCandles(inst.id, '1h', 2, t).map((c) => c.close.toString())).toEqual(['101', '103']);
+    expect(r.lastCandles(inst.id, '1h', 2, t, 1500).map((c) => c.close.toString())).toEqual(['101', '102']); // as of before the correction
+    expect(r.lastCandles(inst.id, '1h', 3, 31 * 24 * H).map((c) => c.close.toString())).toEqual(['101', '103', '110']);
+    expect(r.lastCandles(inst.id, '1h', 1, 31 * 24 * H).map((c) => c.close.toString())).toEqual(['110']);
+    expect(r.instrument(inst.id)?.tickSize.toString()).toBe(inst.tickSize.toString());
+    expect(r.instrument('binance-usdm:NOPEUSDT' as typeof inst.id)).toBeUndefined();
+  });
   it('universe membership is point-in-time and keeps leavers', () => {
     const r = market();
     r.setUniverse('perp_core@v1', [inst.id], 100);

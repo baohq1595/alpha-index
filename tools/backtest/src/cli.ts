@@ -66,7 +66,7 @@ async function main(): Promise<void> {
   const statsSecs = (Date.now() - t1) / 1000;
   writeFileSync(join(runDir, 'summary.json'), JSON.stringify({ ...s, stats, family: res.family, venue: res.venue, from: iso(from), to: iso(to), runSeconds: secs, statsSeconds: statsSecs }, null, 2));
   writeFileSync(join(runDir, 'trades.csv'), tradesCsv(res));
-  const md = summaryMd(res, s, secs) + statsMd(stats, statsSecs);
+  const md = summaryMd(res, s, secs) + statsMd(stats, statsSecs, family.timeframes[0]!);
   writeFileSync(join(runDir, 'summary.md'), md);
   console.log(`\n${md}\nrun folder: ${runDir}`);
   trading.close();
@@ -80,14 +80,19 @@ function statsFor(res: BacktestResult, family: SignalFamily<unknown>, market: Ma
   const paperDb = join(o.dataDir, 'paper.db');
   const nTrials = existsSync(paperDb) ? new SignalRepo(openDb(paperDb, 'trading')).nTrials(family.id) : 1;
   const taker = DEFAULT_FEES.find((f) => f.venue === res.venue && f.liquidity === 'taker');
+  // the placebo simulator replays daily bars only (open item 12): on a 4h family it would simulate daily trades with the
+  // daily ATR, a number that means nothing, so it is not run and its gate check fails
+  const daily = family.timeframes[0] === '1d';
   return familyReport({
     trades: res.trades, market, from: res.from, to: res.to, riskPct: o.riskPct, nTrials,
     benchmark: `${res.venue}:BTCUSDT` as InstrumentId,
-    placebo: {
-      template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14' },
-      analysisVersion: family.analysisVersion, repeats: o.placebo, seed: 1,
-      feeRate: taker ? Number(taker.rate) : 0.0005, slipBps: 2 + backtestExtraBps(family.universe as Universe),
-    },
+    ...(daily ? {
+      placebo: {
+        template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14' },
+        analysisVersion: family.analysisVersion, repeats: o.placebo, seed: 1,
+        feeRate: taker ? Number(taker.rate) : 0.0005, slipBps: 2 + backtestExtraBps(family.universe as Universe),
+      },
+    } : {}),
     bootstrap: { resamples: o.bootstrap, seed: 1 },
   });
 }
@@ -122,7 +127,7 @@ function summaryMd(r: BacktestResult, s: Summary, secs: number): string {
   return lines.join('\n') + '\n';
 }
 
-function statsMd(r: FamilyReport, secs: number): string {
+function statsMd(r: FamilyReport, secs: number, tf: string): string {
   const f = (x: number | null | undefined, d = 3) => (x === null || x === undefined || !Number.isFinite(x) ? 'n/a' : x.toFixed(d));
   const pct = (x: number | null | undefined) => (x === null || x === undefined ? 'n/a' : `${(x * 100).toFixed(1)}%`);
   const d = r.describe;
@@ -135,7 +140,7 @@ function statsMd(r: FamilyReport, secs: number): string {
     `- At 2x costs: mean ${f(r.costs2x.describe.mean)}, CI ${f(r.costs2x.ci.lo)} to ${f(r.costs2x.ci.hi)}.`,
     r.placebo
       ? `- Placebo (random entries 1–30 days after each signal, same symbol, side, exits and costs): real mean at the ${f(r.placebo.percentile, 1)}th percentile; placebo mean ${f(r.placebo.meanOfMeans)}.`
-      : '- Placebo: not run.',
+      : `- Placebo: not run (${tf === '1d' ? 'no trades' : 'the placebo replays daily families only'}).`,
     `- Daily returns on equity (${r.daily.days} days): Sharpe ${f(r.daily.sharpeAnnual, 2)} a year, skew ${f(r.daily.skew, 2)}, kurtosis ${f(r.daily.kurtosis, 1)}, compounded ${pct(r.daily.totalReturn)}.`,
     `- Deflated Sharpe: ${f(r.dsr.dsr)} with n_trials ${r.dsr.nTrials} (SR0 ${f(r.dsr.sr0, 4)} a day, variance from ${r.dsr.varianceSource}).`,
     r.alpha

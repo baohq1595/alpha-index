@@ -20,8 +20,9 @@ blocks: listing age, delisting notices, token unlocks), WP-17 (setup guardian), 
 kill rules, Scorecard screen, `/scorecard`), WP-19 (Python ledger sidecar), WP-20 (journal, `/pnl`), WP-13 (five more
 families, in `research`), WP-39 (context sources, fear-greed) and WP-40 (chart PNG on Telegram cards) from R1, and the
 archive loader for old delisted perps (no survivorship bias in backtests). **Every R1 build-plan WP is now in code.**
-R1 is not exited: no family has a backtest on the full perp_core history yet (the trend run was stopped on 4 Dec and
-waits for a rerun), there is no 4-week paper sample, and Telegram has not been tried live (blocked on this laptop). R0 is **not exited
+R1 is not exited. All five backtestable families ran on the full perp_core history on 5 Dec and **none passes the
+promotion gate** (see "Backtests, 5 Dec 2026"); there is no 4-week paper sample, and Telegram has not been tried live
+(blocked on this laptop). R0 is **not exited
 yet**. Its exit needs runs and setup that were not done (see "R0 exit checklist").
 
 R2 step 0 (5 Dec 2026, [`docs/plans/R2.md`](plans/R2.md)) is in code:
@@ -497,6 +498,63 @@ Checks at the WP-50 commit:
 Later fixes: `da766e8` (empty `OWNER_TELEGRAM_USER_ID` meant 0), `aa1eaef` (server survives a notifier that
 cannot connect; crashes go through the scrubbing logger).
 
+## Backtests, 5 Dec 2026
+
+perp_core on binance-usdm, 2021-01-01 to 2026-12-04, 0.5% risk of current equity per trade, costs as in WP-12
+(taker fees, 2 bps half spread + 5 bps backtest extra, stored funding). Delisted perps included. Logs in
+`data/logs/backtest-<family>-2026-12-05.log`, run folders in `data/backtests/<family>_1.0.0_2021-01-01_2026-12-04_*`
+(folders ending `.nolevels` or `.crashed` are the invalid runs described below). `oi_spike` cannot be backtested: no
+open-interest history. n_trials from `data/paper.db` (dow 2, the rest 1).
+
+Sorted by net R per trade:
+
+| Family | Trades | Gross R | Net R | Net R per trade | 95% CI of the mean | Mean at 2x costs | Costs per trade (R) | Equity (from 10,000) | Gate checks passed |
+|---|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| trend | 982 | 111.9 | 96.6 | 0.098 | −0.008 to 0.209 | 0.054 | 0.016 | 14,844 | 4 of 6 |
+| htf_candle | 1,255 | 75.4 | 31.4 | 0.025 | −0.230 to 0.31 | −0.075 | 0.035 | 6,925 | 2 of 6 |
+| dow | 1,299 | 56.8 | 20.7 | 0.016 | −0.070 to 0.11 | −0.030 | 0.028 | 9,944 | 2 of 6 |
+| pattern_4h | 17,835 | 461.0 | −586.2 | −0.033 | −0.071 to 0.008 | −0.100 | 0.059 | 72 | 0 of 6 |
+| confluence | 1,215 | −12.9 | −58.7 | −0.048 | −0.178 to 0.093 | −0.124 | 0.038 | 5,830 | 1 of 6 |
+
+What the numbers say:
+
+- **trend** is the only candidate. It fails two checks: the CI's low end is just below zero (−0.008) and the deflated
+  Sharpe is 0.795 (needs 0.95). It beats random entries (placebo 100th percentile), keeps a positive mean at 2x costs
+  and has enough trades (982 ≥ 908 needed). But 76 of its 97 R came in 2026; the years before were +4.8, −0.6, +22.8,
+  −5.6 and −0.9 R.
+- **htf_candle and dow** beat random timing (placebo 97.5 and 99.9) but the edge is smaller than the costs: both turn
+  negative at 2x costs, and both made most of their R in one or two years (dow +77 R in 2026; htf_candle +61 R in 2021
+  and +101 R in 2024 against −154 R in 2022). Funding is htf_candle's largest cost (0.020 R per trade).
+- **htf_candle's +31 R ends at 6,925** because size follows current equity: the −154 R of 2022 was lost at about $45
+  per R, the +101 R of 2024 was won at about $13 per R. Every trade's net PnL equals net R × its risk amount.
+- **pattern_4h has a gross edge that costs eat.** +461 R before costs, −586 R after: 1.5 ATR(14, 4h) stops are
+  tight, so fees and slippage are 0.054 R per trade, and 17,835 trades pay them. Its account was under 1,000 by
+  mid-2023, so 9,385 later signals were skipped as below the minimum size. Its stored placebo line (0th percentile)
+  is not valid: the placebo replays daily bars only (open item 11), and the CLI now skips it for non-daily families.
+- **confluence** loses before costs (−12.9 R gross). It does beat random timing (97.4th percentile), but random
+  entries lose too (−0.119 R per trade).
+
+Runner fixes found by these runs (the levels fix went into `682cd53` with WP-28 work by mistake; the rest are in the
+commit that adds this section):
+
+- **Levels in backtests.** The runner gave every family an empty level list, so `pattern_4h` could never fire and
+  confluence's rejection term was always 0. It now passes the scanner's point-in-time input to `buildLevels`, as the
+  server does (`levels` of `SignalScanner`). The lookahead check already runs every family with `buildLevels`. Runner
+  test: families see levels at > 90% of closes, and cutting later bars does not change them. trend, dow and htf_candle
+  use levels only as ids on the signal, so their trades did not change. The confluence run without levels (−44.5 R,
+  2 of 6) is kept as `.nolevels`.
+- **Trail rounded to the tick before the through-the-close test.** A short's trail at 33.803 passed the test against
+  the close 33.80, the broker rounded the stop down to 33.80, paper refused it (`WOULD_IMMEDIATELY_TRIGGER`) and the
+  run stopped with `STOP_MOVE_FAILED` (pattern_4h, SOLUSDT, 18 Sep 2022). The runner now rounds the trail the way the
+  broker sends it, so a trailed stop also fills at the tick price (the earlier runs filled at the unrounded trail;
+  less than a tick per trailed exit). The placebo simulator rounds the same way, in Decimal, so it still replays every
+  runner trade exactly.
+- **Faster reads (about 3x on pattern_4h).** A profile showed 84% of the time in two market-repo reads:
+  `instrument(id)` loaded and parsed all 4,501 instruments to find one (44%), and `lastCandles` grouped a symbol's
+  whole history up to t to find its last bars (34%). `instrument` now reads one row; `lastCandles` reads a recent
+  window first (2x the bars asked for, at least two days) and the whole history only when a gap leaves it short (db
+  test). Both are on the live path too.
+
 ## R1 exit checklist
 
 - [x] `trend@1.0.0` backtest report stored (net R, CI, placebo, DSR, 2× costs): run of 5 Dec 2026 in
@@ -512,9 +570,10 @@ cannot connect; crashes go through the scrubbing logger).
 
 ## R0 exit checklist
 
-- [ ] Full backfill for `perp_core` since 2021, gap report < 0.1%, delisted symbols present. Loader for perps
-  delisted before mid-2022 is done; the full run is not
-  (`pnpm backfill -- --venue binance-usdm --tf 1h,4h,1d --since 2021-01-01`; resumable).
+- [ ] Full backfill for `perp_core` since 2021, gap report < 0.1%, delisted symbols present. Run on 5 Dec 2026
+  (candles 1h, 4h, 1d; analysis frames 1d and 4h: 1,745,318 4h frames, 0 mismatches). Gap report: 1.34% of
+  perp_core members' bars missing (11,203,854 of 11,355,775), over the 0.1% target. The gaps are the venue's (relists
+  and halts): ICPUSDT 21.7%, TLMUSDTSETTLED 22.6%, GTCUSDT 4.2%. Log: `data/logs/backfill-candles-2026-12-05.log`.
 - [ ] Streams ran 72 h with no unrecovered gap, every reconnect logged. Needs the always-on host.
 - [x] Snapshot golden files committed and checked in CI.
 - [x] Paper fills match a hand book-walk on 10 fixtures.
@@ -1226,7 +1285,8 @@ Work to pick up, roughly in order of importance.
 1. **Bot token exposed on 4 Dec.** A crash printed it (fixed in `aa1eaef`). Revoke it in @BotFather if not done.
 2. **Telegram is blocked on the work laptop** by the corporate Netskope proxy (`api.telegram.org` returns a
    403 block page). Do not work around it; run Telegram from a personal machine or the VPS (spike S10).
-3. **Full backfill not run** (R0 exit). The archive loader is in (see "Delisted perps"). Known archive gaps,
+3. **Full backfill gaps** (R0 exit). The full run was done on 5 Dec; 1.34% of perp_core bars are missing, against a
+   0.1% target (see "R0 exit checklist"). Decide whether venue gaps count against the target. Known archive gaps,
    which the gap report shows: `TLMUSDTSETTLED` has no March 2022 file (22.5% of its daily bars missing), `…SETTLED`
    contracts have no funding files (backtests need a funding estimate for them), KEEP 1h misses 3 bars.
 4. **Candlestick patterns are not stored.** `ta_frames` has no `patterns_json`; add it (migration 0003)
@@ -1251,7 +1311,8 @@ Work to pick up, roughly in order of importance.
     (the runner does not size through WP-14 yet); the spread is a flat 2 bps half spread; funding marks use the settlement's mark price or the bar close.
 11. **WP-18 left to do:** the `half` kill flag on a live family needs a `live → live_half` transition (the registry
     does not allow it; today it is recorded only); implementation shortfall in the kill rules; V[SR] across trials once a
-    family has several versions; the placebo handles daily families only. The gate is computed on the whole backtest;
+    family has several versions; the placebo handles daily families only (the backtest CLI and the ledger job skip it
+    for other timeframes, so a 4h family fails that check until the simulator takes 4h bars). The gate is computed on the whole backtest;
     the design wants paper + out-of-sample trades, which needs a frozen in-sample/out-of-sample split first.
 12. **Paper desk limits (WP-16):** instruments listed after startup reach the paper broker on the next restart; the
     server runs no reconciliation (paper has no exchange account; R3); the backtest runner still sizes on its own (0.5% of equity), not through `checkDraft`; the desk
@@ -1284,9 +1345,8 @@ Work to pick up, roughly in order of importance.
 Order chosen on 4 Dec 2026 for the money goal (prove net edge before building more around it):
 ~~delisted-perp loader~~ done → full backfill run (R0 exit item) → WP-12 (`trend@1.0.0` + backtest runner; code done,
 the perp_core run follows the backfill) →
-~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → ~~WP-18~~ done → ~~WP-20~~ done → ~~WP-39~~ done → ~~WP-19~~ done → ~~WP-13~~ done → ~~WP-40~~ done. Next: the full backfill and the
-backtests of trend, `dow` and `htf_candle` (then `pattern_4h` and `confluence` after a 1d+4h analysis backfill), and the
-paper sample. Spike S10 (hosting) should be
+~~the core of WP-18~~ done (stats and gate in every backtest report) → ~~WP-14~~ done → ~~WP-16~~ done (paper) → ~~WP-50~~ done → ~~WP-15~~ done → ~~WP-17~~ done → ~~WP-18~~ done → ~~WP-20~~ done → ~~WP-39~~ done → ~~WP-19~~ done → ~~WP-13~~ done → ~~WP-40~~ done → ~~full backfill and the five backtests~~ done 5 Dec (no family passes; see "Backtests, 5 Dec 2026").
+Next: the paper sample. Spike S10 (hosting) should be
 decided early: Telegram and the 72 h stream run need that host.
 
 R2 (Copilot) plan, prepared 5 Dec 2026: [`docs/plans/R2.md`](plans/R2.md). It covers step 0 (short ids, the

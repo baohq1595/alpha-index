@@ -14,11 +14,12 @@
 //   entry: the open after the signal close, mid ± (half spread + extra) bps; stop: entry mid ∓ stopMult × ATR(signal)
 //   each bar: stop reached → the first finer bar that reached it fills at the stop, or at its open if it gapped;
 //             last bar of a symbol that stops trading → exit at its close ('delisting');
-//             at the close: best close ratchets, trail = best ∓ trailMult × ATR(this close); a trail through the
+//             at the close: best close ratchets, trail = best ∓ trailMult × ATR(this close), rounded to the tick
+//             toward the market as the runner sends it; a trail through the
 //             close exits at the close ('trail'), else it becomes the stop
 //   end of the window: exit at the last close ('time')
 //   costs: taker fee on both fills, funding = side × rate × mark / stop distance per settlement held
-import type { InstrumentId, Tf } from '@alpha/core';
+import { D, floorToStep, type Decimal, type InstrumentId, type Tf } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { mean, percentileOf, rng } from './stats.ts';
 
@@ -81,6 +82,8 @@ export class SymbolSeries {
   private readonly fundTime: number[] = [];
   private readonly fundRateMark: number[] = [];
   private readonly path = new Map<number, Array<{ openTime: number; open: number; high: number; low: number }>>();
+  /** price tick (null when the instrument is unknown: prices are then used unrounded) */
+  readonly tick: Decimal | null;
 
   constructor(
     readonly market: MarketRepo,
@@ -88,6 +91,7 @@ export class SymbolSeries {
     readonly o: { tf: Tf; pathTf: Tf; analysisVersion: string; atrKey: string; to: number; asOf: number },
   ) {
     const id = instrument as InstrumentId;
+    this.tick = market.instrument(id)?.tickSize ?? null;
     const candles = market.candles(id, o.tf, 0, o.to, o.asOf);
     const frames = market.frames(id, o.tf, o.analysisVersion, o.to, 1_000_000);
     let fi = 0;
@@ -194,7 +198,11 @@ export function simulateTrade(
       const atr = s.atr[d];
       if (atr !== null && atr !== undefined) {
         if (sg === 1 ? close > best : close < best) best = close;
-        const trail = best - sg * tpl.trailAtrMult * atr;
+        // rounded to the tick toward the market, as the runner sends it (a sell stop up, a buy stop down)
+        // in Decimal from the same inputs as the runner, so a trail at a tick edge rounds to the same tick
+        const off = atr * tpl.trailAtrMult;
+        const raw = sg === 1 ? D(best).minus(off) : D(best).plus(off);
+        const trail = (s.tick ? (sg === 1 ? raw.div(s.tick).ceil().mul(s.tick) : floorToStep(raw, s.tick)) : raw).toNumber();
         if (sg === 1 ? trail > stop : trail < stop) {
           if (sg === 1 ? trail >= close : trail <= close) return done(close, s.closeTime[d]!, 'trail', s.closeTime[d]! + 1);
           stop = trail;

@@ -13,7 +13,7 @@ import {
   type Book, type Decimal, type Instrument, type InstrumentId, type Side, type Tf, type VenueCapabilities, type VenueId,
 } from '@alpha/core';
 import { SignalRepo, TradingRepo, type Db, type MarketRepo } from '@alpha/db';
-import { BrokerStore, PaperExecution, TradeBroker, backtestExtraBps, type ExitReason, type TradeRow, type Universe } from '@alpha/broker';
+import { BrokerStore, PaperExecution, TradeBroker, backtestExtraBps, roundPriceForSide, type ExitReason, type TradeRow, type Universe } from '@alpha/broker';
 import { registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { buildLevels } from '@alpha/analysis';
 
@@ -247,7 +247,9 @@ export async function runBacktest(o: BacktestOptions): Promise<BacktestResult> {
       if (atr === null) continue;
       const long = p.side === 'long';
       if (long ? b.close.gt(p.best) : b.close.lt(p.best)) p.best = b.close;
-      const trail = long ? p.best.minus(atr * tpl.trail.atrMult) : p.best.plus(atr * tpl.trail.atrMult);
+      // the stop price the broker will send: rounded to the tick toward the market, as the venue would get it
+      const tick = byId.get(p.instrument)!.tickSize;
+      const trail = roundPriceForSide(long ? 'sell' : 'buy', long ? p.best.minus(atr * tpl.trail.atrMult) : p.best.plus(atr * tpl.trail.atrMult), tick);
       if (long ? trail.gt(p.stop) : trail.lt(p.stop)) {
         at(close);
         await marketAt(p.instrument, b.close); // above the current stop: the intrabar check found no hit

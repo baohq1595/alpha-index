@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  D, toCanonical,
+  D, DAY_MS, TF_MS, toCanonical,
   type AnalysisFrame, type Block, type Candle, type ContextBlockKind, type FundingRow, type Instrument, type InstrumentId, type OiRow,
   type StructureEvent, type Tf, type VenueCapabilities, type VenueId,
 } from '@alpha/core';
@@ -10,6 +10,17 @@ type Row = Record<string, unknown>;
 const s = (v: unknown) => v as string;
 const n = (v: unknown) => v as number;
 const optDec = (v: unknown) => (v === null || v === undefined ? undefined : D(s(v)));
+
+function rowToInstrument(r: Row): Instrument {
+  return {
+    id: s(r.id) as InstrumentId, venue: s(r.venue), venueSymbol: s(r.venue_symbol), market: s(r.market) as Instrument['market'],
+    canonical: s(r.canonical), base: s(r.base), quote: s(r.quote), settle: s(r.settle), status: s(r.status) as Instrument['status'],
+    tickSize: D(s(r.tick_size)), stepSize: D(s(r.step_size)), minNotional: D(s(r.min_notional)),
+    maxLeverage: n(r.max_leverage ?? 1),
+    ...(r.onboard_at != null ? { onboardAt: n(r.onboard_at) } : {}),
+    ...(r.max_sig_figs != null ? { priceRule: { maxSigFigs: n(r.max_sig_figs), maxDecimals: n(r.max_price_decimals) } } : {}),
+  };
+}
 
 export function rowToCandle(r: Row): Candle {
   return {
@@ -81,18 +92,12 @@ export class MarketRepo {
     const rows = (venue
       ? this.db.prepare('SELECT * FROM instruments WHERE venue = ? ORDER BY id').all(venue)
       : this.db.prepare('SELECT * FROM instruments ORDER BY id').all()) as Row[];
-    return rows.map((r) => ({
-      id: s(r.id) as InstrumentId, venue: s(r.venue), venueSymbol: s(r.venue_symbol), market: s(r.market) as Instrument['market'],
-      canonical: s(r.canonical), base: s(r.base), quote: s(r.quote), settle: s(r.settle), status: s(r.status) as Instrument['status'],
-      tickSize: D(s(r.tick_size)), stepSize: D(s(r.step_size)), minNotional: D(s(r.min_notional)),
-      maxLeverage: n(r.max_leverage ?? 1),
-      ...(r.onboard_at != null ? { onboardAt: n(r.onboard_at) } : {}),
-      ...(r.max_sig_figs != null ? { priceRule: { maxSigFigs: n(r.max_sig_figs), maxDecimals: n(r.max_price_decimals) } } : {}),
-    }));
+    return rows.map(rowToInstrument);
   }
 
   instrument(id: InstrumentId): Instrument | undefined {
-    return this.instruments().find((i) => i.id === id);
+    const r = this.db.prepare('SELECT * FROM instruments WHERE id = ?').get(id) as Row | undefined;
+    return r ? rowToInstrument(r) : undefined;
   }
 
   /** Append closed candles. A bar already stored with identical values is skipped; a changed bar appends a correction row. */
@@ -132,14 +137,21 @@ export class MarketRepo {
 
   /** The last n closed bars with closeTime <= t (the analysis window). */
   lastCandles(instrument: InstrumentId, tf: Tf, n_: number, t: number, asOf = t): Candle[] {
+    // The GROUP BY reads every bar up to t, so first look only at a recent window (2x the bars asked for, at least
+    // two days); a gap or a symbol that stopped trading leaves it short, and then the whole history is read.
+    const recent = this.lastCandlesFrom(instrument, tf, n_, t, asOf, t - Math.max(2 * n_ * TF_MS[tf], 2 * DAY_MS));
+    return recent.length >= n_ ? recent : this.lastCandlesFrom(instrument, tf, n_, t, asOf, -Infinity);
+  }
+
+  private lastCandlesFrom(instrument: InstrumentId, tf: Tf, n_: number, t: number, asOf: number, after: number): Candle[] {
     const rows = this.db
       .prepare(`SELECT c.* FROM candles c
         JOIN (SELECT open_time, max(ingested_at) AS ia FROM candles
-              WHERE instrument_id=? AND tf=? AND close_time <= ? AND ingested_at <= ? GROUP BY open_time
+              WHERE instrument_id=? AND tf=? AND close_time <= ? AND close_time > ? AND ingested_at <= ? GROUP BY open_time
               ORDER BY open_time DESC LIMIT ?) l
         ON c.open_time = l.open_time AND c.ingested_at = l.ia
         WHERE c.instrument_id=? AND c.tf=? ORDER BY c.open_time`)
-      .all(instrument, tf, t, asOf, n_, instrument, tf) as Row[];
+      .all(instrument, tf, t, Number.isFinite(after) ? after : Number.MIN_SAFE_INTEGER, asOf, n_, instrument, tf) as Row[];
     return rows.map(rowToCandle);
   }
 
