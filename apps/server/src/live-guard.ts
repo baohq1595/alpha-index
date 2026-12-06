@@ -73,3 +73,64 @@ export async function liveGuard(i: LiveGuardInput): Promise<LiveGuardResult> {
     }
   }
 }
+
+/** What the Hyperliquid guard reads (`userRole`, `extraAgents` on the execution network). */
+export interface HyperliquidGuardInput {
+  testnet: boolean;
+  account: string | undefined;
+  /** the address of HYPERLIQUID_AGENT_KEY (never the key itself) */
+  agentAddress: string | undefined;
+  role(address: `0x${string}`): Promise<{ role: string; data?: { user?: string; master?: string } }>;
+  agents(): Promise<Array<{ address: string; name: string; validUntil: number | null }>>;
+  now: number;
+}
+
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const DAY_MS = 86_400_000;
+
+/**
+ * The Hyperliquid live guard (WP-46), run when EXECUTION_VENUES includes hyperliquid. The desk signs with an agent
+ * (API) wallet, which can trade but cannot withdraw; the account's own key can do both, so startup refuses it. The
+ * agent must be approved for this account on the network HYPERLIQUID_TESTNET names, and the account must be a plain
+ * user there (a missing account means the wrong network or an unfunded one). Every failure is reported.
+ */
+export async function hyperliquidGuard(i: HyperliquidGuardInput): Promise<LiveGuardResult> {
+  const failures: string[] = [];
+  const warnings: string[] = [];
+  const net = i.testnet ? 'testnet' : 'mainnet';
+  if (!i.account || !i.agentAddress) {
+    failures.push('HYPERLIQUID_ACCOUNT_ADDRESS and HYPERLIQUID_AGENT_KEY are required when EXECUTION_VENUES includes hyperliquid');
+    return { ok: false, failures, warnings };
+  }
+  const account = i.account.toLowerCase();
+  const agent = i.agentAddress.toLowerCase();
+  if (agent === account) {
+    failures.push('HYPERLIQUID_AGENT_KEY is the account\'s own (master) key, which can withdraw: approve an agent (API) wallet for the account and use its key');
+    return { ok: false, failures, warnings };
+  }
+  try {
+    const r = await i.role(account as `0x${string}`);
+    if (r.role === 'missing') failures.push(`account ${short(account)} is unknown on Hyperliquid ${net}: wrong network (HYPERLIQUID_TESTNET=${i.testnet}) or never funded`);
+    else if (r.role === 'agent') failures.push(`HYPERLIQUID_ACCOUNT_ADDRESS ${short(account)} is an agent wallet, not the trading account`);
+    else if (r.role !== 'user') failures.push(`account ${short(account)} is a ${r.role} on Hyperliquid ${net}; the desk trades a plain user account only`);
+  } catch (e) {
+    failures.push(`account role could not be read: ${(e as Error).message}`);
+  }
+  try {
+    const r = await i.role(agent as `0x${string}`);
+    const of = r.role === 'agent' ? r.data?.user?.toLowerCase() : undefined;
+    if (r.role !== 'agent') failures.push(`the agent key's address ${short(agent)} is not an approved agent on Hyperliquid ${net} (role ${r.role}): approve it for the account first`);
+    else if (of !== account) failures.push(`the agent key is approved for ${of ? short(of) : 'another account'}, not ${short(account)}`);
+  } catch (e) {
+    failures.push(`agent role could not be read: ${(e as Error).message}`);
+  }
+  try {
+    const a = (await i.agents()).find((x) => x.address.toLowerCase() === agent);
+    if (!a) warnings.push('the agent is not in the account\'s named agents: its approval end is not checked');
+    else if (a.validUntil !== null && a.validUntil <= i.now) failures.push(`the agent approval "${a.name}" ended ${new Date(a.validUntil).toISOString()}`);
+    else if (a.validUntil !== null && a.validUntil - i.now < 14 * DAY_MS) warnings.push(`the agent approval "${a.name}" ends in ${((a.validUntil - i.now) / DAY_MS).toFixed(1)} days: approve a new one before then`);
+  } catch (e) {
+    warnings.push(`named agents could not be read: ${(e as Error).message}`);
+  }
+  return { ok: failures.length === 0, failures, warnings };
+}

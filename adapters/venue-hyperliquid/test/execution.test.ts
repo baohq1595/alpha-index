@@ -4,7 +4,7 @@ import { D, ManualClock, type Instrument, type OrderIntent, type VenueEvent } fr
 import { venueExecutionContract } from '@alpha/contract-tests';
 import { openDb, TradingRepo } from '@alpha/db';
 import { BrokerStore, Reconciler, TradeBroker, type PlanCardInput } from '@alpha/broker';
-import { cloidOf, HyperliquidExecution, mapAsset, type HlAsset } from '../src/index.ts';
+import { agentWallet, cloidOf, HyperliquidExecution, hyperliquidCapabilities, mapAsset, MARKET_TRIGGER_SLIPPAGE_PCT, type HlAsset } from '../src/index.ts';
 import { FakeHl } from './fake-hl.ts';
 import { fixture, RECORDED_AT, silent } from './fake-transport.ts';
 
@@ -300,5 +300,28 @@ describe('Reconciler on Hyperliquid (fake exchange)', () => {
     await d.broker.openTrade(card());
     const r = await d.rec.run();
     expect([r.mismatches, d.halts]).toEqual([[], []]);
+  });
+});
+
+describe('live guard reads (WP-46)', () => {
+  it('role() answers userRole on the execution network; agents() lists the account\'s named agents', async () => {
+    const { x, fake, agent } = venue();
+    expect(await x.role(agent.address)).toEqual({ role: 'agent', data: { user: ACCOUNT.toLowerCase() } });
+    expect(await x.role(ACCOUNT)).toEqual({ role: 'user' });
+    expect(await x.role(`0x${'9'.repeat(40)}`)).toEqual({ role: 'missing' });
+    fake.extraAgents = [{ address: agent.address, name: 'desk', validUntil: RECORDED_AT + 86_400_000 }];
+    expect(await x.agents()).toEqual(fake.extraAgents);
+    expect(agentWallet(generatePrivateKey()).address).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  });
+
+  it('markPrice() reads the mark on the execution network (a testnet desk prices its IOC orders from it)', async () => {
+    const { x, fake } = venue();
+    fake.setMark('BTC', '101.5');
+    expect((await x.markPrice(BTC.id)).toFixed()).toBe('101.5');
+    await expect(x.markPrice('hyperliquid:NOPE' as never)).rejects.toThrow(/no mark/);
+  });
+
+  it('the capability carries the 10% market-trigger gap the risk engine sizes for', () => {
+    expect(hyperliquidCapabilities.stopFillGapPct).toBe(MARKET_TRIGGER_SLIPPAGE_PCT);
   });
 });

@@ -23,7 +23,10 @@ const INST: Instrument = {
 };
 
 /** A paper desk over the BTC daily fixture with trend in `paper`; the market is whatever `mark` says. */
-function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean; renderer?: ChartRenderer; mode?: 'paper' | 'live' } = {}) {
+function setup(o: {
+  status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean; renderer?: ChartRenderer; mode?: 'paper' | 'live';
+  venueGate?: ContextSources['venueGate']; stopFillGapPct?: number;
+} = {}) {
   const market = new MarketRepo(openDb(':memory:', 'market'));
   market.upsertVenue(VENUE, 'test', {}, 0);
   market.upsertInstruments([INST], 0);
@@ -48,6 +51,8 @@ function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unkno
   const sources: ContextSources = {
     market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [],
     ...(o.mode === 'live' ? { accountMode: () => ({ margin: 'isolated' as const, positionMode: 'one_way' as const, multiAssets: false }) } : {}),
+    ...(o.venueGate ? { venueGate: o.venueGate } : {}),
+    ...(o.stopFillGapPct ? { stopFillGapPct: () => o.stopFillGapPct! } : {}),
     // the snapshot's levels, from the real levels builder over the fixture's frames and events
     ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
   };
@@ -525,6 +530,47 @@ describe('live desk (R3)', () => {
     expect(out.card!.riskPct!).toBeCloseTo(paperCard.riskPct! / 2, 9);
     const r = await s.desk.approve(out.card!.id, out.card!.nonce!, 'telegram');
     expect(r.message).toMatch(/^Executed on live: trade/);
+  }, 60_000);
+});
+
+describe('Hyperliquid live rules on the desk (WP-46)', () => {
+  const rich = (d: ReturnType<typeof setup>) => d.trading.putRiskConfig({ ...d.trading.riskConfig().config, startingEquityUsd: '100000' }, 'owner', 0);
+
+  it('a live_half family needs its own ledger row on the venue to pass the gate: the desk asks for the card\'s venue', async () => {
+    const asked: string[] = [];
+    let pass = false;
+    const s = setup({ mode: 'live', venueGate: (v, venue) => { asked.push(`${v}@${venue}`); return pass; } });
+    rich(s);
+    s.signals.setStatus('trend@1.0.0', 'live_half', 'test', 'gate passed', s.clock.now());
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const refused = await s.desk.onSignal(sig);
+    expect(refused.card?.rejectCodes).toEqual(['FAMILY_VENUE_GATE']);
+    expect(asked).toEqual([`trend@1.0.0@${INST.venue}`]);
+    pass = true;
+    const s2 = setup({ mode: 'live', venueGate: () => pass });
+    rich(s2);
+    s2.signals.setStatus('trend@1.0.0', 'live_half', 'test', 'gate passed', s2.clock.now());
+    const f = firstLong(s2);
+    await s2.at(f.sig.barCloseTime + 15_000, f.next.open);
+    expect((await s2.desk.onSignal(f.sig)).card?.rejectCodes).toEqual([]);
+  }, 60_000);
+
+  it('the venue\'s stop-fill gap reaches the risk check: the worst-case cap sizes the card down (stop_gap multiplier)', async () => {
+    const plain = setup();
+    const gap = setup({ stopFillGapPct: 10 });
+    const cards = [];
+    for (const d of [plain, gap]) {
+      // trend's stop is wide, so at the default 2% the gap never binds: a 0.2% worst-case cap makes it
+      d.trading.putRiskConfig({ ...d.trading.riskConfig().config, startingEquityUsd: '100000', maxWorstLossPct: 0.2 }, 'owner', 0);
+      const { sig, next } = firstLong(d);
+      await d.at(sig.barCloseTime + 15_000, next.open);
+      cards.push((await d.desk.onSignal(sig)).card!);
+    }
+    const [a, b] = cards;
+    expect(b!.riskPct!).toBeLessThan(a!.riskPct!);
+    expect(Number(b!.qty)).toBeLessThan(Number(a!.qty));
+    expect(b!.detail.multipliers).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'stop_gap' })]));
   }, 60_000);
 });
 

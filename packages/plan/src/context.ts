@@ -32,6 +32,10 @@ export interface ContextSources {
    * presence marks a live account: trades in this store are live entries for the daily turnover cap.
    */
   accountMode?(): { margin: 'isolated' | 'cross'; positionMode: 'one_way' | 'hedge'; multiAssets: boolean } | null;
+  /** WP-46: how far past its trigger the venue may fill a stop, % (the venue capability; Hyperliquid 10). Paper uses it too */
+  stopFillGapPct?(i: Instrument): number;
+  /** WP-46: venues that gate live on their own ledger row (Hyperliquid): did the family's row there pass; undefined = no such rule */
+  venueGate?(familyVersionId: string, venue: string): boolean | undefined;
 }
 
 export const nominalBrackets = (i: Instrument): LeverageBracket[] => [{ notionalCap: Number.MAX_SAFE_INTEGER, maxLeverage: i.maxLeverage, mmr: 0.01 }];
@@ -138,6 +142,7 @@ export function marketContext(s: ContextSources, inst: Instrument, now: number):
     realisedVol90dPct: realisedVolPct(m, inst.id, now),
     crowded: inst.market === 'perp' ? crowded(m, inst.id, now) : false,
     brackets: (s.brackets ?? nominalBrackets)(inst),
+    stopFillGapPct: s.stopFillGapPct?.(inst) ?? 0,
   };
 }
 

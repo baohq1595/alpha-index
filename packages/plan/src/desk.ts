@@ -135,6 +135,8 @@ export class PlanDesk {
     const s = this.o.sources;
     const bench = s.benchmark?.(inst.venue) ?? (`${inst.venue}:BTCUSDT` as InstrumentId);
     const { config, version } = s.trading.riskConfig();
+    const gate = draft.family ? s.venueGate?.(draft.family.versionId, inst.venue) : undefined;
+    if (draft.family && gate !== undefined) draft = { ...draft, family: { ...draft.family, venueGatePass: gate } };
     return {
       draft, market: marketContext(s, inst, now), configVersion: version, config,
       account: accountContext(s, now, (i) => beta60d(s.market, i, bench, now)),

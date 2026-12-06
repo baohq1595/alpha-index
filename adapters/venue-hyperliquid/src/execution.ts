@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { ApiRequestError, ExchangeClient, HttpTransport, InfoClient, SubscriptionClient } from '@nktkas/hyperliquid';
 import type { IRequestTransport } from '@nktkas/hyperliquid';
 import type { AbstractWallet } from '@nktkas/hyperliquid/signing';
+import { privateKeyToAccount } from 'viem/accounts';
 import {
   AppError, D, Decimal as Dec, splitInstrumentId,
   type Clock, type Decimal, type Fill, type Instrument, type InstrumentId, type Logger, type OrderAck, type OrderIntent,
@@ -52,6 +53,14 @@ const ERROR_REASON: Array<[RegExp, string]> = [
 ];
 const NOT_FOUND = /never placed|already canceled|already cancelled|or filled|unknown/i;
 const FILLS_PAGE = 2000;
+
+/** `userRole` (info): who an address is on one network. An approved agent names the account it trades for. */
+export type HlRole = { role: 'missing' | 'user' | 'vault' } | { role: 'agent'; data: { user: `0x${string}` } } | { role: 'subAccount'; data: { master: `0x${string}` } };
+/** `extraAgents` (info): the account's named agent wallets; validUntil null = no expiry */
+export interface HlAgent { address: `0x${string}`; name: string; validUntil: number | null }
+
+/** The signing wallet for an agent key (HYPERLIQUID_AGENT_KEY); its address is what the live guard checks. */
+export const agentWallet = (key: `0x${string}`) => privateKeyToAccount(key);
 
 /** Our client id → the venue's cloid: '0x' + the first 16 bytes of sha256(ours) in hex (design, D-ids). */
 export const cloidOf = (clientId: string): `0x${string}` => `0x${createHash('sha256').update(clientId).digest('hex').slice(0, 32)}`;
@@ -229,6 +238,29 @@ export class HyperliquidExecution implements VenueExecution {
   /** The address's action budget (WP-44): `userRateLimit` for the account. */
   async rateLimit(): Promise<HlUserRateLimit> {
     return (await this.info.userRateLimit({ user: this.o.account })) as HlUserRateLimit;
+  }
+
+  /**
+   * WP-46: the mark price on this execution's network. Market data always reads mainnet, so a testnet desk prices its
+   * protective IOC orders from this instead (testnet books sit elsewhere).
+   */
+  async markPrice(i: InstrumentId): Promise<Decimal> {
+    const coin = this.coinOf(i);
+    const [meta, ctxs] = await this.info.metaAndAssetCtxs();
+    const k = meta.universe.findIndex((a) => a.name === coin);
+    const px = k >= 0 ? ctxs[k]?.markPx : undefined;
+    if (!px) throw new AppError('UNKNOWN_INSTRUMENT', `no mark for ${i} on ${this.venue}${this.o.testnet ? ' testnet' : ''}`);
+    return D(px);
+  }
+
+  /** WP-46: who `address` is on this execution's network (the live guard reads the agent's and the account's role). */
+  async role(address: `0x${string}`): Promise<HlRole> {
+    return (await this.info.userRole({ user: address })) as HlRole;
+  }
+
+  /** WP-46: the account's named agent wallets and when each approval ends. */
+  async agents(): Promise<HlAgent[]> {
+    return (await this.info.extraAgents({ user: this.o.account })) as HlAgent[];
   }
 
   /** orderUpdates, userFills (the snapshot on subscribe is skipped: fills() reads history) and userEvents. */

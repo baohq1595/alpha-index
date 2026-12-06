@@ -70,6 +70,7 @@ describe('checkDraft', () => {
     ['LEV_LIQ_TOO_CLOSE', { draft: { stop: D(70_000) }, account: { availableMargin: D(60) } }],
     ['LOSS_LIMIT_DAILY', { account: { lossTodayR: 3 } }],
     ['LOSS_LIMIT_WEEKLY', { account: { lossWeekR: 6.2 } }],
+    ['FAMILY_VENUE_GATE', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false, venueGatePass: false } } }],
     ['TURNOVER_CAP', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { newLiveEntriesToday: 6 } }],
     ['ACCOUNT_MODE', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { mode: { margin: 'cross', positionMode: 'one_way', multiAssets: false } } }],
   ];
@@ -130,6 +131,46 @@ describe('checkDraft', () => {
     expect(chooseLeverage(3_000, 1_000, 0.2, 10, brackets, 2)).toMatchObject({ error: 'LEV_LIQ_TOO_CLOSE' }); // 1/3 − 2.5% < 40%
     expect(chooseLeverage(6_000, 1_000, 0.02, 10, brackets, 2)).toMatchObject({ error: 'LEV_NO_BRACKET' });
     expect(chooseLeverage(3_000, 0, 0.02, 10, brackets, 2)).toMatchObject({ error: 'LEV_CAP' });
+  });
+
+  it('Hyperliquid stop-fill gap (WP-46): the worst-case loss adds 10% past the trigger and the size shrinks to fit it', () => {
+    // a 3,000 stop at 97,000 may fill 9,700 further: worst 12,700 per BTC, 4.233× the planned R
+    const r = checkDraft(input({ market: { stopFillGapPct: 10 } }));
+    if (r.verdict !== 'ok') throw new Error(JSON.stringify(r.rejections));
+    const c = r.card;
+    // 0.5% planned risk would lose 2.117% at the worst fill, over the 2% cap: risk scales by 2 / 2.117
+    expect(c.multipliers.map((x) => x.name)).toEqual(['stop_gap']);
+    expect(c.riskPct).toBeCloseTo(0.5 * (2 / (0.5 * (12_700 / 3_000))), 12);
+    expect(c.qty.toString()).toBe('0.015');
+    expect(c.riskAmount.toString()).toBe('45'); // the planned R is still |entry − stop|
+    expect(c.worstLossAmount.toString()).toBe('190.5'); // 0.015 × 12,700: 1.905% of equity, inside the 2% cap
+    // without the gap, the worst case is the planned R
+    const plain = checkDraft(input());
+    expect(plain.verdict === 'ok' && plain.card.worstLossAmount.toString()).toBe('48');
+    // a wide stop needs no cut: 10% stop, worst (10,000 + 9,000) / 10,000 = 1.9 × 0.5% = 0.95%
+    const wide = checkDraft(input({ draft: { stop: D(90_000) }, market: { stopFillGapPct: 10 } }));
+    expect(wide.verdict === 'ok' && wide.card.multipliers).toEqual([]);
+  });
+
+  it('Hyperliquid stop-fill gap (WP-46): liquidation must sit beyond the stop\'s worst fill', () => {
+    const brackets = [{ notionalCap: 1_000, maxLeverage: 20, mmr: 0.01 }, { notionalCap: 5_000, maxLeverage: 10, mmr: 0.025 }];
+    // 3x: liquidation 1/3 − 2.5% ≈ 30.8% away; 2 × a 2% stop needs 4%, a worst fill at 40% needs more
+    expect(chooseLeverage(3_000, 1_000, 0.02, 10, brackets, 2, 0.3)).toMatchObject({ leverage: 3 });
+    expect(chooseLeverage(3_000, 1_000, 0.02, 10, brackets, 2, 0.4)).toMatchObject({ error: 'LEV_LIQ_TOO_CLOSE' });
+    // the check: 10x margin needs liquidation beyond the 12.7% worst fill, which 10x (≈ 9.6%) is not
+    const r = checkDraft(input({ market: { stopFillGapPct: 10 }, account: { availableMargin: D(150) } }));
+    expect(codes(r)).toContain('LEV_LIQ_TOO_CLOSE');
+    expect(codes(checkDraft(input({ account: { availableMargin: D(150) } })))).not.toContain('LEV_LIQ_TOO_CLOSE');
+  });
+
+  it('live on a gated venue (Hyperliquid) needs the family\'s own ledger row on that venue to pass (WP-46)', () => {
+    const fam = (venueGatePass?: boolean) => ({ id: 'trend', versionId: 'trend@1.0.0', status: 'live' as const, volMultiplier: false, ...(venueGatePass === undefined ? {} : { venueGatePass }) });
+    expect(codes(checkDraft(input({ draft: { broker: 'live', family: fam(false) } })))).toEqual(['FAMILY_VENUE_GATE']);
+    expect(checkDraft(input({ draft: { broker: 'live', family: fam(true) } })).verdict).toBe('ok');
+    expect(checkDraft(input({ draft: { broker: 'live', family: fam() } })).verdict).toBe('ok'); // no such rule on this venue
+    // paper trades are how the row gets its trades; an owner-drafted card is the owner's call
+    expect(checkDraft(input({ draft: { broker: 'paper', family: { ...fam(false), status: 'paper' } } })).verdict).toBe('ok');
+    expect(checkDraft(input({ draft: { broker: 'live', draftedBy: 'owner', family: fam(false) } })).verdict).toBe('ok');
   });
 
   it('only checks account mode and turnover on the live broker, and spot has no leverage', () => {

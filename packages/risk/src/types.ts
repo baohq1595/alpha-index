@@ -8,6 +8,7 @@ export const REJECT_CODES = [
   'STATE_HALTED', // trading state HALTED: nothing new
   'STATE_REDUCING', // trading state REDUCING: no new entries
   'FAMILY_STATUS', // the family's status does not permit this broker
+  'FAMILY_VENUE_GATE', // live on a venue whose own ledger row has not passed the promotion gate (Hyperliquid, R5)
   'EVENT_LISTING_AGE', // long on a symbol listed < 30 days ago (or of unknown age)
   'EVENT_DELIST_NOTICE', // a delisting notice is out
   'EVENT_UNLOCK', // long with a team/investor unlock > 1% of supply within 30 days
@@ -42,7 +43,11 @@ export interface RiskDraft {
   stop: Decimal;
   targets: Decimal[];
   /** the family behind the draft (null when the owner drafted it from scratch) */
-  family: { id: string; versionId: string; status: FamilyStatus; volMultiplier: boolean } | null;
+  family: {
+    id: string; versionId: string; status: FamilyStatus; volMultiplier: boolean;
+    /** venues that need their own gate (Hyperliquid): the family's ledger row on this venue passed it; absent = no such rule */
+    venueGatePass?: boolean;
+  } | null;
   /** 'owner': the owner asked for this card (/plan) and approves it, so the family's status does not gate it */
   draftedBy?: 'rule' | 'owner';
   broker: 'paper' | 'live';
@@ -87,6 +92,8 @@ export interface RiskMarket {
   crowded: boolean;
   /** perps: the venue's leverage brackets for the symbol, ascending by notionalCap */
   brackets: LeverageBracket[];
+  /** how far past its trigger a stop may fill, % of the trigger (Hyperliquid market triggers: 10); 0 = no gap */
+  stopFillGapPct: number;
 }
 
 export interface OpenPosition {
@@ -113,7 +120,7 @@ export interface RiskAccount {
 }
 
 export interface Multiplier {
-  name: 'venue' | 'family' | 'drawdown' | 'volatility' | 'crowding';
+  name: 'venue' | 'family' | 'drawdown' | 'volatility' | 'crowding' | 'stop_gap';
   value: number;
 }
 
@@ -129,6 +136,8 @@ export interface PlanCard {
   riskPct: number;
   /** qty × |entry − stop|: what the stop loses before costs */
   riskAmount: Decimal;
+  /** qty × (|entry − stop| + the venue's stop-fill gap): what a stop filled at the venue's worst loses; = riskAmount without a gap */
+  worstLossAmount: Decimal;
   multipliers: Multiplier[];
   stopDistPct: number;
   expCostR: number;

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
-  type CommandReply, type InboundCommand, type MarketEvent, type MarketTopic, type Tf, type Unsubscribe, type VenueData,
+  type CommandReply, type InboundCommand, type MarketEvent, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
 } from '@alpha/core';
 import { AuditRepo, BriefRepo, CardRepo, ChatRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
@@ -14,7 +14,7 @@ import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapsh
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
 import { accountNumbers, openTradesView, deskCommands, parseCardButton, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
-import { HyperliquidVenueData, hyperliquidCapabilities } from '@alpha/adapter-venue-hyperliquid';
+import { AddressBudgetWatch, HL_RECONCILE_MS, HyperliquidVenueData, hyperliquidCapabilities } from '@alpha/adapter-venue-hyperliquid';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
@@ -25,7 +25,7 @@ import { chatTools } from './chat.ts';
 import { briefHtml, dueSlot, newsInputs, produceBrief, readChart, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type ImageMime, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { testnetRunner } from './testnet-runs.ts';
-import { liveExecution, runLiveGuard } from './live-desk.ts';
+import { hyperliquidLive, liveExecution, runHyperliquidGuard, runLiveGuard } from './live-desk.ts';
 import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
@@ -48,6 +48,7 @@ const CONTEXT_TICK_MS = 60_000;
 const ALPHA_WATCH_MS = 60_000;
 const RECONCILE_MS = 30_000; // design: reconciliation every 30 s (live)
 const TIME_SYNC_MS = 10 * 60_000; // S9
+const HL_BUDGET_POLL_MS = 5 * 60_000; // WP-44/46: the Hyperliquid address budget, read every 5 minutes
 
 /** The analysis side as the runtime sees it; the TA worker wiring implements it. */
 export interface AnalysisHook {
@@ -68,6 +69,19 @@ type VenueKind = BinanceKind | 'hyperliquid';
 const VENUE_KINDS: Record<string, VenueKind> = { 'binance-usdm': 'usdm', 'binance-spot': 'spot', hyperliquid: 'hyperliquid' };
 /** venues whose instruments are perps (funding, open interest, the paper desk) */
 const isPerpKind = (k: VenueKind | undefined): boolean => k === 'usdm' || k === 'hyperliquid';
+
+/** A live execution venue as the desk sees it (Binance USDT-M or Hyperliquid). */
+interface LiveVenue {
+  execution: VenueExecution & { accountMode(): { margin: 'isolated' | 'cross'; positionMode: 'one_way' | 'hedge'; multiAssets: boolean } | null };
+  testnet: boolean;
+  reconcileMs: number;
+  /** periodic venue upkeep */
+  upkeep: { name: string; everyMs: number; run(): Promise<void> };
+  /** set by the desk: a user-stream reconnect runs a reconciliation */
+  onReconnect?: () => void;
+  /** the protective-price reference when the market-data marks are another network's (Hyperliquid testnet) */
+  referencePrice?(i: InstrumentId): Promise<Decimal>;
+}
 
 interface Desk {
   venue: string; plan: PlanDesk; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources;
@@ -462,27 +476,29 @@ export function createRuntime(cfg: Config, deps: {
    */
   async function startDesks(): Promise<void> {
     const store = new BrokerStore(trading.db);
+    // MODE=live: the live guard runs once, before any desk (confirm, live.db, the owner's risk_config, the Binance keys)
+    if (cfg.MODE === 'live') guardOrStop('live guard', await runLiveGuard(cfg, { trading, clock, log }));
     for (const id of cfg.VENUES) {
       const kind = VENUE_KINDS[id];
       const v = venues.get(id);
       if (!v || !isPerpKind(kind)) continue;
       // live mode trades only the execution venues; a non-execution venue gets no desk (paper trades never go into live.db)
-      if (cfg.MODE === 'live' && (!cfg.EXECUTION_VENUES.includes(id) || kind !== 'usdm')) continue;
+      if (cfg.MODE === 'live' && (!cfg.EXECUTION_VENUES.includes(id) || (kind !== 'usdm' && kind !== 'hyperliquid'))) continue;
       await startDesk(id, kind!, v, store);
     }
   }
 
   async function startDesk(id: string, kind: VenueKind, v: VenueRt, store: BrokerStore): Promise<void> {
     const instruments = market.instruments(id).filter((i) => i.status === 'trading');
-    const live = cfg.MODE === 'live' ? await startLive(id, store) : undefined;
+    const live = cfg.MODE === 'live' ? await (kind === 'hyperliquid' ? startHyperliquidLive(id, store) : startLive(id, store)) : undefined;
     const capabilities = kind === 'hyperliquid' ? hyperliquidCapabilities : binanceVenueCapabilities.usdm;
     const paper = live ? undefined : new PaperExecution({ venue: id, capabilities, instruments, fees: trading, clock, books: v.data });
     // venues without market orders: entries and closes go as IOC limits at a protective price from the mark
-    const referencePrice = async (i: InstrumentId): Promise<Decimal> => {
+    const referencePrice = live?.referencePrice ?? (async (i: InstrumentId): Promise<Decimal> => {
       const m = marks.get(i);
       if (!m) throw new Error(`no mark price for ${i}`);
       return m.price;
-    };
+    });
     const brokerAlert = (code: string, detail: Record<string, unknown>) => {
       log.warn({ code, ...detail }, 'broker alert');
       void alerts?.push({ html: `<b>${code}</b> ${escapeHtml(JSON.stringify(detail)).slice(0, 600)}`, severity: 'high', key: `broker:${code}:${String(detail.tradeId ?? detail.clientId ?? detail.key ?? '')}`, audience: 'owner' });
@@ -495,6 +511,10 @@ export function createRuntime(cfg: Config, deps: {
       market, trading, store, mark: (i) => marks.get(i),
       // live: the venue's account mode for the risk engine's ACCOUNT_MODE check
       ...(live ? { accountMode: () => live.execution.accountMode() } : {}),
+      // WP-46: size for a stop that fills past its trigger (Hyperliquid 10%), on paper as in live
+      stopFillGapPct: () => capabilities.stopFillGapPct ?? 0,
+      // WP-46: live on Hyperliquid needs the family's Hyperliquid ledger row to pass the promotion gate
+      venueGate: (versionId, venue) => (VENUE_KINDS[venue] === 'hyperliquid' ? ledger.latest(versionId, venue)[0]?.gatePass ?? false : undefined),
       staleFeeds: (i, now) => freshness.staleFeeds(now).filter((s) => s.instrument === i).map((s) => s.feed),
       // level exits read the same levels the snapshot (and so the render and the chart) shows
       levels: (i, t) => snapshot(snapshotSources, i, t).levels.items,
@@ -546,24 +566,26 @@ export function createRuntime(cfg: Config, deps: {
       live.onReconnect = () => void job('reconcile', async () => void (await reconcile()));
       // protection first: a reconciliation pass before any card can execute
       await job('reconcile', async () => void (await reconcile()));
-      timers.push(setInterval(() => void job('reconcile', async () => void (await reconcile())), RECONCILE_MS));
-      // S9: the server clock offset every 10 minutes
-      timers.push(setInterval(() => void job('time-sync', async () => { await live.client.syncTime(); await live.execution.refreshAccountMode(); }), TIME_SYNC_MS));
+      timers.push(setInterval(() => void job('reconcile', async () => void (await reconcile())), live.reconcileMs));
+      // venue upkeep: Binance's clock offset and account mode (S9); Hyperliquid's address budget (WP-44)
+      timers.push(setInterval(() => void job(live.upkeep.name, live.upkeep.run), live.upkeep.everyMs));
     }
-    log.info({ venue: id, mode: cfg.MODE, testnet: live ? cfg.BINANCE_TESTNET : undefined, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, `${cfg.MODE} desk ready`);
+    log.info({ venue: id, mode: cfg.MODE, testnet: live?.testnet, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, `${cfg.MODE} desk ready`);
   }
 
   /**
    * MODE=live (R3): the live guard first (any failure stops the process), then the Binance execution. A 418 ban
    * halts trading; a user-stream reconnect runs a reconciliation (events may have been missed).
    */
-  async function startLive(id: string, store: BrokerStore) {
-    const g = await runLiveGuard(cfg, { trading, clock, log });
-    for (const w of g.warnings) log.warn({ guard: w }, 'live guard');
+  function guardOrStop(name: string, g: { ok: boolean; failures: string[]; warnings: string[] }): void {
+    for (const w of g.warnings) log.warn({ guard: w }, name);
     if (!g.ok) {
-      log.error({ failures: g.failures }, 'live guard failed: not starting the live desk');
-      throw new Error(`live guard failed:\n- ${g.failures.join('\n- ')}`);
+      log.error({ failures: g.failures }, `${name} failed: not starting the live desk`);
+      throw new Error(`${name} failed:\n- ${g.failures.join('\n- ')}`);
     }
+  }
+
+  async function startLive(id: string, store: BrokerStore): Promise<LiveVenue> {
     let wasDown = false;
     const out: ReturnType<typeof liveExecution> & { onReconnect?: () => void } = liveExecution(cfg, {
       venue: id, clock, log, store,
@@ -579,7 +601,43 @@ export function createRuntime(cfg: Config, deps: {
     await out.client.syncTime();
     await out.execution.refreshAccountMode();
     log.info({ venue: id, testnet: cfg.BINANCE_TESTNET, offsetMs: out.client.offsetMs }, 'live execution ready');
-    return out;
+    const live: LiveVenue = {
+      execution: out.execution, testnet: cfg.BINANCE_TESTNET, reconcileMs: RECONCILE_MS,
+      upkeep: { name: 'time-sync', everyMs: TIME_SYNC_MS, run: async () => { await out.client.syncTime(); await out.execution.refreshAccountMode(); } },
+    };
+    out.onReconnect = () => live.onReconnect?.();
+    return live;
+  }
+
+  /**
+   * MODE=live on Hyperliquid (WP-46): the Hyperliquid guard first (master key, approved agent, network), then the
+   * execution signed by the agent wallet. Reconciliation every 60 s (WebSocket first); the address budget is read every
+   * 5 minutes and the owner is told once when less than 20% is left.
+   */
+  async function startHyperliquidLive(id: string, store: BrokerStore): Promise<LiveVenue> {
+    let wasDown = false;
+    const x = hyperliquidLive(cfg, {
+      clock, log, store,
+      onStreamStatus: (connected) => {
+        if (!connected) { wasDown = true; return; }
+        if (wasDown) { wasDown = false; live.onReconnect?.(); } // the stream connects after `live` exists
+      },
+    });
+    guardOrStop('hyperliquid guard', await runHyperliquidGuard(cfg, x, clock.now()));
+    const budget = new AddressBudgetWatch({
+      clock, read: () => x.execution.rateLimit(),
+      onLow: (b) => void alerts?.push({ html: `<b>Hyperliquid address budget low</b>: ${b.left} of ${b.cap} actions left (${(b.leftShare * 100).toFixed(1)}%). Below the cap a stop can move once every 10 s.`, severity: 'high', key: `hl-budget:${id}`, audience: 'owner' }),
+      onRecovered: (b) => log.info({ venue: id, left: b.left, cap: b.cap }, 'hyperliquid address budget recovered'),
+    });
+    const b = await budget.poll();
+    log.info({ venue: id, testnet: cfg.HYPERLIQUID_TESTNET, budgetLeft: b.left, budgetCap: b.cap }, 'live execution ready');
+    const live: LiveVenue = {
+      execution: x.execution, testnet: cfg.HYPERLIQUID_TESTNET, reconcileMs: HL_RECONCILE_MS,
+      upkeep: { name: 'hl-budget', everyMs: HL_BUDGET_POLL_MS, run: async () => void (await budget.poll()) },
+      // market data is mainnet; on testnet the IOC protective prices come from the testnet mark
+      ...(cfg.HYPERLIQUID_TESTNET ? { referencePrice: (i: InstrumentId) => x.execution.markPrice(i) } : {}),
+    };
+    return live;
   }
 
   /**

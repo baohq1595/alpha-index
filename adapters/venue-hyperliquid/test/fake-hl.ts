@@ -41,12 +41,18 @@ export class FakeHl {
   /** how the venue answers a trigger order: `resting` (default) or the bare string 'waitingForTrigger' (S12: unrecorded) */
   triggerAnswer: 'resting' | 'waitingForTrigger' = 'resting';
   badSignatures = 0;
+  /** `userRole` answers by lowercase address (default: the account is a user, the agent is its approved agent) */
+  readonly roles = new Map<string, unknown>();
+  /** `extraAgents` answer */
+  extraAgents: Array<{ address: string; name: string; validUntil: number | null }> = [];
   private oid = 1000;
   private tid = 1;
 
   constructor(private readonly clock: ManualClock, o: { account: `0x${string}`; agent: `0x${string}` }) {
     this.account = o.account;
     this.agent = o.agent;
+    this.roles.set(o.account.toLowerCase(), { role: 'user' });
+    this.roles.set(o.agent.toLowerCase(), { role: 'agent', data: { user: o.account.toLowerCase() } });
   }
 
   setMark(coin: string, px: string): void {
@@ -92,6 +98,7 @@ export class FakeHl {
   private infoCall(p: Record<string, unknown>): unknown {
     switch (p.type) {
       case 'meta': return { universe: META.universe };
+      case 'metaAndAssetCtxs': return [{ universe: META.universe }, META.universe.map((u) => ({ markPx: this.marks.get(u.name)?.toFixed() ?? '0' }))];
       case 'orderStatus': {
         const key = p.oid;
         // a modified order keeps its cloid under a new oid: the newest one answers
@@ -107,6 +114,8 @@ export class FakeHl {
         marginSummary: {}, crossMarginSummary: {}, withdrawable: '0', time: this.clock.now(),
       };
       case 'userFillsByTime': return this.fills.filter((f) => f.time >= (p.startTime as number) && f.time <= ((p.endTime as number | undefined) ?? Infinity)).slice(0, 2000);
+      case 'userRole': return this.roles.get(String(p.user).toLowerCase()) ?? { role: 'missing' };
+      case 'extraAgents': return this.extraAgents;
       case 'userRateLimit': return { cumVlm: '0', nRequestsUsed: this.actions.length, nRequestsCap: 10000, nRequestsSurplus: 0 };
       default: throw new Error(`fake: no info ${String(p.type)}`);
     }

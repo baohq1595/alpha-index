@@ -39,6 +39,8 @@ export interface VenueCapabilities {
   fundingIntervalH: number;
   deadManSwitch: boolean;
   marginModes: Array<'isolated' | 'cross'>;
+  /** how far past its trigger a triggered stop may fill, % of the trigger (Hyperliquid market triggers: 10); absent = 0. The risk engine sizes for it (WP-46) */
+  stopFillGapPct?: number;
 }
 
 export type MarketTopic =

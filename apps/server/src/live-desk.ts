@@ -3,7 +3,8 @@ import type { Clock, Config, InstrumentId, Logger } from '@alpha/core';
 import type { TradingRepo } from '@alpha/db';
 import type { BrokerStore } from '@alpha/broker';
 import { BinanceUsdmExecution, endpoints, RateLimiter, SignedClient, type BannedEvent, type FetchFn } from '@alpha/adapter-venue-binance';
-import { liveGuard, type ApiRestrictions, type LiveGuardResult } from './live-guard.ts';
+import { agentWallet, HyperliquidExecution, type HyperliquidExecutionOptions } from '@alpha/adapter-venue-hyperliquid';
+import { hyperliquidGuard, liveGuard, type ApiRestrictions, type LiveGuardResult } from './live-guard.ts';
 
 const SAPI_BASE = 'https://api.binance.com';
 
@@ -60,4 +61,36 @@ export function liveExecution(cfg: Config, o: {
     onStreamStatus: o.onStreamStatus,
   });
   return { execution, client };
+}
+
+/**
+ * The Hyperliquid execution for MODE=live (WP-46): signed by the agent wallet of HYPERLIQUID_AGENT_KEY for the account
+ * HYPERLIQUID_ACCOUNT_ADDRESS, on testnet unless HYPERLIQUID_TESTNET=false. After a restart, a cloid this process
+ * did not send maps back to our client id through the broker store.
+ */
+export function hyperliquidLive(cfg: Config, o: {
+  clock: Clock; log: Logger; store: BrokerStore;
+  onStreamStatus(connected: boolean, reason: string): void;
+  /** tests: the SDK transports */
+  request?: HyperliquidExecutionOptions['request'];
+  stream?: HyperliquidExecutionOptions['stream'];
+}): { execution: HyperliquidExecution; agentAddress: `0x${string}` } {
+  const wallet = agentWallet(cfg.HYPERLIQUID_AGENT_KEY as `0x${string}`);
+  const byCloid = o.store.db.prepare('SELECT client_id FROM orders WHERE venue_client_id=?');
+  const execution = new HyperliquidExecution({
+    clock: o.clock, logger: o.log, account: cfg.HYPERLIQUID_ACCOUNT_ADDRESS as `0x${string}`, wallet, testnet: cfg.HYPERLIQUID_TESTNET,
+    clientIdOf: (cloid) => (byCloid.get(cloid) as { client_id: string } | undefined)?.client_id,
+    onStreamStatus: o.onStreamStatus,
+    ...(o.request ? { request: o.request } : {}),
+    ...(o.stream ? { stream: o.stream } : {}),
+  });
+  return { execution, agentAddress: wallet.address };
+}
+
+/** The Hyperliquid guard against the execution's network (WP-46): the agent key is an approved agent, not the master key. */
+export function runHyperliquidGuard(cfg: Config, x: { execution: HyperliquidExecution; agentAddress: `0x${string}` }, now: number): Promise<LiveGuardResult> {
+  return hyperliquidGuard({
+    testnet: cfg.HYPERLIQUID_TESTNET, account: cfg.HYPERLIQUID_ACCOUNT_ADDRESS, agentAddress: x.agentAddress, now,
+    role: (a) => x.execution.role(a), agents: () => x.execution.agents(),
+  });
 }

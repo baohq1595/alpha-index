@@ -19,7 +19,7 @@ export const market = (over: Partial<RiskMarket> = {}): RiskMarket => ({
   t: Date.UTC(2026, 11, 1), mid: D(100_000), inPerpCore: true, isAlpha: false, listingAgeDays: 2000, delistNotice: false, unlockPct30d: null,
   staleFeeds: [], depth1Pct: { bids: D(5_000_000), asks: D(5_000_000) }, feeRate: 0.0005, slipBps: 7, fundingRate8h: 0.0001,
   beta60d: 1, realisedVol90dPct: 50, crowded: false,
-  brackets: [{ notionalCap: 50_000, maxLeverage: 125, mmr: 0.004 }, { notionalCap: 10_000_000, maxLeverage: 50, mmr: 0.01 }], ...over,
+  brackets: [{ notionalCap: 50_000, maxLeverage: 125, mmr: 0.004 }, { notionalCap: 10_000_000, maxLeverage: 50, mmr: 0.01 }], stopFillGapPct: 0, ...over,
 });
 
 export const account = (over: Partial<RiskAccount> = {}): RiskAccount => ({

@@ -38,6 +38,8 @@ export const DEFAULT_RISK_CONFIG = {
   venueMult: 0.5, familyHalfMult: 0.5, drawdownMult: 0.5, drawdownMultPct: 5, reducingDrawdownPct: 10,
   volTargetPct: 25, minListingAgeDays: 30, maxUnlockPct: 1, liqStopMultiple: 2, unknownBeta: 1.5,
   reconMismatchHaltMs: 300_000, majors: ['BTC', 'ETH'],
+  // WP-46 (R5): the largest loss a stop filled at the venue's worst may take, % of equity (Hyperliquid: trigger + 10%)
+  maxWorstLossPct: 2,
 };
 export type RiskConfig = typeof DEFAULT_RISK_CONFIG;
 

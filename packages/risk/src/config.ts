@@ -13,7 +13,7 @@ export const riskConfigSchema = z.object({
   startingEquityUsd: z.string().regex(/^\d+(\.\d+)?$/), maxEntrySlippagePct: z.number().positive(),
   venueMult: mult, familyHalfMult: mult, drawdownMult: mult, drawdownMultPct: pct, reducingDrawdownPct: pct,
   volTargetPct: z.number().positive(), minListingAgeDays: z.number().min(0), maxUnlockPct: z.number().min(0),
-  liqStopMultiple: z.number().min(1), unknownBeta: z.number().min(1), reconMismatchHaltMs: z.number().int().positive(),
+  liqStopMultiple: z.number().min(1), maxWorstLossPct: pct, unknownBeta: z.number().min(1), reconMismatchHaltMs: z.number().int().positive(),
   majors: z.array(z.string().min(1)),
 }).strict()
   .refine((c) => c.baseRiskPct <= c.maxRiskPct, { message: 'baseRiskPct must not exceed maxRiskPct (the hard cap)' })

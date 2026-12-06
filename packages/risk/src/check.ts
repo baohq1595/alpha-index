@@ -10,11 +10,12 @@ const isMajor = (canonical: string, majors: readonly string[]) => majors.include
  * Lowest leverage whose margin fits the free balance: L = max(1, ceil(notional / availableMargin)), capped by the
  * config (10 on majors, 5 on alts), the instrument and the bracket. It must also keep the liquidation estimate
  * (1/L − mmr) at least `liqStopMultiple` × the stop distance away. (The design's "lowest L whose liquidation distance
- * is ≥ 2× the stop" is always L = 1 without a margin limit; the free margin is what forces leverage up.)
+ * is ≥ 2× the stop" is always L = 1 without a margin limit; the free margin is what forces leverage up.) On a venue
+ * whose stop may fill past its trigger (Hyperliquid), liquidation must also sit beyond that worst fill, `minLiqFrac`.
  */
 export function chooseLeverage(
   notional: number, availableMargin: number, stopDistFrac: number, cap: number,
-  brackets: ReadonlyArray<{ notionalCap: number; maxLeverage: number; mmr: number }>, liqStopMultiple: number,
+  brackets: ReadonlyArray<{ notionalCap: number; maxLeverage: number; mmr: number }>, liqStopMultiple: number, minLiqFrac = 0,
 ): { leverage: number; liqDistFrac: number; mmr: number } | { error: 'LEV_NO_BRACKET' | 'LEV_CAP' | 'LEV_LIQ_TOO_CLOSE'; detail: string } {
   const b = brackets.find((x) => notional <= x.notionalCap);
   if (!b) return { error: 'LEV_NO_BRACKET', detail: `no bracket covers notional ${notional.toFixed(2)}` };
@@ -22,8 +23,9 @@ export function chooseLeverage(
   const need = availableMargin > 0 ? Math.max(1, Math.ceil(notional / availableMargin - 1e-12)) : Infinity;
   if (need > maxL) return { error: 'LEV_CAP', detail: `margin needs ${Number.isFinite(need) ? `${need}x` : 'more than the free balance'}, cap ${maxL}x` };
   const liq = 1 / need - b.mmr;
-  if (liq < liqStopMultiple * stopDistFrac) {
-    return { error: 'LEV_LIQ_TOO_CLOSE', detail: `at ${need}x liquidation ≈ ${(liq * 100).toFixed(2)}% away, needs ≥ ${(liqStopMultiple * stopDistFrac * 100).toFixed(2)}%` };
+  const want = Math.max(liqStopMultiple * stopDistFrac, minLiqFrac);
+  if (liq < want) {
+    return { error: 'LEV_LIQ_TOO_CLOSE', detail: `at ${need}x liquidation ≈ ${(liq * 100).toFixed(2)}% away, needs ≥ ${(want * 100).toFixed(2)}%${want > liqStopMultiple * stopDistFrac ? ' (beyond the stop\'s worst fill)' : ''}` };
   }
   return { leverage: need, liqDistFrac: liq, mmr: b.mmr };
 }
@@ -45,6 +47,8 @@ export function checkDraft(i: RiskInput): RiskResult {
     const s = d.family.status;
     const ok = d.broker === 'paper' ? s === 'paper' : s === 'live_half' || s === 'live';
     if (!ok) fail('FAMILY_STATUS', `${d.family.versionId} is ${s}; the ${d.broker} broker needs ${d.broker === 'paper' ? 'paper' : 'live_half or live'}`);
+    // R5: live on Hyperliquid also needs the family's Hyperliquid ledger row to pass the gate (its own paper trades)
+    if (d.broker === 'live' && d.family.venueGatePass === false) fail('FAMILY_VENUE_GATE', `${d.family.versionId} has not passed the promotion gate on ${inst.venue} paper trades`);
   }
 
   // 3. event risk
@@ -87,6 +91,15 @@ export function checkDraft(i: RiskInput): RiskResult {
     mult.push({ name: 'crowding', value: 0 });
     fail('CROWDING_BRAKE', 'funding and OI change both in their 30-day top 1%: no new longs');
   }
+  // the stop-fill gap (WP-46): a Hyperliquid market trigger may fill up to 10% past its trigger. The planned R stays
+  // |entry − stop|; the worst-case loss adds the gap, and the size shrinks until that worst case fits maxWorstLossPct
+  const gapDist = stopOk && m.stopFillGapPct > 0 ? d.stop.mul(m.stopFillGapPct).div(100) : D(0);
+  const worstDist = dist.plus(gapDist);
+  const plannedPct = Math.min(c.baseRiskPct, c.maxRiskPct) * mult.reduce((p, x) => p * x.value, 1);
+  if (gapDist.gt(0) && plannedPct > 0) {
+    const worstPct = plannedPct * worstDist.div(dist).toNumber();
+    if (worstPct > c.maxWorstLossPct) mult.push({ name: 'stop_gap', value: c.maxWorstLossPct / worstPct });
+  }
   const riskPct = Math.min(c.baseRiskPct, c.maxRiskPct) * mult.reduce((p, x) => p * x.value, 1);
 
   // 6. cost: fees and slippage both ways, funding over the median hold (a funding credit is not counted on)
@@ -103,7 +116,8 @@ export function checkDraft(i: RiskInput): RiskResult {
     const qty = floorToStep(a.equity.mul(riskPct).div(100).div(dist), inst.stepSize);
     const notional = qty.mul(d.entry);
     const riskAmount = qty.mul(dist);
-    Object.assign(partial, { qty, notional, riskAmount });
+    const worstLossAmount = qty.mul(worstDist);
+    Object.assign(partial, { qty, notional, riskAmount, worstLossAmount });
     if (qty.lte(0)) {
       if (riskPct > 0) fail('SIZE_ZERO', `size floors to 0 at ${riskPct.toFixed(3)}% risk`); // a zero multiplier gave its own reason
     }
@@ -128,7 +142,7 @@ export function checkDraft(i: RiskInput): RiskResult {
     let liqDistPct: number | null = null;
     if (perp && qty.gt(0)) {
       const cap = Math.min(isMajor(inst.canonical, c.majors) ? c.maxLeverageMajor : c.maxLeverageAlt, inst.maxLeverage);
-      const lev = chooseLeverage(notional.toNumber(), a.availableMargin.toNumber(), stopDistFrac, cap, m.brackets, c.liqStopMultiple);
+      const lev = chooseLeverage(notional.toNumber(), a.availableMargin.toNumber(), stopDistFrac, cap, m.brackets, c.liqStopMultiple, worstDist.div(d.entry).toNumber());
       if ('error' in lev) fail(lev.error, lev.detail);
       else {
         leverage = lev.leverage;
@@ -136,7 +150,7 @@ export function checkDraft(i: RiskInput): RiskResult {
         Object.assign(partial, { leverage, liqDistPct });
       }
     }
-    card = { ...(partial as PlanCard), qty, notional, riskAmount, heatPct, leverage, liqDistPct, stopDistPct: stopDistFrac * 100, expCostR };
+    card = { ...(partial as PlanCard), qty, notional, riskAmount, worstLossAmount, heatPct, leverage, liqDistPct, stopDistPct: stopDistFrac * 100, expCostR };
   }
 
   // 11. loss limits

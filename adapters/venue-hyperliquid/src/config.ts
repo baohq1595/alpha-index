@@ -26,6 +26,7 @@ export const hyperliquidCapabilities: VenueCapabilities = {
   fundingIntervalH: 1,
   deadManSwitch: false,
   marginModes: ['isolated', 'cross'],
+  stopFillGapPct: 10, // MARKET_TRIGGER_SLIPPAGE_PCT
 };
 
 /** A market TP/SL fills at most this far from its trigger (venue rule, not configurable). */

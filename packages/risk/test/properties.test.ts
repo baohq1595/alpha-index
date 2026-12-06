@@ -38,6 +38,7 @@ const anyInput: fc.Arbitrary<RiskInput> = fc.record({
   delist: mostly(fc.constant(false), fc.constant(true)),
   crowded: mostly(fc.constant(false), fc.constant(true)),
   age: mostly(fc.double({ min: 30, max: 3000, noNaN: true }), fc.option(fc.double({ min: 0, max: 30, noNaN: true }), { nil: null })),
+  gap: fc.constantFrom(0, 10), // WP-46: Hyperliquid market triggers fill up to 10% past the trigger
 }).map((g): RiskInput => {
   const inst = g.alt ? ALT : BTC;
   const entry = floorToStep(D(g.entry), inst.tickSize).plus(inst.tickSize);
@@ -50,7 +51,7 @@ const anyInput: fc.Arbitrary<RiskInput> = fc.record({
     draft: draft({ instrument: inst, side, entry, stop, broker: g.live ? 'live' : 'paper', family: { id: 'trend', versionId: 'trend@1.0.0', status, volMultiplier: g.volOpt } }),
     market: market({
       inPerpCore: !g.notPerpCore, isAlpha: g.alpha && g.notPerpCore, delistNotice: g.delist, crowded: g.crowded, listingAgeDays: g.age,
-      realisedVol90dPct: g.vol, beta60d: g.beta, fundingRate8h: g.funding, depth1Pct: g.depth === null ? null : { bids: D(g.depth.toFixed(2)), asks: D(g.depth.toFixed(2)) },
+      stopFillGapPct: g.gap, realisedVol90dPct: g.vol, beta60d: g.beta, fundingRate8h: g.funding, depth1Pct: g.depth === null ? null : { bids: D(g.depth.toFixed(2)), asks: D(g.depth.toFixed(2)) },
     }),
     account: account({
       equity, peakEquity: equity.div(1 - g.ddFrac).toDecimalPlaces(2), availableMargin: equity.mul(g.marginFrac).toDecimalPlaces(2), state: g.state,
@@ -73,6 +74,8 @@ describe('risk engine properties', () => {
       expect(c.riskAmount.lte(a.equity.mul(C.maxRiskPct).div(100))).toBe(true);
       expect(c.riskAmount.lte(a.equity.mul(c.riskPct).div(100).plus(1e-9))).toBe(true);
       expect(c.riskPct).toBeLessThanOrEqual(C.baseRiskPct);
+      // the worst-case stop fill (the venue's gap included) never loses more than maxWorstLossPct of equity
+      expect(c.worstLossAmount.lte(a.equity.mul(C.maxWorstLossPct).div(100).plus(1e-9))).toBe(true);
       expect(c.riskPct).toBeGreaterThan(0);
       expect(c.riskAmount.eq(c.qty.mul(dist))).toBe(true);
       // size: a whole number of steps, above the venue minimum
@@ -110,8 +113,8 @@ describe('risk engine properties', () => {
       else for (const x of r.rejections) seen.set(x.code, (seen.get(x.code) ?? 0) + 1);
     }
     expect(ok).toBeGreaterThan(200); // at least 5% of draws are approved (about 8% at this seed)
-    // every code but the ones tied to fixed fixture parts (stale feeds, unlocks, brackets, live account mode, turnover)
-    const fixed = new Set(['STALE_FEED', 'EVENT_UNLOCK', 'LEV_NO_BRACKET', 'ACCOUNT_MODE', 'TURNOVER_CAP', 'POSITION_OPEN']);
+    // every code but the ones tied to fixed fixture parts (stale feeds, unlocks, brackets, live account mode, turnover, venue gate)
+    const fixed = new Set(['FAMILY_VENUE_GATE', 'STALE_FEED', 'EVENT_UNLOCK', 'LEV_NO_BRACKET', 'ACCOUNT_MODE', 'TURNOVER_CAP', 'POSITION_OPEN']);
     for (const code of REJECT_CODES.filter((x) => !fixed.has(x))) {
       expect(seen.get(code) ?? 0, code).toBeGreaterThan(10);
     }
