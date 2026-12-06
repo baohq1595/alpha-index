@@ -21,13 +21,18 @@ const DEFAULT_EVENTS = 50;
  * Read access clamped at t. `asOf` is when the reader runs (bar close + scan lag live; the same offset in replays):
  * a candle row ingested after it is not visible, so a later correction of a bar cannot leak into an earlier decision.
  */
-export function closedBars(market: MarketRepo, instrument: InstrumentId, tf: Tf, t: number, analysisVersion: string, asOf: number): ClosedBars {
+export function closedBars(
+  market: MarketRepo, instrument: InstrumentId, tf: Tf, t: number, analysisVersion: string, asOf: number, allowedPatterns: readonly string[] = [],
+): ClosedBars {
+  const allowed = new Set(allowedPatterns);
   return {
     instrument, tf, t,
     candles: (btf, n) => market.lastCandles(instrument, btf, n, t, asOf),
     frames: (btf, n) => market.frames(instrument, btf, analysisVersion, t, n),
     events: (btf, n = DEFAULT_EVENTS) => market.eventsAsOf(instrument, btf, analysisVersion, t, n),
     openInterest: (at) => market.oiAt(instrument, Math.min(at, t)),
+    patterns: (btf, n) => market.patternsAsOf(instrument, btf, analysisVersion, t, n)
+      .map((r) => ({ closeTime: r.closeTime, patterns: r.patterns && r.patterns.filter((p) => allowed.has(p)) })),
   };
 }
 
@@ -54,7 +59,7 @@ export function evaluateFamily(
     const frame = m.frameAt(instrument, tf, f.analysisVersion, t);
     if (!frame || frame.closeTime !== t) return { kind: 'skip', reason: 'analysis_stale' };
     const snap = snapshot({ ...src, analysisVersion: f.analysisVersion }, instrument, t, asOf);
-    const draft = f.evaluate(snap, closedBars(m, instrument, tf, t, f.analysisVersion, asOf));
+    const draft = f.evaluate(snap, closedBars(m, instrument, tf, t, f.analysisVersion, asOf, f.patterns));
     if (!draft) return { kind: 'none' };
     const bad = badDraft(draft);
     if (bad) return { kind: 'skip', reason: 'bad_draft', detail: bad };

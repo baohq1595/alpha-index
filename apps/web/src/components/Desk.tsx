@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { readStored, writeStored } from '../api/storage';
 import { TIMEFRAMES, type DeskSummary, type Health, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
-import { labelGap, TF_MS, toChartBar, toEventMarkers, toLevelLines } from '../chart/bars';
+import { labelGap, TF_MS, toChartBar, toEventMarkers, toLevelLines, toPatternMarkers } from '../chart/bars';
 import { CHART_LIB, ChartView, type ChartTick } from '../chart/ChartView';
 import type { ChartBar, LevelLine } from '../chart/types';
 import { useStream } from '../stream/useStream';
@@ -192,7 +192,10 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   }, [overlay, gap, desk, instrument, ticketLines]);
   const allInstruments = useMemo(() => universe.flatMap((u) => u.members.map((m) => m.instrument)), [universe]);
   const livePrice = lastPrice !== null ? Number(lastPrice) : snap?.pxRef ? Number(snap.pxRef) : null;
-  const markers = useMemo(() => toEventMarkers(overlay?.events ?? [], TF_MS[tf]), [overlay, tf]);
+  const markers = useMemo(
+    () => [...toEventMarkers(overlay?.events ?? [], TF_MS[tf]), ...toPatternMarkers(overlay?.candles ?? [], TF_MS[tf], bars)].sort((a, b) => a.time - b.time),
+    [overlay, tf, bars],
+  );
   const onChart = useMemo(() => new Set((overlay?.levels ?? []).map((l) => l.id)), [overlay]);
 
   return (

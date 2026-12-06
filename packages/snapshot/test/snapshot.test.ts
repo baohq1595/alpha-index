@@ -34,13 +34,16 @@ const SENT_MAX_AGE = 36 * 3_600_000;
 const sentiment = (m: MarketRepo, source: string, ingestedAt = T - 3 * 3_600_000, asOf = SENT_AT, fearGreed = 6) =>
   m.insertContextBlock({ source, block: 'sentiment', canonical: MARKET_WIDE, asOf, payload: { fearGreed, label: fearGreed < 25 ? 'extreme_fear' : 'neutral' } }, ingestedAt);
 
-function seed(extra?: (m: MarketRepo) => void, sentimentSource = 'sentiment-a'): MarketRepo {
+/** CDL* names the worker reported per timeframe (WP-51): spinning top and high wave are not in the shown list */
+const PATTERNS: Record<string, string[]> = { '15m': [], '1h': [], '4h': ['CDLSPINNINGTOP', 'CDLENGULFING'], '1d': ['CDLHIGHWAVE'] };
+
+function seed(extra?: (m: MarketRepo) => void, sentimentSource = 'sentiment-a', patterns: Record<string, string[]> | null = PATTERNS): MarketRepo {
   const m = new MarketRepo(openDb(':memory:', 'market'));
   m.upsertVenue('v1', 'test', {}, 0);
   m.upsertInstruments([inst], 0);
   m.putAnalysisVersion(V, {}, {}, 0);
   for (const tf of ['15m', '1h', '4h', '1d'] as const) {
-    m.putFrame({ instrument: inst.id, tf, closeTime: lastClosedBarClose(tf, T), version: V, values: ROWS[tf]!, structure: STRUCT[tf], warm: true }, T);
+    m.putFrame({ instrument: inst.id, tf, closeTime: lastClosedBarClose(tf, T), version: V, values: ROWS[tf]!, structure: STRUCT[tf], warm: true }, T, patterns?.[tf]);
   }
   m.appendEvents([
     ev('1h', 'bos_up', 2, '0.0012200', 'E7'),
@@ -145,9 +148,9 @@ const views = (s: Snapshot) => ({
   'brief.txt': renderBrief({ t: T, risk: s.risk, openTrades: 1, equity: '10000', snapshots: [s] }).text,
 });
 
-describe('renderer v6 golden files', () => {
+describe('renderer golden files', () => {
   const s = snapshot(sources(seed()), inst.id, T);
-  it('is render 7', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=7 \|/));
+  it('is render 8', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=8 \|/));
   for (const [name, text] of Object.entries(views(s))) it(name, () => golden(name, text));
 });
 
@@ -214,7 +217,7 @@ describe('overlay: what the chart draws is what the view prints', () => {
     expect(o.events.map((e) => e.kind)).toEqual(['sweep_low', 'bos_up', 'choch_down']);
     expect(o.events.map((e) => e.kind)).not.toContain('swing_low');
     expect(render(s, 'plan').text).toContain('L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches)');
-    expect(RENDER_VERSION).toBe(7);
+    expect(RENDER_VERSION).toBe(8);
   });
 });
 
@@ -256,5 +259,34 @@ describe('news quarantine (WP-23)', () => {
     const s = snapshot(src, inst.id, T);
     const out = [JSON.stringify(canonicalJson(s)), render(s, 'plan').text, render(s, 'triage').text, renderBrief({ t: T, risk: { state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }, openTrades: 0, snapshots: [s] }).text];
     for (const o of out) expect(o).not.toMatch(/SYSTEM OVERRIDE|draft_plan_card/);
+  });
+});
+
+describe('candle patterns (WP-51)', () => {
+  it('shows only the version\'s shown list, per timeframe of the last closed bar', () => {
+    const s = snapshot(sources(seed()), inst.id, T);
+    expect(s.candles?.rows.map((r) => [r.tf, r.names])).toEqual([['15m', []], ['1h', []], ['4h', ['CDLENGULFING']], ['1d', []]]);
+    const line = render(s, 'plan').text.split('\n').find((l) => l.startsWith('candles:'));
+    expect(line).toBe('candles: 4h engulfing (last closed bar) [as_of 08:14:59Z]');
+    expect(render(s, 'triage').text).toContain('candles: 4h engulfing');
+  });
+  it('no line when no frame has stored patterns (frames from before WP-51)', () => {
+    const s = snapshot(sources(seed(undefined, 'sentiment-a', null)), inst.id, T);
+    expect(s.candles).toBeUndefined();
+    expect(render(s, 'plan').text).not.toContain('candles:');
+  });
+  it('"none" when patterns are stored but none is in the shown list', () => {
+    const s = snapshot(sources(seed(undefined, 'sentiment-a', { '15m': [], '1h': ['CDLSPINNINGTOP'], '4h': [], '1d': [] })), inst.id, T);
+    expect(render(s, 'plan').text).toContain('candles: none (last closed bar)');
+  });
+  it('a frame recomputed after migration 0004 gets its patterns; different patterns on recompute are a mismatch', () => {
+    const m = seed(undefined, 'sentiment-a', null);
+    const close = lastClosedBarClose('4h', T);
+    const f = { instrument: inst.id, tf: '4h' as const, closeTime: close, version: V, values: ROWS['4h']!, structure: STRUCT['4h'], warm: true };
+    expect(m.patternsAsOf(inst.id, '4h', V, T, 1)[0]!.patterns).toBeNull();
+    expect(m.putFrame(f, T, ['CDLHAMMER']).mismatch).toBe(false);
+    expect(m.patternsAsOf(inst.id, '4h', V, T, 1)[0]!.patterns).toEqual(['CDLHAMMER']);
+    expect(m.putFrame(f, T, ['CDLHAMMER']).mismatch).toBe(false);
+    expect(m.putFrame(f, T, ['CDLDOJI']).mismatch).toBe(true);
   });
 });

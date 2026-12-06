@@ -59,6 +59,13 @@ export interface PlanView {
   levelId: string;
 }
 
+/** Candle patterns on the last closed bar of each timeframe (WP-51): TA-Lib CDL* names in the version's shown list. */
+export interface CandleRow {
+  tf: MtfTf;
+  closeTime: number;
+  names: string[];
+}
+
 export interface Snapshot {
   instrument: InstrumentId;
   venue: VenueId;
@@ -74,6 +81,8 @@ export interface Snapshot {
   mtf: Block<{ rows: MtfRow[] }>;
   levels: Block<{ items: Level[] }>;
   structure: Block<{ recent: StructureEvent[] }>;
+  /** absent when no frame of the last closed bars has stored patterns (frames computed before WP-51) */
+  candles?: Block<{ rows: CandleRow[] }>;
   deriv?: Block<{ funding8h: Decimal; fundingPctile30d: number; oiChg24hPct: number | null; basisPct: number | null }>;
   liquidity: Block<{ spreadBps: number; depth1PctUsd: Decimal; depth2PctUsd: Decimal }>;
   events: Block<EventFacts>;

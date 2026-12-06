@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyTick, labelGap, toEventMarker, toEventMarkers, toLevelLines } from './bars';
+import { applyTick, labelGap, toEventMarker, toEventMarkers, toLevelLines, toPatternMarkers } from './bars';
 import { formatPrice, priceDecimals } from './names';
 
 const H = 3_600_000;
@@ -71,5 +71,22 @@ describe('formatPrice', () => {
     expect(formatPrice('0.0012345')).toBe('0.0012345');
     expect(formatPrice('0.00123456789', 7)).toBe('0.0012346');
     expect(priceDecimals(['52825', '51400.4', '50818.9'])).toBe(1);
+  });
+});
+
+describe('toPatternMarkers (WP-51)', () => {
+  const H = 3_600_000;
+  const bars = [0, 1, 2, 3].map((i) => ({ time: i * H, open: 1, high: 2 + i, low: 0.5, close: 1, volume: 1 }));
+  it('one grey marker above the bar holding the pattern bar close, with plain names and the timeframe', () => {
+    const m = toPatternMarkers([{ tf: '1h', closeTime: 3 * H - 1, names: ['CDLENGULFING', 'CDLDOJI'] }], H, bars);
+    expect(m).toEqual([{ id: `P-1h-${3 * H - 1}`, time: 2 * H, price: 4, position: 'above', color: '#a1a1aa', label: 'Engulfing, Doji 1h' }]);
+  });
+  it('a 4h pattern on a 1h chart sits on the last 1h bar of that 4h bar; rows with no names or off-chart bars are skipped', () => {
+    const m = toPatternMarkers([
+      { tf: '4h', closeTime: 4 * H - 1, names: ['CDLHAMMER'] },
+      { tf: '1d', closeTime: 24 * H - 1, names: ['CDLDOJI'] },
+      { tf: '15m', closeTime: H - 1, names: [] },
+    ], H, bars);
+    expect(m.map((x) => [x.time, x.label])).toEqual([[3 * H, 'Hammer 4h']]);
   });
 });

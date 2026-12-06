@@ -1,6 +1,6 @@
-import type { Candle, Level, StructureEvent, Timeframe } from '../api/types';
+import type { Candle, CandleRow, Level, StructureEvent, Timeframe } from '../api/types';
 import type { ChartBar, EventMarker, LevelLine } from './types';
-import { eventName, levelName, tfName } from './names';
+import { eventName, levelName, patternName, tfName } from './names';
 
 const MIN = 60_000;
 export const TF_MS: Record<Timeframe, number> = { '15m': 15 * MIN, '1h': 60 * MIN, '4h': 240 * MIN, '1d': 1440 * MIN };
@@ -112,4 +112,23 @@ export function toEventMarkers(events: StructureEvent[], tfMs: number, nearBars 
     const prices = g.map((e) => Number(e.price));
     return { ...one, id: lead.id, label, color: markerColor(lead.kind, up), price: up ? Math.min(...prices) : Math.max(...prices) };
   }).sort((a, b) => a.time - b.time);
+}
+
+/**
+ * Candle patterns (WP-51) as one grey marker above the bar that holds each pattern bar's close: "Engulfing 4h". The
+ * plan view prints the same rows. Patterns are context, not signals, so they stay quieter than structure events.
+ */
+export function toPatternMarkers(rows: CandleRow[], tfMs: number, bars: ChartBar[] | null): EventMarker[] {
+  const out: EventMarker[] = [];
+  for (const r of rows) {
+    if (!r.names.length) continue;
+    const time = Math.floor(r.closeTime / tfMs) * tfMs;
+    const bar = bars?.find((b) => b.time === time);
+    if (!bar) continue;
+    out.push({
+      id: `P-${r.tf}-${r.closeTime}`, time, price: bar.high, position: 'above', color: '#a1a1aa',
+      label: `${r.names.map(patternName).join(', ')} ${tfName(r.tf)}`,
+    });
+  }
+  return out.sort((a, b) => a.time - b.time);
 }

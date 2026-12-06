@@ -109,8 +109,8 @@ describe('internal API', () => {
 
   it('GET /api/snapshot renders the plan view', async () => {
     const b = await (await get(`/api/snapshot/${encodeURIComponent(inst.id)}?view=plan`)).json();
-    expect(b.rendered).toMatch(/^## SNAPSHOT v1:BTCUSDT perp \| render_v=7/);
-    expect(b.overlay).toEqual({ levels: [], events: [] });
+    expect(b.rendered).toMatch(/^## SNAPSHOT v1:BTCUSDT perp \| render_v=8/);
+    expect(b.overlay).toEqual({ levels: [], events: [], candles: [] });
     expect(b.refs).toEqual({});
     expect(b.snapshot.pxRef).toBe('102.5');
     expect(b.hash).toMatch(/^[0-9a-f]{64}$/);

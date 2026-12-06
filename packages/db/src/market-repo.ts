@@ -311,14 +311,35 @@ export class MarketRepo {
   }
 
   /** Store a frame. Re-computing the same bar must give the same hash (determinism check). */
-  putFrame(f: AnalysisFrame, now: number): { hash: string; mismatch: boolean } {
+  /**
+   * Store a frame. Re-computing the same bar must give the same hash (determinism check). `patterns` (WP-51) are the
+   * CDL* names the worker reported for the bar; a frame stored before migration 0004 gets them on its next recompute.
+   */
+  putFrame(f: AnalysisFrame, now: number, patterns?: readonly string[]): { hash: string; mismatch: boolean } {
     const hash = frameHash(f.values, f.structure);
-    const prev = this.db.prepare('SELECT frame_hash FROM ta_frames WHERE instrument_id=? AND tf=? AND close_time=? AND version=?')
-      .get(f.instrument, f.tf, f.closeTime, f.version) as { frame_hash: string } | undefined;
-    if (prev) return { hash, mismatch: prev.frame_hash !== hash };
-    this.db.prepare(`INSERT INTO ta_frames (instrument_id, tf, close_time, version, values_json, structure, warm, frame_hash, computed_at)
-      VALUES (?,?,?,?,?,?,?,?,?)`).run(f.instrument, f.tf, f.closeTime, f.version, JSON.stringify(f.values), f.structure, f.warm ? 1 : 0, hash, now);
+    const prev = this.db.prepare('SELECT frame_hash, patterns_json FROM ta_frames WHERE instrument_id=? AND tf=? AND close_time=? AND version=?')
+      .get(f.instrument, f.tf, f.closeTime, f.version) as { frame_hash: string; patterns_json: string | null } | undefined;
+    const pats = patterns ? JSON.stringify([...patterns].sort()) : null;
+    if (prev) {
+      if (pats !== null && prev.patterns_json === null) {
+        this.db.prepare('UPDATE ta_frames SET patterns_json=? WHERE instrument_id=? AND tf=? AND close_time=? AND version=?')
+          .run(pats, f.instrument, f.tf, f.closeTime, f.version);
+      }
+      return { hash, mismatch: prev.frame_hash !== hash || (pats !== null && prev.patterns_json !== null && prev.patterns_json !== pats) };
+    }
+    this.db.prepare(`INSERT INTO ta_frames (instrument_id, tf, close_time, version, values_json, structure, warm, frame_hash, computed_at, patterns_json)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(f.instrument, f.tf, f.closeTime, f.version, JSON.stringify(f.values), f.structure, f.warm ? 1 : 0, hash, now, pats);
     return { hash, mismatch: false };
+  }
+
+  /**
+   * Candle patterns (WP-51) of the last n frames with closeTime <= t, newest first. `patterns` is null for a frame
+   * stored before migration 0004 that was not recomputed since.
+   */
+  patternsAsOf(instrument: InstrumentId, tf: Tf, version: string, t: number, limit: number): Array<{ closeTime: number; patterns: string[] | null }> {
+    const rows = this.db.prepare(`SELECT close_time, patterns_json FROM ta_frames WHERE instrument_id=? AND tf=? AND version=? AND close_time<=?
+        ORDER BY close_time DESC LIMIT ?`).all(instrument, tf, version, t, limit) as Row[];
+    return rows.map((r) => ({ closeTime: n(r.close_time), patterns: r.patterns_json === null ? null : (JSON.parse(s(r.patterns_json)) as string[]) }));
   }
 
   /** The latest frame with closeTime <= t. */

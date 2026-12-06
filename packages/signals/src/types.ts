@@ -34,6 +34,13 @@ export interface ClosedBars {
   events(tf: Tf, n?: number): StructureEvent[];
   /** the stored open-interest sample with the latest ts <= min(at, t); the caller checks how old it is */
   openInterest(at: number): OiRow | undefined;
+  /**
+   * TA-Lib candlestick patterns (WP-51) of the last n closed bars, newest first, filtered to the names the family
+   * version lists in `patterns`. A family that lists none always gets empty lists: patterns are chart and LLM
+   * context, never a signal input unless a frozen version says so. `patterns` is null for a bar whose frame was
+   * stored before patterns were kept.
+   */
+  patterns(tf: Tf, n: number): Array<{ closeTime: number; patterns: string[] | null }>;
 }
 
 export interface SignalDraft {
@@ -64,6 +71,11 @@ export interface SignalFamily<P = Record<string, unknown>> {
   analysisVersion: string;
   params: P;
   exitTemplate: ExitTemplate;
+  /**
+   * TA-Lib CDL* names this version may read through `closed.patterns` (WP-51), e.g. ['CDLENGULFING']. Part of the
+   * frozen definition. Omitted: the family reads no patterns.
+   */
+  patterns?: readonly string[];
   /**
    * Variants tried while designing this version before it was frozen (default 1). Registering the version adds this
    * many to the family's n_trials, since every variant looked at counts against the deflated Sharpe. Not part of the

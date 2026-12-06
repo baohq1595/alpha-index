@@ -157,7 +157,7 @@ export function createApp(d: ServerDeps): express.Express {
     const o = overlay(s, view === 'triage' ? 'triage' : 'plan');
     res.json({
       snapshot: JSON.parse(canonicalJson(s)), rendered: r.text, hash: r.hash, renderVersion: r.renderVersion,
-      overlay: JSON.parse(canonicalJson({ levels: o.levels, events: o.events })),
+      overlay: JSON.parse(canonicalJson({ levels: o.levels, events: o.events, candles: o.candles })),
       refs: Object.fromEntries([...refMap(s)].sort(([a], [b]) => a.localeCompare(b))),
     });
   });

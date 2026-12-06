@@ -4,7 +4,8 @@ import {
 } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { canonicalJson, sha256 } from './canonical.ts';
-import { MTF_TFS, type EventFacts, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
+import { shownPatterns } from './patterns.ts';
+import { MTF_TFS, type CandleRow, type EventFacts, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
 
 export interface LevelInput {
   instrument: InstrumentId;
@@ -70,6 +71,14 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
     rows.push(mtfRow(tf, f));
   }
 
+  // candle patterns of the same bars the mtf rows describe; a frame stored before patterns were kept has none
+  const candleRows: CandleRow[] = [];
+  for (const tf of MTF_TFS) {
+    const f = frames[tf];
+    const p = f && m.patternsAsOf(instrument, tf, v, t, 1)[0];
+    if (f && p && p.closeTime === f.closeTime && p.patterns !== null) candleRows.push({ tf, closeTime: f.closeTime, names: shownPatterns(v, p.patterns) });
+  }
+
   const events: StructureEvent[] = [];
   const recent: StructureEvent[] = [];
   for (const tf of MTF_TFS) {
@@ -93,6 +102,7 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
     events: { asOf: t, src: 'listings', stale: false, ...eventFacts(m, inst, t) },
     risk: src.risk(instrument, t),
   };
+  if (candleRows.length) snap.candles = { ...ab, rows: candleRows };
   const deriv = derivBlock(m, instrument, t, ages.oiMs, inst.venue);
   if (deriv) snap.deriv = deriv;
   const sentiment = contextBlock(m, src.context, 'sentiment', MARKET_WIDE, t, (p) => SentimentBlockSchema.safeParse(p));

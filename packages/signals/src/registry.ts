@@ -19,6 +19,11 @@ export function validateFamily(f: SignalFamily<unknown>): string[] {
   for (const x of t.targets) if (typeof x === 'object' && !(x.r > 0)) errs.push('exitTemplate target r must be > 0');
   if (t.trail && !(t.trail.atrMult > 0)) errs.push('exitTemplate.trail.atrMult must be > 0');
   if (t.maxHoldBars !== undefined && !(Number.isInteger(t.maxHoldBars) && t.maxHoldBars > 0)) errs.push('exitTemplate.maxHoldBars must be a positive integer');
+  if (f.patterns !== undefined) {
+    if (!f.patterns.length) errs.push('patterns is empty (omit it to read no patterns)');
+    for (const p of f.patterns) if (!/^CDL[A-Z0-9]+$/.test(p)) errs.push(`pattern '${p}' is not a TA-Lib CDL* name`);
+    if (new Set(f.patterns).size !== f.patterns.length) errs.push('patterns has duplicates');
+  }
   if (f.designTrials !== undefined && !(Number.isInteger(f.designTrials) && f.designTrials >= 1)) errs.push('designTrials must be an integer >= 1');
   return errs;
 }
@@ -28,6 +33,8 @@ export function familyDefinition(f: SignalFamily<unknown>): string {
   return canonicalJson({
     id: f.id, version: f.version, universe: f.universe, timeframes: f.timeframes, analysisVersion: f.analysisVersion,
     params: f.params, exitTemplate: f.exitTemplate,
+    // only when listed, so every version frozen before WP-51 keeps its stored definition
+    ...(f.patterns ? { patterns: [...f.patterns].sort() } : {}),
   });
 }
 

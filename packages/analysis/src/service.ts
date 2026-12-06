@@ -77,7 +77,7 @@ export class AnalysisService {
     const last = bars.at(-1)!.closeTime;
     const r: AnalysisResult = await engine.compute({ instrument, tf, version: this.version, bars });
     this.checkTiming(r, instrument, tf, last);
-    const { hash, mismatch } = repo.putFrame(r.frame, clock.now());
+    const { hash, mismatch } = repo.putFrame(r.frame, clock.now(), r.patterns);
     if (mismatch) {
       this.o.logger?.warn({ instrument, tf, closeTime: last, version: this.version, hash }, 'analysis frame differs from the stored frame for the same bar');
     }

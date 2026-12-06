@@ -34,12 +34,22 @@ const EVENT_NAMES: Record<string, { name: string; about: string }> = {
   swing_low: { name: 'Trough', about: 'A confirmed swing low.' },
 };
 
+/** TA-Lib candlestick patterns the views show (analysis@1.0.0's list, WP-51). */
+const PATTERN_NAMES: Record<string, string> = {
+  CDL3BLACKCROWS: 'Three black crows', CDL3WHITESOLDIERS: 'Three white soldiers', CDLDARKCLOUDCOVER: 'Dark cloud cover',
+  CDLDOJI: 'Doji', CDLDRAGONFLYDOJI: 'Dragonfly doji', CDLENGULFING: 'Engulfing', CDLEVENINGSTAR: 'Evening star',
+  CDLGRAVESTONEDOJI: 'Gravestone doji', CDLHAMMER: 'Hammer', CDLHANGINGMAN: 'Hanging man', CDLHARAMI: 'Harami',
+  CDLINVERTEDHAMMER: 'Inverted hammer', CDLMARUBOZU: 'Marubozu', CDLMORNINGSTAR: 'Morning star', CDLPIERCING: 'Piercing line',
+  CDLSHOOTINGSTAR: 'Shooting star',
+};
+
 const TF_NAMES: Record<string, string> = { '1d': 'daily', '1w': 'weekly' };
 
 export const tfName = (tf: string): string => TF_NAMES[tf] ?? tf;
 export const levelName = (kind: string): string => LEVEL_NAMES[kind]?.name ?? kind;
 export const levelAbout = (kind: string): string => LEVEL_NAMES[kind]?.about ?? '';
 export const eventName = (kind: string): string => EVENT_NAMES[kind]?.name ?? kind;
+export const patternName = (name: string): string => PATTERN_NAMES[name] ?? name.replace(/^CDL/, '').toLowerCase();
 export const eventAbout = (kind: string): string => EVENT_NAMES[kind]?.about ?? '';
 
 const decimals = (s: string): number => (s.includes('.') ? s.split('.')[1]!.length : 0);

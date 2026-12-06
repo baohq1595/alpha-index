@@ -70,9 +70,18 @@ export interface StructureEvent {
 }
 
 /** What the rendered view printed: the chart draws exactly these levels and events. */
+/** Candle patterns on the last closed bar of a timeframe (WP-51): TA-Lib CDL* names the plan view prints. */
+export interface CandleRow {
+  tf: string;
+  closeTime: number;
+  names: string[];
+}
+
 export interface Overlay {
   levels: Level[];
   events: StructureEvent[];
+  /** absent from servers before WP-51 */
+  candles?: CandleRow[];
 }
 
 export interface SnapshotResponse {

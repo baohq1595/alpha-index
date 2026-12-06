@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-06 (R3 build on branch `r3`, testnet suite green, not merged or pushed yet; `main` pushed to github.com/baohq1595/alpha-index).
+- Last updated: 2026-12-06 (R4 build started on branch `r4`: WP-51 done; R3 is merged into `main` and pushed to github.com/baohq1595/alpha-index).
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -539,6 +539,7 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 33 | Live guard at startup (`apps/server/src/live-guard.ts`, `live-desk.ts`): `LIVE_CONFIRM`, `live.db`, owner-set `risk_config` (not `seed`) with capital > 0, testnet/live host match, key restrictions (trade key: no withdrawals, IP allow-list, futures; read key: no withdrawals) on production; every failure listed, any failure stops the process | Done; real-key check pending | `e0cf778` | 4 unit cases (all failures at once, testnet warning, a failed restrictions call fails); `MODE=live` start on a scratch DB refused with the seeded-capital reason before any order path |
 | 32 | `pnpm testnet-suite` (`vitest.testnet.config.ts`, `adapters/venue-binance/testnet/`): contract suite, a bracket with stop move, a reconciliation and `/panic` timed < 5 s, always on the testnet hosts, skips without a key; nightly workflow `.github/workflows/testnet-nightly.yml` (secrets `BINANCE_TESTNET_KEY` / `_SECRET`) | Built; runs from the web desk's Testnet page on this Mac (GitHub runners get 451); 1 of 7 green days (6 Dec) | `4ceac92` | runs and skips cleanly with no key; on the testnet: contract suite, bracket + stop move + reconcile + panic; flattens the test symbol before and after, so a failed run leaves no position |
 | — | `MODE=live` wiring: Binance execution, live `TradeBroker` with owner alerts, reconciler (startup, 30 s, reconnect; `recon_mismatch` → HALTED), 418 ban → HALTED, time and account-mode refresh every 10 min, `PlanDesk` mode `live` (live and live_half families, broker `live`, every card waits for Approve), `/panic` and `/resume` wired | Done; not run against the testnet | `de815b3` | live desk case: a paper family is skipped, a live_half card is pending with Approve/Reject at half the paper risk %, Approve executes |
+| 51 | Candle patterns: market migration 0004 (`ta_frames.patterns_json`), `putFrame` stores the worker's `CDL*` names, `patternsAsOf`; `ClosedBars.patterns` filtered to the family's frozen `patterns` allow-list; render 8 `candles:` line from a shown list per analysis version; grey chart markers | Done | WP-51 | adapter test on the real worker: stored names equal the TA-Lib fixture on 8 steps; a family without a list sees `[]`, with a list only its names; no current family lists patterns; goldens at render 8 |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
 | S9 | Time sync | Built; 24 h drift log pending (testnet) | `984f4fc` | `-1021` resync case |
@@ -1246,8 +1247,8 @@ Shared by every WP-13 family:
    today; `pattern_4h` and `confluence` need 4h frames in the analysis backfill; `oi_spike` needs collected OI and
    its target needs the runner to simulate targets (open item 10).
 2. `pattern_4h@2.0.0` with real candlestick patterns needs migration 0004 (`ta_frames.patterns_json`, filled by
-   `AnalysisService` from the result it already receives) and a pattern backfill (open item 4). Not done: the brief
-   allows no migration.
+   `AnalysisService` from the result it already receives) and a pattern backfill (open item 4). The column and the
+   family allow-list exist since WP-51; the new version itself is not built (backlog item 9).
 3. Level stops (the faithful exit for `dow` floors and `pattern_4h` levels) wait for the runner to simulate them.
 4. `designTrials` is metadata in code; a later version of a family adds its own trials on registration, nothing
    checks the number is honest.
@@ -1426,6 +1427,23 @@ Telegram (the only Approve path) is blocked on the work laptop.
   paper fill, open-trade lines, close. On the scratch DB BTC was not in `perp_core` (no universe rows), so the
   0.5 venue multiplier and the `perp_all` slippage applied and a 2% stop failed `COST_TOO_HIGH`.
 
+### Candle patterns (WP-51, R4)
+
+- **Stored, not hashed.** `ta_frames.patterns_json` (market 0004) holds the sorted `CDL*` names the worker returns.
+  NULL means "computed before 0004", `[]` means none fired. Patterns are not part of `frame_hash`, so
+  `analysis@1.0.0` and its stored hashes do not change. A recompute that yields different names counts as a mismatch,
+  like a hash change; a NULL row is filled in place.
+- **Families only see what they list.** `SignalFamily.patterns` is part of the frozen definition (only when present,
+  so every existing definition hash is unchanged). `ClosedBars.patterns(tf, n)` returns only those names; a family
+  with no list gets empty lists. Names must match `CDL[A-Z0-9]+` and be unique. No family lists any today.
+- **Render 8.** Plan and triage print `candles: 4h engulfing (last closed bar) [as_of …]` after the structure line,
+  `candles: none (last closed bar)` when nothing shown fired, and no line when no frame has stored patterns. Only
+  16 common patterns are shown (`CANDLE_PATTERNS_SHOWN['analysis@1.0.0']`, `packages/snapshot/src/patterns.ts`); TA-Lib
+  fires dozens of weak ones (spinning top, high wave) on most bars, which would be noise for the LLM. The overlay
+  carries the same rows (`overlay.candles`), and the web chart draws them as grey markers above the bar, so what
+  the view prints is what the chart shows.
+- Goldens and three older tests moved to `render_v=8`.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1444,6 +1462,9 @@ worked in a separate evaluation session. Each line gives the question and what i
 7. **Paper sample.** Run the paper desk on live signals to compare live costs and fills with the backtest. Needs a
    host with Telegram (S10).
 8. **Backfill gaps** (open item 3): decide whether venue gaps count against the 0.1% target.
+9. **A faithful `pattern_4h` is now possible** (WP-51 stores the `CDL*` names). A `pattern_4h@2.0.0` listing the
+   old scanner's patterns is a new trial; it needs the 4h pattern backfill and its own backtest before anyone
+   decides whether it beats `@1.0.0`.
 
 ## Open items and known issues
 
@@ -1456,8 +1477,8 @@ Work to pick up, roughly in order of importance.
    0.1% target (see "R0 exit checklist"). Decide whether venue gaps count against the target. Known archive gaps,
    which the gap report shows: `TLMUSDTSETTLED` has no March 2022 file (22.5% of its daily bars missing), `…SETTLED`
    contracts have no funding files (backtests need a funding estimate for them), KEEP 1h misses 3 bars.
-4. **Candlestick patterns are not stored.** `ta_frames` has no `patterns_json`; add it (migration 0003)
-   before the snapshot's `candles` block (R4) or WP-13 families need them.
+4. ~~**Candlestick patterns are not stored.**~~ Closed by WP-51 (market migration 0004, 6 Dec). Frames computed
+   before it have `patterns_json` NULL until they are recomputed (`analysis-backfill` refills them).
 5. **Notifier port has no edit-message call.** WP-16 replies to a tap with a new message; the card itself keeps its
    buttons (a second tap is refused). Add `editMessage?` on `Notifier` or `editOriginal` on `CommandReply`.
 6. **Small shared-file clean-ups the agents asked for:**

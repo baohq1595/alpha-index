@@ -2,8 +2,9 @@ import type { Level, StructureEvent } from '@alpha/core';
 import { barsAgo } from './build.ts';
 import { sha256 } from './canonical.ts';
 import { canon, fixed, hms, iso, money, pct, pricePct } from './format.ts';
+import { patternLabel } from './patterns.ts';
 import { refOf } from './refs.ts';
-import type { Block, MtfRow, Snapshot, View } from './types.ts';
+import type { Block, CandleRow, MtfRow, Snapshot, View } from './types.ts';
 
 /**
  * Bump on any change to the rendered text: the memo key includes it. 4 (WP-50): the structure line carries state
@@ -14,8 +15,10 @@ import type { Block, MtfRow, Snapshot, View } from './types.ts';
  * source has a block. The source's name is not printed, so swapping sources leaves the text unchanged.
  * 7 (R2 step 0): level and event ids print as short refs (letter + 6 hex, longer only on a clash in the snapshot,
  * see refs.ts); stored ids are unchanged and `resolveRef` maps a ref back.
+ * 8 (WP-51): a `candles:` line after the structure line in the plan and triage views, with the candle patterns of the
+ * last closed bar per timeframe (the analysis version's shown list); no line when no frame has stored patterns.
  */
-export const RENDER_VERSION = 7;
+export const RENDER_VERSION = 8;
 export const PLAN_LEVELS = 8;
 const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
 
@@ -24,6 +27,8 @@ export interface Overlay {
   levels: Level[];
   /** the structure events the view prints, in print order */
   events: StructureEvent[];
+  /** the candle-pattern rows the view prints (timeframes with at least one shown pattern), WP-51 */
+  candles: CandleRow[];
 }
 
 /**
@@ -32,7 +37,8 @@ export interface Overlay {
  */
 export function overlay(s: Snapshot, view: 'plan' | 'triage'): Overlay {
   const states = s.structure.recent.filter((e) => !SWING_KINDS.has(e.kind));
-  if (view === 'plan') return { levels: s.levels.items.slice(0, PLAN_LEVELS), events: states };
+  const candles = (s.candles?.rows ?? []).filter((r) => r.names.length);
+  if (view === 'plan') return { levels: s.levels.items.slice(0, PLAN_LEVELS), events: states, candles };
   // guardian view: only the levels and events that touch the plan, plus the nearest level each side
   const ref = new Set<string>([...(s.position ? [s.position.stopLevelId, ...s.position.targetLevelIds] : []), ...(s.plan ? [s.plan.levelId] : [])]);
   const items = s.levels.items;
@@ -41,6 +47,7 @@ export function overlay(s: Snapshot, view: 'plan' | 'triage'): Overlay {
   return {
     levels: items.filter((l) => ref.has(l.id) || l === above || l === below),
     events: states.filter((e) => (e.levelId !== undefined && ref.has(e.levelId)) || barsAgo(e, s.t) <= 3),
+    candles,
   };
 }
 
@@ -115,6 +122,13 @@ function eventText(e: StructureEvent, s: Snapshot): string {
 const structureLine = (s: Snapshot, evs: StructureEvent[]): string =>
   `structure: ${evs.length ? evs.map((e) => eventText(e, s)).join(' | ') : 'none'} ${stamp(s, s.structure)}`;
 
+/** Patterns that fired on the last closed bar of each timeframe; timeframes with none are left out. */
+function candleLines(s: Snapshot, rows: CandleRow[]): string[] {
+  const b = s.candles;
+  if (!b) return [];
+  return [`candles: ${rows.length ? rows.map((r) => `${r.tf} ${r.names.map(patternLabel).join(',')}`).join(' | ') : 'none'} (last closed bar) ${stamp(s, b)}`];
+}
+
 function derivLines(s: Snapshot): string[] {
   const d = s.deriv;
   if (!d) return [];
@@ -168,7 +182,7 @@ function planLines(s: Snapshot): string[] {
   return [
     ...header(s), ...mtfLines(s),
     levelsLine(s, o.levels),
-    structureLine(s, o.events),
+    structureLine(s, o.events), ...candleLines(s, o.candles),
     ...derivLines(s), liqLine(s), eventsLine(s), sentimentLine(s.t, s.sentiment), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
@@ -179,7 +193,7 @@ function triageLines(s: Snapshot): string[] {
   const o = overlay(s, 'triage');
   return [
     ...header(s), ...mtfLines(s),
-    levelsLine(s, o.levels), structureLine(s, o.events),
+    levelsLine(s, o.levels), structureLine(s, o.events), ...candleLines(s, o.candles),
     ...derivLines(s), liqLine(s), eventsLine(s), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
