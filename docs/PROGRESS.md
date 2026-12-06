@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-06 (R3 build on branch `r3`, not merged or pushed yet; `main` pushed to github.com/baohq1595/alpha-index).
+- Last updated: 2026-12-06 (R3 build on branch `r3`, testnet suite green, not merged or pushed yet; `main` pushed to github.com/baohq1595/alpha-index).
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -496,9 +496,9 @@ Checks at the WP-50 commit:
   TA-Lib frames and structure events are written; snapshots render with real numbers.
 
 **R3 (Live perps) build, 6 Dec 2026, branch `r3`** ([`docs/plans/R3.md`](plans/R3.md)): WP-29 to WP-33 are in code and
-tested against a fake Binance USDT-M exchange that follows the documented API. **Nothing has run on the testnet**: the
-key in `.env` is a spot testnet key (`-2015` on both futures hosts); R3 needs a USDT-M futures key from
-demo.binance.com. Live trading is still blocked by the R3 exit: a family promoted by the gate (none passes), a fixed IP
+tested against a fake Binance USDT-M exchange that follows the documented API. **First testnet run on 6 Dec** (a
+USDT-M futures key from demo.binance.com): `pnpm testnet-suite` green three times in a row, `/panic` flat in 1.26 to
+1.35 s; it found `-4130` (one `closePosition` stop per side), so stops are now quantity + `reduceOnly`. Live trading is still blocked by the R3 exit: a family promoted by the gate (none passes), a fixed IP
 for the key allow-list, an owner-set starting capital, and 7 green testnet nights. See "Live perps (R3)".
 
 ## Work packages
@@ -533,11 +533,11 @@ for the key allow-list, an owner-set starting capital, and 7 green testnet night
 | 19 | Python ledger sidecar (`tools/ledger-sidecar`, uv, numpy/pandas/scipy/statsmodels) recomputes every family statistic from a trading DB read-only, trades rebuilt from fills and funding; `pnpm ledger-check` compares it with the TS ledger read from the same DB (`tools/ledger-check`, `ledgerTrades`, `openDbReadOnly`) | Done | WP-19 | trend@1.0.0 fixture DB (59 trades): 55/55 rows pass (stats within 1e-12 + 1e-9·\|x\|, settings and integers exact), largest difference kurtosis 1.2e-13; bootstrap CI and placebo equal because both use the ledger's seeded draws; DB files byte-identical after the run; a 1e-6 shift fails the check; a tampered `net_r` shows in the reconciliation |
 | 40 | ChartRenderer canvas adapter (`adapters/chart-canvas`, `@napi-rs/canvas`): candles, the plan view's levels in plain words, the plan layer (entry, stop, targets) to PNG; `/plan` cards go to Telegram as a photo with the card as caption; `CHART_RENDERER=canvas\|none` | Done, not tried live | WP-40 | 3 golden PNGs match within a pixel tolerance (0.1% of pixels, ≤ 40 in any 24 px window; a 0.5% stop move, a renamed label and a changed title fail it); ChartRenderer contract suite; desk test: the sent card carries a PNG drawn from its 1d bars, the overlay's level ids and its stored entry/stop/targets; server test: desk → canvas → Telegram adapter → fake Bot API gets `sendPhoto` (multipart) with a 960×540 PNG and the card caption; Linux x64 (Docker `node:24-slim`, amd64): the lockfile installs the prebuilt `linux-x64-gnu` binary with no build and the 3 golden PNGs match the macOS ones with 0 differing pixels |
 | 13 | Scanner families on engine features only, registered in `research` (the owner promotes): `dow`, `htf_candle`, `pattern_4h`, `oi_spike`, `confluence` | Built (5 of 5); no backtest run yet; `pattern_4h` is not a faithful port (no stored candle patterns) | WP-13 | dow: 67 signals on 5 years of ETH daily (real engine frames), two hand-checked; htf_candle: 89, equal to the rule written out over raw bars, two hand-checked; pattern_4h: 283 on Mar-Nov 2025 ETH 4h, two hand-checked; oi_spike: every regime on hand-made inputs, 17 on ETH 1h with synthetic OI; confluence: 31 on Mar-Nov 2025, components agree with the dow and htf_candle families, two hand-checked; lookahead check for every family on real-engine history (OI: synthetic OI and funding); no-indicator check over every family module |
-| 30 | Reconciler (`packages/broker/src/reconciler.ts`): startup, every 30 s, after a user-stream reconnect; protection first (`ensureProtected`), external position → trade + 5% close-position stop, size and orphan checks, mismatch unresolved 5 min → HALTED; restart recovery in `TradeBroker` (`NOT_ON_VENUE` rows re-sent under the same client id, a stop cancelled outside → re-protected, rejected/expired stop → emergency close) | Done (fake venue); testnet run pending | `d0d49dc` | 11 `kill -9` cases on the paper venue (entry lost / filled with the ack lost, stop lost / accepted, target lost, stop cancelled outside, close filled / lost, external position adopted and stopped out, size mismatch halts once after 5 min, orphan cancelled) + 3 on the fake Binance |
-| 31 | `/panic` (HALTED first, then `flattenAll`, time and trades not flat in the reply, audit row), `POST /api/panic` (200 flat, 500 not), live `/resume` from HALTED needs a reconciliation with no mismatch | Done (paper + fake venue); "< 5 s three times on testnet" pending | `2548e94` | desk case: a real paper trade → `/panic` → HALTED, closed `panic`, new card `STATE_HALTED`, live `/resume` refused with a mismatch and accepted clean; API case; panic on the fake Binance cancels stop and target and leaves the venue flat |
-| 29 | Binance USDT-M execution: `SignedClient` (HMAC, server offset, `recvWindow` 5000, `-1021` resync, writes never retried), `BinanceUsdmExecution` (one-way check, isolated margin, leverage, regular orders vs algo stops, idempotent place, fills from `userTrades` with algo-child attribution, positions v3, account mode), `UserDataStream` (`/private` route, keepalive, new key, reconnect, 23 h cut), fake exchange `test/fake-usdm.ts` | Done (fake venue); testnet pending | `984f4fc` | contract suite on the fake; 18 adapter cases (GTX `-5022`, `-4116` after a lost ack, algo params exact, FINISHED → filled with the stop's fills after a restart, 7-day windows, stream mapping and reconnect); 12 bracket flows through `TradeBroker` (stop, target, stop move, lost entry ack, lost stop ack on 503, panic, short, stream-driven sync) |
+| 30 | Reconciler (`packages/broker/src/reconciler.ts`): startup, every 30 s, after a user-stream reconnect; protection first (`ensureProtected`), external position → trade + 5% reduce-only stop, size and orphan checks, mismatch unresolved 5 min → HALTED; restart recovery in `TradeBroker` (`NOT_ON_VENUE` rows re-sent under the same client id, a stop cancelled outside → re-protected, rejected/expired stop → emergency close) | Done (fake venue); testnet run pending | `d0d49dc` | 11 `kill -9` cases on the paper venue (entry lost / filled with the ack lost, stop lost / accepted, target lost, stop cancelled outside, close filled / lost, external position adopted and stopped out, size mismatch halts once after 5 min, orphan cancelled) + 3 on the fake Binance |
+| 31 | `/panic` (HALTED first, then `flattenAll`, time and trades not flat in the reply, audit row), `POST /api/panic` (200 flat, 500 not), live `/resume` from HALTED needs a reconciliation with no mismatch | Done; testnet panic 1.26 / 1.35 / 1.35 s (6 Dec) | `2548e94` | desk case: a real paper trade → `/panic` → HALTED, closed `panic`, new card `STATE_HALTED`, live `/resume` refused with a mismatch and accepted clean; API case; panic on the fake Binance cancels stop and target and leaves the venue flat |
+| 29 | Binance USDT-M execution: `SignedClient` (HMAC, server offset, `recvWindow` 5000, `-1021` resync, writes never retried), `BinanceUsdmExecution` (one-way check, isolated margin, leverage, regular orders vs algo stops, idempotent place, fills from `userTrades` with algo-child attribution, positions v3, account mode), `UserDataStream` (`/private` route, keepalive, new key, reconnect, 23 h cut), fake exchange `test/fake-usdm.ts` | Done; testnet suite green 3× (6 Dec), stops switched to quantity + `reduceOnly` after `-4130` | `984f4fc` + the 6 Dec testnet commit | contract suite on the fake; 18 adapter cases (GTX `-5022`, `-4116` after a lost ack, algo params exact, FINISHED → filled with the stop's fills after a restart, 7-day windows, stream mapping and reconnect); 12 bracket flows through `TradeBroker` (stop, target, stop move, lost entry ack, lost stop ack on 503, panic, short, stream-driven sync) |
 | 33 | Live guard at startup (`apps/server/src/live-guard.ts`, `live-desk.ts`): `LIVE_CONFIRM`, `live.db`, owner-set `risk_config` (not `seed`) with capital > 0, testnet/live host match, key restrictions (trade key: no withdrawals, IP allow-list, futures; read key: no withdrawals) on production; every failure listed, any failure stops the process | Done; real-key check pending | `e0cf778` | 4 unit cases (all failures at once, testnet warning, a failed restrictions call fails); `MODE=live` start on a scratch DB refused with the seeded-capital reason before any order path |
-| 32 | `pnpm testnet-suite` (`vitest.testnet.config.ts`, `adapters/venue-binance/testnet/`): contract suite, a bracket with stop move, a reconciliation and `/panic` timed < 5 s, always on the testnet hosts, skips without a key; nightly workflow `.github/workflows/testnet-nightly.yml` (secrets `BINANCE_TESTNET_KEY` / `_SECRET`) | Built; 0 of 7 green nights (no key) | `4ceac92` | runs and skips cleanly with no key |
+| 32 | `pnpm testnet-suite` (`vitest.testnet.config.ts`, `adapters/venue-binance/testnet/`): contract suite, a bracket with stop move, a reconciliation and `/panic` timed < 5 s, always on the testnet hosts, skips without a key; nightly workflow `.github/workflows/testnet-nightly.yml` (secrets `BINANCE_TESTNET_KEY` / `_SECRET`) | Built; green locally 3× on 6 Dec; 0 of 7 nights (repository secrets not set) | `4ceac92` | runs and skips cleanly with no key; on the testnet: contract suite, bracket + stop move + reconcile + panic; flattens the test symbol before and after, so a failed run leaves no position |
 | — | `MODE=live` wiring: Binance execution, live `TradeBroker` with owner alerts, reconciler (startup, 30 s, reconnect; `recon_mismatch` → HALTED), 418 ban → HALTED, time and account-mode refresh every 10 min, `PlanDesk` mode `live` (live and live_half families, broker `live`, every card waits for Approve), `/panic` and `/resume` wired | Done; not run against the testnet | `de815b3` | live desk case: a paper family is skipped, a live_half card is pending with Approve/Reject at half the paper risk %, Approve executes |
 | S1, S2 | Binance algo orders and user-data events | Docs part done; live part needs the key | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md), sources in [`binance-usdm-facts-2026-12-06.md`](spikes/binance-usdm-facts-2026-12-06.md) |
 | S3 | CCXT and algo orders | Closed: own `fetch` client, no CCXT | — | [`docs/spikes/S1-S2.md`](spikes/S1-S2.md) |
@@ -649,7 +649,7 @@ node --import tsx apps/server/src/main.ts   # API on HTTP_BIND, default 127.0.0.
 - Web dev server: `pnpm --filter @alpha/web dev` (proxies to 127.0.0.1:8790). `VITE_CHART=lightweight` swaps
   the chart library.
 
-Live (R3; testnet first): put a USDT-M **futures** testnet key in `.env` (`BINANCE_TESTNET=true`,
+Live (R3; testnet first): put a USDT-M **futures** testnet key (from demo.binance.com) in `.env` (`BINANCE_TESTNET=true`,
 `BINANCE_TRADE_KEY`, `BINANCE_TRADE_SECRET`; `MODE=live` also needs `LIVE_CONFIRM=I_UNDERSTAND` and the read key pair),
 set the starting capital as a new `risk_config` version, then start the server as above. It runs the live guard and
 stops with the list of failures if any. The testnet suite (never touches production; skips without a key):
@@ -1366,14 +1366,22 @@ Shared by every WP-13 family:
   `allAlgoOrders`. FINISHED with a filled quantity → `filled`, with none → `expired` (→ emergency rules).
 - **A stop cancelled outside the desk** is replaced at once (`STOP_CANCELLED_OUTSIDE`); a rejected or expired stop
   closes the trade (`STOP_DEAD`). The first version closed on any dead stop, which also fired on a normal stop move.
-- **External positions** get a reduce-only close-position stop 5% from the mark and become trades
+- **External positions** get a reduce-only stop 5% from the mark and become trades
   (`EXTERNAL_POSITION` alert, synthetic fill `ext-<tradeId>`); the reconciler re-reads positions after protection so a
   just-closed trade is not adopted again.
 - **The live risk context had two holes**, found by the live desk test: `mode: null` made every live card fail
   `ACCOUNT_MODE`, and `newLiveEntriesToday` was a constant 0. Both now come from the venue and the live DB.
 - **Live desk scope:** the live process trades only `live` and `live_half` families; every card waits for Approve
   (TTL 10 min). Paper families keep running in the paper process (its own `paper.db`).
-- **Testnet host:** demo-fapi / demo-fstream (named by the USDT-M general-info page). User data on `/private`.
+- **Testnet host:** demo-fapi / demo-fstream (named by the USDT-M general-info page; confirmed on 6 Dec). User data
+  on `/private` (confirmed on demo).
+- **Stops are quantity + `reduceOnly`, never `closePosition`.** The first testnet run failed the stop move with
+  `-4130`: Binance allows one `closePosition` stop per side and symbol, and the move places the new stop before it
+  cancels the old one. `reduceOnly` clips the stop to what is open, so it stays right after a target fill (fake
+  flow: target fills half, the stop closes only the other half, no reverse position). The fake exchange now enforces
+  `-4130`, which it did not before: the docs page for algo orders does not mention it.
+- **The testnet suite flattens the test symbol** before and after a run. The failed first run left 0.0013 BTC open
+  (still under its stop); the next run's cleanup closed it.
 
 ## Performance evaluation backlog
 
@@ -1455,10 +1463,10 @@ Work to pick up, roughly in order of importance.
     5 Dec: RSI 30/50/70 allowed when a view prints RSI. 1 of 40
     arguments fell back to the template after quoting "RSI above 50" twice. Options: allow the standard RSI
     thresholds (30, 50, 70) in the number checker, or tell the argue prompt to quote only printed values.
-21. **No USDT-M futures testnet key (R3).** The key in `.env` is a spot testnet key. Every "passes on testnet" item of
-    WP-29 to WP-33 and the S1/S2 live part wait for it.
-22. **Testnet host and paths unconfirmed (S1).** demo-fapi vs testnet.binancefuture.com for algo orders; the demo
-    `/private/ws` path is inferred; which client id the triggered stop's order carries is undocumented.
+21. **Nightly testnet job has no secrets (R3).** The futures key is in `.env` (6 Dec); the GitHub job needs
+    `BINANCE_TESTNET_KEY` / `BINANCE_TESTNET_SECRET` as repository secrets before nights count.
+22. **A triggered stop is not recorded on testnet (S2).** The suite moves and cancels stops but never triggers one, so
+    the event order at trigger and the client id of the triggered order are still undocumented and unrecorded.
 23. **Fills read cost on long trades (R3).** `fills` reads every 7-day window since the trade opened, per sync; a
     30-day trade costs about 25 weight a pass. Fine for a few trades; cache read windows if the desk holds many.
 24. **Funding on live** is stored from `ACCOUNT_UPDATE` (`FUNDING_FEE`, its `S` symbol field since Aug 2026); no
@@ -1466,9 +1474,9 @@ Work to pick up, roughly in order of importance.
 
 ## Next work
 
-**R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). Next, in order: a USDT-M futures testnet key
-from demo.binance.com in `.env` (`BINANCE_TESTNET=true`, trade key and secret) → `pnpm testnet-suite` with
-`RECORD_FIXTURES=1` (S1/S2 live part, open items 21 to 23) → repository secrets for the nightly job → a testnet desk run
+**R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
+`.env`). Next, in order: repository secrets for the nightly job (open item 21) → a triggered stop on testnet (open
+item 22) → a testnet desk run
 (`MODE=live`, `BINANCE_TESTNET=true`, after an owner `risk_config` with the starting capital). Going live also needs a
 fixed IP, a gate-promoted family and 7 green nights.
 

@@ -71,7 +71,10 @@ export const binanceVenueCapabilities: Record<BinanceKind, VenueCapabilities> = 
     modifyTrigger: false,
     postOnly: true,
     reduceOnly: true,
-    closePositionStop: true,
+    // Binance allows one closePosition stop per side and symbol (-4130, seen on the testnet 6 Dec 2026), and a stop move
+    // places the new stop before it cancels the old one. So the desk sends quantity + reduceOnly stops (reduceOnly clips
+    // them to the open position) and never closePosition.
+    closePositionStop: false,
     marketOrders: true,
     maxOpenOrders: 200,
     clientId: { maxLen: 36, pattern: '^[.A-Za-z0-9_:/-]{1,36}$' },

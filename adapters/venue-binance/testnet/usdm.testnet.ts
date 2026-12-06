@@ -44,6 +44,19 @@ const minQty = (price: Decimal) => {
   return q;
 };
 
+/** cancel every open order on the test symbol and close any position at market reduce-only (start and end of a run) */
+async function flatten(): Promise<void> {
+  const x = execution();
+  for (const o of await x.openOrders()) if (o.instrument === inst.id) await x.cancel(o.clientId).catch(() => undefined);
+  const p = (await x.positions()).find((q) => q.instrument === inst.id);
+  if (!p || p.qty.isZero()) return;
+  const ack = await x.place({
+    clientId: `trd_TNCLEAN${Date.now().toString(36).toUpperCase()}-x-1`, instrument: inst.id, role: 'x', side: p.qty.gt(0) ? 'sell' : 'buy',
+    type: 'market', qty: p.qty.abs(), reduceOnly: true, closePosition: false,
+  });
+  log.warn({ qty: p.qty.toFixed(), state: ack.state }, 'testnet cleanup: leftover position closed');
+}
+
 describe.skipIf(!run)(`Binance USDT-M testnet (${ep.rest})`, () => {
   beforeAll(async () => {
     const limiter = new RateLimiter({ venue, clock, weightLimit: 2400, logger: log });
@@ -54,12 +67,11 @@ describe.skipIf(!run)(`Binance USDT-M testnet (${ep.rest})`, () => {
     inst = mapExchangeInfo(ei, { venue, kind: 'usdm', now: Date.now() }).find((i) => i.venueSymbol === SYMBOL)!;
     const pi = (await (await fetch(`${ep.rest}/fapi/v1/premiumIndex?symbol=${SYMBOL}`)).json()) as { markPrice: string };
     mark = D(pi.markPrice);
-    // start clean: no position and no open orders on the test symbol
-    const x = execution();
-    for (const o of await x.openOrders()) if (o.instrument === inst.id) await x.cancel(o.clientId).catch(() => undefined);
+    await flatten(); // start clean: no position and no open orders on the test symbol
   }, 60_000);
 
-  afterAll(() => {
+  afterAll(async () => {
+    if (inst) await flatten(); // a failed test must not leave a position on the account
     if (process.env.RECORD_FIXTURES !== '1' || !events.length) return;
     mkdirSync(join('data', 'testnet'), { recursive: true });
     const f = join('data', 'testnet', `user-stream-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);

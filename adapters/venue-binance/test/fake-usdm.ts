@@ -323,6 +323,9 @@ export class FakeUsdm {
     const symbol = q.get('symbol')!;
     const side = q.get('side') as Side;
     const trigger = D(q.get('triggerPrice')!);
+    if (closePosition && [...this.algos.values()].some((a) => a.symbol === symbol && a.side === side && a.closePosition && a.algoStatus === 'NEW')) {
+      throw new ApiErr(-4130, 'An open stop or take profit order with GTE and closePosition in the direction is existing.');
+    }
     const mark = this.marks.get(symbol);
     if (mark && (side === 'SELL' ? mark.lte(trigger) : mark.gte(trigger))) throw new ApiErr(-2021, 'Order would immediately trigger.');
     const a: Algo = {

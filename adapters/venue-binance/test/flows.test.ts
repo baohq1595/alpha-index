@@ -66,6 +66,23 @@ describe('TradeBroker on Binance USDT-M (fake exchange)', () => {
     expect(roles(d, id).filter((r) => r.startsWith('sl'))).toEqual(['sl:cancelled', 'sl:working']);
     expect(d.ex.openAlgoCount()).toBe(1);
     expect(d.store.orders(id).filter((o) => o.role === 'sl').at(-1)!.triggerPrice!.toFixed()).toBe('98');
+    // both stops are quantity + reduceOnly: Binance refuses a second closePosition stop on a side (-4130)
+    const posts = d.ex.calls.filter((c) => c.path === '/fapi/v1/algoOrder' && c.method === 'POST').map((c) => [c.q.get('quantity'), c.q.get('reduceOnly'), c.q.get('closePosition')]);
+    expect(posts).toEqual([['0.5', 'true', null], ['0.5', 'true', null]]);
+  });
+
+  it('a target fills, then the stop triggers: the reduce-only stop closes only what is left; flat, no reverse position', async () => {
+    const d = desk();
+    const id = await d.broker.openTrade(card({ targetPrices: [D('105'), D('110')] }));
+    d.ex.setMark('BTCUSDT', '105');
+    await d.broker.sync(id);
+    expect(d.ex.position('BTCUSDT').toFixed()).toBe('0.25');
+    d.ex.setMark('BTCUSDT', '94.5');
+    await d.broker.sync(id);
+    const t = d.store.trade(id)!;
+    expect([t.state, t.exitReason]).toEqual(['closed', 'stop']);
+    expect(d.store.fills(id).map((f) => `${f.role}:${f.qty.toFixed()}`)).toEqual(['en:0.5', 'tp1:0.25', 'sl:0.25']);
+    expect(d.ex.position('BTCUSDT').isZero()).toBe(true);
   });
 
   it('a post-only entry that would take is refused; the trade is cancelled and nothing is left on the venue', async () => {
@@ -129,7 +146,7 @@ describe('TradeBroker on Binance USDT-M (fake exchange)', () => {
 });
 
 describe('Reconciler on Binance USDT-M (fake exchange)', () => {
-  it('an external position gets a close-position algo stop 5% away and is tracked as a trade', async () => {
+  it('an external position gets a reduce-only algo stop 5% away and is tracked as a trade', async () => {
     const d = desk();
     d.ex.externalPosition('BTCUSDT', '0.2', '100');
     const r = await d.rec.run();

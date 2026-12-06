@@ -45,6 +45,7 @@ const REJECT_REASON: Record<number, string> = {
   [-4120]: 'STOP_ORDER_SWITCH_ALGO',
   [-4015]: 'BAD_CLIENT_ID',
   [-4061]: 'POSITION_SIDE_NOT_MATCH',
+  [-4130]: 'CLOSE_POSITION_STOP_EXISTS', // one closePosition stop per side and symbol
 };
 const NOT_FOUND = [-2013, -2011];
 const isNotFound = (e: unknown) => isBinanceCode(e, ...NOT_FOUND) || (e instanceof BinanceApiError && /not exist|unknown order/i.test(e.binanceMsg));

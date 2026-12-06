@@ -106,6 +106,15 @@ describe('BinanceUsdmExecution (WP-29)', () => {
     expect(await x.query(`${TRD}-sl-9`)).toBeNull();
   });
 
+  it('a second closePosition stop on the same side is refused (-4130) as a rejected ack', async () => {
+    const { x } = usdm();
+    await x.place(intent());
+    expect((await x.place(stop())).state).toBe('working');
+    const ack = await x.place(stop({ clientId: `${TRD}-sl-2`, triggerPrice: D('96') }));
+    expect([ack.state, ack.reason]).toEqual(['rejected', 'CLOSE_POSITION_STOP_EXISTS']);
+    expect((await x.place(stop({ clientId: `${TRD}-sl-3`, triggerPrice: D('96'), closePosition: false, qty: D('0.1') }))).state).toBe('working');
+  });
+
   it('place is idempotent across a lost ack: a duplicate client id (-4116) answers with the order that exists', async () => {
     const { ex, x } = usdm();
     await x.place(intent({ type: 'limit', price: D('90'), tif: 'GTC' }));
