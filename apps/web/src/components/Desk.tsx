@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, ApiError } from '../api/client';
 import { readStored, writeStored } from '../api/storage';
-import { TIMEFRAMES, type Health, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
+import { TIMEFRAMES, type DeskSummary, type Health, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
 import { labelGap, TF_MS, toChartBar, toEventMarkers, toLevelLines } from '../chart/bars';
 import { CHART_LIB, ChartView, type ChartTick } from '../chart/ChartView';
-import type { ChartBar } from '../chart/types';
+import type { ChartBar, LevelLine } from '../chart/types';
 import { useStream } from '../stream/useStream';
 import { ictClock } from './format';
 import { formatPrice, priceDecimals } from '../chart/names';
@@ -13,10 +13,13 @@ import { ChatDock } from './ChatDock';
 import { LevelsTable } from './LevelsTable';
 import { LedgerView } from './LedgerView';
 import { TestnetView } from './TestnetView';
+import { OpenTrades } from './OpenTrades';
+import { TradeTicket } from './TradeTicket';
 
 const HISTORY_BARS = 500;
 const HEALTH_POLL_MS = 10_000;
 const SNAPSHOT_POLL_MS = 60_000;
+const DESK_POLL_MS = 5_000;
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
@@ -54,9 +57,19 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   const [epoch, setEpoch] = useState(0); // bumped on stream re-hello: refetch to fill the gap
   const [now, setNow] = useState(() => Date.now());
   const [page, setPage] = useState<'desk' | 'ledger' | 'testnet'>('desk');
+  const [side, setSide] = useState<'trade' | 'levels'>(() => (readStored('alpha.aside') === 'levels' ? 'levels' : 'trade'));
+  // the trading desk: open trades and the venue it trades; `none` when the server runs without one
+  const [deskSum, setDeskSum] = useState<DeskSummary | 'none' | null>(null);
+  const [deskEpoch, setDeskEpoch] = useState(0);
+  // the copilot dock folds to a bar so the ticket has room; the choice is remembered
+  const [chatOpen, setChatOpen] = useState(() => readStored('alpha.chat') !== 'closed');
+  const [ticketLines, setTicketLines] = useState<LevelLine[]>([]);
+  const onTicketLines = useCallback((l: LevelLine[]) => setTicketLines(l), []);
 
   useEffect(() => writeStored('alpha.instrument', instrument || null), [instrument]);
   useEffect(() => writeStored('alpha.tf', tf), [tf]);
+  useEffect(() => writeStored('alpha.aside', side), [side]);
+  useEffect(() => writeStored('alpha.chat', chatOpen ? 'open' : 'closed'), [chatOpen]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -90,6 +103,18 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
     },
     HEALTH_POLL_MS,
     [],
+  );
+
+  usePoll(
+    async (signal) => {
+      try {
+        setDeskSum(await api.desk(signal));
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) setDeskSum('none');
+      }
+    },
+    DESK_POLL_MS,
+    [deskEpoch],
   );
 
   // Candles for the chart
@@ -154,7 +179,19 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   // together share one label so nothing prints on top of each other. The table lists every level around the price.
   const overlay = snapState?.instrument === instrument ? snapState.overlay : null;
   const gap = useMemo(() => labelGap(bars), [bars]);
-  const levels = useMemo(() => toLevelLines(overlay?.levels ?? [], gap), [overlay, gap]);
+  const desk = deskSum && deskSum !== 'none' ? deskSum : null;
+  // the chart also draws the ticket being written and the open trade's stop and targets on this symbol
+  const levels = useMemo(() => {
+    const open = desk?.trades.filter((t) => t.instrument === instrument) ?? [];
+    const tradeLines: LevelLine[] = open.flatMap((t) => [
+      ...(t.entry !== null ? [{ id: `${t.id}-en`, price: t.entry, label: `Open ${t.side} entry`, color: '#a1a1aa' }] : []),
+      ...(t.stop !== null ? [{ id: `${t.id}-sl`, price: t.stop, label: 'Open stop', color: '#ef4444' }] : []),
+      ...t.targets.map((x, i) => ({ id: `${t.id}-tp${i + 1}`, price: x, label: `Open TP${i + 1}`, color: '#10b981' })),
+    ]);
+    return [...toLevelLines(overlay?.levels ?? [], gap), ...tradeLines, ...ticketLines];
+  }, [overlay, gap, desk, instrument, ticketLines]);
+  const allInstruments = useMemo(() => universe.flatMap((u) => u.members.map((m) => m.instrument)), [universe]);
+  const livePrice = lastPrice !== null ? Number(lastPrice) : snap?.pxRef ? Number(snap.pxRef) : null;
   const markers = useMemo(() => toEventMarkers(overlay?.events ?? [], TF_MS[tf]), [overlay, tf]);
   const onChart = useMemo(() => new Set((overlay?.levels ?? []).map((l) => l.id)), [overlay]);
 
@@ -215,22 +252,53 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
           )}
           {barsError && <div className="absolute bottom-2 left-2 rounded bg-red-950 px-2 py-1 text-xs text-red-300">{barsError}</div>}
         </section>
-        <aside className="flex w-96 shrink-0 flex-col border-l border-zinc-800">
+        <aside className="flex w-[26rem] shrink-0 flex-col border-l border-zinc-800">
+          <div className="flex border-b border-zinc-800 text-sm">
+            {(['trade', 'levels'] as const).map((p) => (
+              <button key={p} onClick={() => setSide(p)} className={`flex-1 py-1.5 ${p === side ? 'border-b-2 border-sky-500 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'}`}>
+                {p === 'trade' ? `Trade${desk?.trades.length ? ` (${desk.trades.length} open)` : ''}` : 'Key price levels'}
+              </button>
+            ))}
+          </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-          <LevelsTable
-            levels={levelItems}
-            asOf={snap?.levels.asOf ?? null}
-            stale={snap?.levels.stale ?? false}
-            pxRef={snap?.pxRef ?? null}
-            onChart={onChart}
-            refs={snapState?.instrument === instrument ? snapState.refs : undefined}
-            now={now}
-            error={snapError}
-          />
+            {side === 'trade' ? (
+              <>
+                <TradeTicket
+                  instrument={instrument}
+                  levels={levelItems}
+                  price={livePrice}
+                  deskVenue={deskSum === null ? null : deskSum === 'none' ? null : deskSum.venue}
+                  mode={desk?.mode ?? null}
+                  instruments={allInstruments}
+                  onSwitch={setInstrument}
+                  onLines={onTicketLines}
+                  onPlaced={() => setDeskEpoch((e) => e + 1)}
+                />
+                <OpenTrades summary={desk} onSelect={setInstrument} onChanged={() => setDeskEpoch((e) => e + 1)} />
+              </>
+            ) : (
+              <LevelsTable
+                levels={levelItems}
+                asOf={snap?.levels.asOf ?? null}
+                stale={snap?.levels.stale ?? false}
+                pxRef={snap?.pxRef ?? null}
+                onChart={onChart}
+                refs={snapState?.instrument === instrument ? snapState.refs : undefined}
+                now={now}
+                error={snapError}
+              />
+            )}
           </div>
-          <div className="h-1/2 min-h-0">
-            <ChatDock instrument={instrument} />
-          </div>
+          {chatOpen ? (
+            <div className="relative h-[35%] min-h-0">
+              <button onClick={() => setChatOpen(false)} title="Fold the copilot" className="absolute right-14 top-1.5 z-10 rounded border border-zinc-700 px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800">▾</button>
+              <ChatDock instrument={instrument} />
+            </div>
+          ) : (
+            <button onClick={() => setChatOpen(true)} className="border-t border-zinc-800 px-3 py-2 text-left text-sm text-zinc-400 hover:bg-zinc-900">
+              <b className="text-zinc-300">Copilot</b> ▸ ask about {instrument.split(':')[1] ?? 'this symbol'}
+            </button>
+          )}
         </aside>
       </main>
     </div>

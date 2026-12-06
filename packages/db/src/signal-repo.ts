@@ -119,6 +119,11 @@ export class SignalRepo {
     return rows.map(toSignal);
   }
 
+  signal(id: string): SignalRow | undefined {
+    const r = this.db.prepare('SELECT * FROM signals WHERE id=?').get(id) as Row | undefined;
+    return r ? toSignal(r) : undefined;
+  }
+
   private audit(actor: string, action: string, detail: unknown, now: number): void {
     this.db.prepare('INSERT INTO audit_log (actor, action, detail_json, ts) VALUES (?,?,?,?)').run(actor, action, JSON.stringify(detail ?? null), now);
   }

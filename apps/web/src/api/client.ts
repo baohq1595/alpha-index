@@ -1,5 +1,5 @@
 import { readStored, writeStored } from './storage';
-import type { CandlesResponse, FamilyStatus, Health, LedgerResponse, SnapshotResponse, TestnetStatus, Timeframe, UniverseResponse } from './types';
+import type { CandlesResponse, DeskSummary, FamilyStatus, Health, LedgerResponse, PlaceResult, SignalItem, SnapshotResponse, Suggestion, TestnetStatus, TicketBody, TicketQuote, Timeframe, UniverseResponse } from './types';
 
 const TOKEN_KEY = 'alpha.token';
 
@@ -78,6 +78,15 @@ export const api = {
   testnet: (signal?: AbortSignal) => apiGet<TestnetStatus>('/api/testnet', signal),
   testnetRun: () => apiGet<{ startedAt: number }>('/api/testnet/run', undefined, { method: 'POST' }),
   testnetLog: (name: string, signal?: AbortSignal) => apiGet<{ name: string; text: string }>(`/api/testnet/logs/${encodeURIComponent(name)}`, signal),
+  // trade ticket
+  desk: (signal?: AbortSignal) => apiGet<DeskSummary>('/api/desk', signal),
+  signals: (instrument: string, signal?: AbortSignal) => apiGet<{ signals: SignalItem[] }>(`/api/signals/${encodeURIComponent(instrument)}`, signal),
+  suggest: (signalId: string) => apiGet<Suggestion>(`/api/ticket/suggest/${encodeURIComponent(signalId)}`),
+  previewTicket: (t: TicketBody, signal?: AbortSignal) => apiGet<TicketQuote>('/api/ticket/preview', signal, { method: 'POST', body: JSON.stringify(t) }),
+  /** a refusal (drift, risk engine) comes back as an ApiError with the server's message */
+  placeTicket: (t: TicketBody, seenEntry?: string) =>
+    apiGet<PlaceResult>('/api/ticket', undefined, { method: 'POST', body: JSON.stringify({ ...t, ...(seenEntry ? { seenEntry } : {}) }) }),
+  closeTrade: (tradeId: string) => apiGet<{ ok: boolean; message: string }>(`/api/trades/${encodeURIComponent(tradeId)}/close`, undefined, { method: 'POST', body: '{}' }),
 };
 
 export interface ChatMessage { role: 'user' | 'assistant'; content: string; ts: number }

@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { AppError, isTf, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
+import type { Ticket, TicketPrice } from '@alpha/plan';
 import type { SseHub } from './sse.ts';
 import type { TestnetRunner } from './testnet-runs.ts';
 
@@ -39,6 +40,18 @@ export interface ServerDeps {
   panic?(actor: string): Promise<{ state: string; flat: boolean; openTrades: number; ms: number; error?: string }>;
   /** recorded Binance testnet runs (WP-32): the owner starts one from the desk; absent when not wired */
   testnet?: TestnetRunner;
+  /**
+   * The trade ticket (manual paper trades from the web desk): signals to start from, a live preview with the risk
+   * engine's size, Place (= the owner's Approve), open trades and Close. Absent when the server has no desk.
+   */
+  desk?: {
+    summary(): unknown;
+    signals(instrument: InstrumentId): unknown[];
+    suggest(signalId: string): unknown;
+    preview(t: Ticket): unknown;
+    place(t: Ticket, seenEntry?: string): Promise<{ ok: boolean; message: string }>;
+    close(tradeId: string): Promise<{ ok: boolean; message: string }>;
+  };
   /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
   webDist?: string;
 }
@@ -74,6 +87,26 @@ const intQuery = (v: unknown, name: string): number | undefined => {
   if (!Number.isSafeInteger(x) || x < 0) throw new HttpError(400, 'BAD_QUERY', `${name} must be epoch ms`);
   return x;
 };
+
+const PRICE = /^\d{1,12}(\.\d{1,12})?$/;
+const LEVEL_ID = /^L[0-9a-f]{10}$/;
+function ticketPrice(v: unknown, what: string): TicketPrice {
+  const o = (v ?? {}) as { price?: unknown; levelId?: unknown };
+  if (typeof o.levelId === 'string' && LEVEL_ID.test(o.levelId)) return { levelId: o.levelId };
+  if (typeof o.price === 'string' && PRICE.test(o.price)) return { price: o.price };
+  throw new HttpError(400, 'BAD_BODY', `${what} must be { price: "123.45" } or { levelId: "L…" }`);
+}
+
+/** the ticket body: { instrument, side, stop, targets: [1 or 2], fromSignal? } */
+function ticketBody(body: unknown): Ticket {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const instrument = typeof b.instrument === 'string' && /^[^:\s]+:[^:\s]+$/.test(b.instrument) ? (b.instrument as InstrumentId) : null;
+  if (!instrument) throw new HttpError(400, 'BAD_BODY', 'instrument must look like venue:SYMBOL');
+  if (b.side !== 'long' && b.side !== 'short') throw new HttpError(400, 'BAD_BODY', 'side must be long or short');
+  if (!Array.isArray(b.targets) || b.targets.length < 1 || b.targets.length > 2) throw new HttpError(400, 'BAD_BODY', 'targets must hold 1 or 2 prices');
+  const fromSignal = typeof b.fromSignal === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(b.fromSignal) ? b.fromSignal : undefined;
+  return { instrument, side: b.side, stop: ticketPrice(b.stop, 'stop'), targets: b.targets.map((t, i) => ticketPrice(t, `target ${i + 1}`)), ...(fromSignal ? { fromSignal } : {}) };
+}
 
 export function createApp(d: ServerDeps): express.Express {
   const app = express();
@@ -206,6 +239,32 @@ export function createApp(d: ServerDeps): express.Express {
     const id = String(req.params.conversationId ?? '');
     if (!CONV.test(id)) throw new HttpError(400, 'BAD_CONVERSATION', 'bad conversation id');
     res.json({ conversationId: id, messages: d.chat.history(id) });
+  });
+
+  // the trade ticket: manual paper trades from the web desk
+  const desk = () => {
+    if (!d.desk) throw new HttpError(404, 'NOT_FOUND', 'no desk in this server');
+    return d.desk;
+  };
+  app.get('/api/desk', guard, (_req, res) => { res.json(desk().summary()); });
+  app.get('/api/signals/:instrument', guard, (req, res) => { res.json({ signals: desk().signals(instrumentParam(req)) }); });
+  app.get('/api/ticket/suggest/:signalId', guard, (req, res) => {
+    const id = String(req.params.signalId ?? '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpError(400, 'BAD_SIGNAL', 'bad signal id');
+    res.json(desk().suggest(id));
+  });
+  app.post('/api/ticket/preview', guard, (req, res) => { res.json(desk().preview(ticketBody(req.body))); });
+  app.post('/api/ticket', guard, async (req, res) => {
+    const seen = (req.body as { seenEntry?: unknown } | undefined)?.seenEntry;
+    if (seen !== undefined && (typeof seen !== 'string' || !PRICE.test(seen))) throw new HttpError(400, 'BAD_BODY', 'seenEntry must be a price string');
+    const r = await desk().place(ticketBody(req.body), seen as string | undefined);
+    res.status(r.ok ? 200 : 409).json(r);
+  });
+  app.post('/api/trades/:id/close', guard, async (req, res) => {
+    const id = String(req.params.id ?? '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpError(400, 'BAD_TRADE', 'bad trade id');
+    const r = await desk().close(id);
+    res.status(r.ok ? 200 : 409).json(r);
   });
 
   app.get('/stream', guard, (_req, res) => d.hub.attach(res));

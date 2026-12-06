@@ -22,6 +22,7 @@ let base: string;
 let hub: SseHub;
 const clock = new ManualClock(T);
 const panicSeen: string[] = [];
+const ticketSeen: Array<{ t: unknown; seen?: string }> = [];
 const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
 
 beforeAll(async () => {
@@ -48,6 +49,15 @@ beforeAll(async () => {
     ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as 'paper', reason, clock.now()) },
     testnet: testnetRunner({ repoRoot: fakeRepo(), log: createLogger({ level: 'silent' }), now: () => clock.now() }),
     panic: async (actor) => { panicSeen.push(actor); return { state: 'HALTED', flat: true, openTrades: 0, ms: 12 }; },
+    // a stand-in desk: the ticket routes validate the body and pass it through
+    desk: {
+      summary: () => ({ venue: 'v1', trades: [] }),
+      signals: (i) => [{ id: 's1', instrument: i }],
+      suggest: (id) => ({ signalId: id }),
+      preview: (t) => ({ verdict: 'ok', echo: t }),
+      place: async (t, seen) => { ticketSeen.push({ t, ...(seen ? { seen } : {}) }); return seen === '1' ? { ok: false, message: 'DRIFT' } : { ok: true, message: 'Executed' }; },
+      close: async (id) => ({ ok: id === 'trd1', message: id }),
+    },
     // a stand-in chat turn: one tool event, one answer
     chat: {
       async turn(req, send) {
@@ -202,5 +212,37 @@ describe('testnet API (WP-32)', () => {
     const log = await get(`/api/testnet/logs/${s.runs[0].log.split('/').pop()}`);
     expect([log.status, ((await log.json()) as Json).text]).toEqual([200, expect.stringContaining('5 passed')]);
     expect((await get('/api/testnet/logs/..%2F..%2F.env')).status).toBe(404);
+  });
+});
+
+describe('trade ticket API', () => {
+  const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const ok = { instrument: 'v1:BTCUSDT', side: 'long', stop: { price: '95.5' }, targets: [{ levelId: 'L0123456789' }, { price: '120' }] };
+
+  it('validates the ticket body before the desk sees it', async () => {
+    const r = await post('/api/ticket/preview', ok);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as Json).echo).toEqual(ok);
+    for (const bad of [
+      { ...ok, side: 'up' }, { ...ok, instrument: 'BTC' }, { ...ok, stop: { price: '-1' } }, { ...ok, stop: { price: '1e5' } },
+      { ...ok, targets: [] }, { ...ok, targets: [ok.stop, ok.stop, ok.stop] }, { ...ok, stop: { levelId: 'X1' } },
+    ]) expect((await post('/api/ticket/preview', bad)).status).toBe(400);
+  });
+
+  it('place answers 200 when executed and 409 when refused; seenEntry passes through', async () => {
+    expect((await post('/api/ticket', { ...ok, seenEntry: '100.1', fromSignal: 's1' })).status).toBe(200);
+    expect(ticketSeen.at(-1)).toEqual({ t: { ...ok, fromSignal: 's1' }, seen: '100.1' });
+    const r = await post('/api/ticket', { ...ok, seenEntry: '1' });
+    expect(r.status).toBe(409);
+    expect((await post('/api/ticket', { ...ok, seenEntry: 1 })).status).toBe(400);
+  });
+
+  it('desk summary, signals, suggestion and close', async () => {
+    expect(await (await get('/api/desk')).json()).toEqual({ venue: 'v1', trades: [] });
+    expect((await (await get(`/api/signals/${encodeURIComponent('v1:BTCUSDT')}`)).json()).signals).toEqual([{ id: 's1', instrument: 'v1:BTCUSDT' }]);
+    expect(await (await get('/api/ticket/suggest/s1')).json()).toEqual({ signalId: 's1' });
+    expect((await post('/api/trades/trd1/close', {})).status).toBe(200);
+    expect((await post('/api/trades/trd2/close', {})).status).toBe(409);
+    expect((await fetch(`${base}/api/ticket`, { method: 'POST' })).status).toBe(401);
   });
 });

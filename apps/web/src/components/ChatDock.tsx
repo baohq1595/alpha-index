@@ -32,7 +32,7 @@ export function ChatDock({ instrument }: { instrument: string }) {
     // load once per conversation; lines added after that come from the stream
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [lines]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [lines]);
 
   const send = async () => {
     const q = text.trim();

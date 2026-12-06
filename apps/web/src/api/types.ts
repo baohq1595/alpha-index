@@ -164,3 +164,81 @@ export interface TestnetStatus {
   streak: number;
   needed: number;
 }
+
+// ---- trade ticket (manual paper trades) ----
+
+/** a price on the ticket: typed, or one of the snapshot's levels */
+export type TicketPrice = { price: string } | { levelId: string };
+
+export interface TicketBody {
+  instrument: string;
+  side: 'long' | 'short';
+  stop: TicketPrice;
+  targets: TicketPrice[];
+  fromSignal?: string;
+}
+
+export interface TicketQuote {
+  verdict: 'ok' | 'rejected' | 'invalid';
+  error?: string;
+  instrument: string;
+  side: 'long' | 'short';
+  entry?: string;
+  stop?: string;
+  targets?: string[];
+  rr?: number[];
+  stopDistPct?: number | null;
+  qty?: string | null;
+  notional?: string | null;
+  leverage?: number | null;
+  riskPct?: number | null;
+  riskAmount?: string | null;
+  expCostR?: number | null;
+  liqDistPct?: number | null;
+  heatPct?: number | null;
+  multipliers?: Array<{ name: string; value: number }>;
+  rejections?: Array<{ code: string; detail: string }>;
+  equity?: number;
+  maxDriftR?: number;
+}
+
+export interface PlaceResult { ok: boolean; message: string; cardId?: string; tradeId?: string; codes?: string[] }
+
+export interface OpenTrade {
+  id: string;
+  instrument: string;
+  side: 'long' | 'short';
+  state: string;
+  qty: number;
+  entry: number | null;
+  mark: number | null;
+  stop: number | null;
+  targets: number[];
+  riskAmount: number;
+  rNow: number | null;
+  pnlNow: number | null;
+  openedAt: number | null;
+  source: string;
+}
+
+export interface DeskSummary {
+  venue: string;
+  mode: 'paper' | 'live';
+  equity: number;
+  heatPct: number;
+  lossTodayR: number;
+  trades: OpenTrade[];
+}
+
+export interface SignalItem {
+  id: string;
+  familyVersion: string;
+  status: string | null;
+  side: 'long' | 'short';
+  tf: string;
+  barCloseTime: number;
+  /** the family's own card for this signal, if one was drafted */
+  card: string | null;
+}
+
+export type Suggestion = { side: 'long' | 'short'; instrument: string; familyVersion: string; stop: TicketPrice; targets: TicketPrice[] } | { error: string };

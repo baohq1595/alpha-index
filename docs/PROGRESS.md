@@ -1391,6 +1391,41 @@ Shared by every WP-13 family:
 - **The testnet suite flattens the test symbol** before and after a run. The failed first run left 0.0013 BTC open
   (still under its stop); the next run's cleanup closed it.
 
+### Web trade ticket (owner request, 6 Dec)
+
+The owner asked for a way to trade by hand from the web desk, with stop, target, R:R and position size, since
+Telegram (the only Approve path) is blocked on the work laptop.
+
+- **Where:** the right panel now has two tabs, **Trade** (default) and **Key price levels**. Trade holds the ticket
+  and the open trades. The copilot dock folds to one line (remembered in `alpha.chat`).
+- **Ticket:** Long or Short, market entry at the mark, a stop and 1 or 2 targets (the broker places tp1 and tp2).
+  Each price can be typed, picked from the levels on that side ("at a level…") or set by a button: stop 1/2/3/5%,
+  target 1.5/2/3R. R:R shows as you type. Signals on the symbol from the last 7 days are listed; **Use** fills the
+  ticket with the family's exit template (`suggestFromSignal`, nothing stored).
+- **Size is never the owner's.** `POST /api/ticket/preview` runs `checkDraft` as an owner card (no family,
+  `medianHoldHours` 240 like a chat card) and returns qty, notional, leverage, 1R in USD and %, expected cost in R,
+  R:R after costs, liquidation distance and the rejections in plain words. It refreshes every 10 s while the
+  ticket is valid. Nothing is stored.
+- **Place = Approve.** A confirm step shows the order, then `POST /api/ticket` prices it again, refuses when the
+  entry moved more than `maxDriftR` × the stop distance from the entry the owner saw (`seenEntry`), stores an owner
+  card (`draftedBy 'owner'`, `detail.source 'web_ticket'`, `detail.fromSignal`) and runs `PlanDesk.approve` on the
+  `web` channel (TTL, drift, fresh risk check, broker). A rejected card is stored with its codes, as `/plan` does.
+- **Decision:** a ticket started from a signal keeps `familyVersionId` null. Its exits are the owner's, so the trade
+  stays out of that family's statistics and promotion gate; the signal id is kept in the card detail.
+- **Open trades:** `GET /api/desk` (equity, open risk, today's R, each trade's entry, size, working stop and
+  targets, R and USD now); **Close** is `broker.closeTrade(id, 'owner')` after a confirm. The chart draws the
+  ticket's entry, stop and targets and the open trade's lines on its symbol.
+- **Spot charts:** the desk trades the first USDT-M venue only; on a spot chart the ticket offers to switch to the
+  perp of the same symbol.
+- **Found on the way:** `ChatDock` and `LevelsTable` returned `scrollIntoView()` from `useEffect`. The pane's
+  browser returns a Promise there, so React crashed (blank page) the first time either unmounted, which only
+  happens now that they fold and switch. Both now use a block body.
+- **Checked:** 6 desk tests (preview equals `checkDraft`, place on the web channel, drift refusal, invalid tickets,
+  level refs, signal suggestion), 3 HTTP tests (body validation, 200/409, routes), 6 web tests (R:R, body, helpers).
+  Browser run on a scratch server (empty data dir, port 8791): switch to perp, 5% stop + 2R, preview, confirm,
+  paper fill, open-trade lines, close. On the scratch DB BTC was not in `perp_core` (no universe rows), so the
+  0.5 venue multiplier and the `perp_all` slippage applied and a 2% stop failed `COST_TOO_HIGH`.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1484,6 +1519,9 @@ Work to pick up, roughly in order of importance.
     30-day trade costs about 25 weight a pass. Fine for a few trades; cache read windows if the desk holds many.
 24. **Funding on live** is stored from `ACCOUNT_UPDATE` (`FUNDING_FEE`, its `S` symbol field since Aug 2026); no
     backfill from `/fapi/v1/income` after a stream gap yet.
+25. **Chat cards can draft 3 targets; the broker takes 2.** `draft_plan_card` and `draftFromLevels` accept 1 to 3
+   targets, but `TradeBroker` throws `TOO_MANY_TARGETS` above two, so Approve on a 3-target chat card fails at
+   execution. The web ticket caps at 2. Cap the chat tool at 2 or let the broker merge tp3.
 
 ## Next work
 

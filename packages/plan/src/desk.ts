@@ -4,12 +4,12 @@
 // its TTL has passed or the price moved more than maxDriftR × the stop distance from the planned entry. Every decision
 // is written to `approvals` with its latency. A live desk (R3, mode 'live') trades live families and never executes without Approve.
 import { randomBytes } from 'node:crypto';
-import { D, floorToStep, newId, ZERO, type Clock, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
+import { D, floorToStep, isTf, newId, ZERO, type Clock, type Decimal, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
 import type { ApprovalChannel, CardRepo, CardRow, SignalRepo } from '@alpha/db';
 import type { TradeBroker } from '@alpha/broker';
 import { checkDraft, type PlanCard, type Rejection, type RiskInput } from '@alpha/risk';
 import type { SignalFamily } from '@alpha/signals';
-import { buildDraft, roundAway, roundToward, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
+import { buildDraft, type BuiltDraft, roundAway, roundToward, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
 import { accountContext, beta60d, marketContext, type ContextSources } from './context.ts';
 import { cardHtml } from './render.ts';
 import { CARD_CHART, cardChartSpec, type DeskChart } from './chart.ts';
@@ -54,6 +54,54 @@ export interface DeskOutcome {
   tradeId?: string;
 }
 
+/** A price on the ticket: typed by the owner, or one of the snapshot's levels (`L…` id). */
+export type TicketPrice = { price: string } | { levelId: string };
+
+/**
+ * A manual trade from the web ticket: market entry at the mark, the owner's stop and 1 or 2 targets (the broker
+ * places tp1 and tp2). The size is never the owner's: the risk engine sizes it as an owner card. `fromSignal` names
+ * the signal the owner traded from; the card shows it, but the trade stays out of that family's statistics (its exits
+ * are the owner's, not the family's template).
+ */
+export interface Ticket {
+  instrument: InstrumentId;
+  side: 'long' | 'short';
+  stop: TicketPrice;
+  targets: TicketPrice[];
+  fromSignal?: string;
+}
+
+/** What the ticket would trade right now, with the risk engine's size and verdict. Nothing is stored. */
+export interface TicketQuote {
+  verdict: 'ok' | 'rejected' | 'invalid';
+  /** invalid only: `CODE: detail` (no price, unknown level, stop or target on the wrong side) */
+  error?: string;
+  instrument: string;
+  side: 'long' | 'short';
+  entry?: string;
+  stop?: string;
+  targets?: string[];
+  /** reward ÷ risk per target, before costs */
+  rr?: number[];
+  stopDistPct?: number | null;
+  qty?: string | null;
+  notional?: string | null;
+  leverage?: number | null;
+  riskPct?: number | null;
+  riskAmount?: string | null;
+  /** expected round-trip cost in R (fees, slippage, funding over the hold) */
+  expCostR?: number | null;
+  liqDistPct?: number | null;
+  heatPct?: number | null;
+  multipliers?: Array<{ name: string; value: number }>;
+  rejections?: Rejection[];
+  equity?: number;
+  maxDriftR?: number;
+}
+
+/** an owner ticket holds the trade about 10 days for expected funding, like a chat card */
+const TICKET_HOLD_HOURS = 240;
+
 const TF_HOURS: Record<string, number> = { '15m': 0.25, '1h': 1, '4h': 4, '1d': 24 };
 
 /** callback_data for a card button: `<a|r>:<cardId>:<nonce>` (the Telegram adapter's format, ≤ 64 bytes) */
@@ -93,8 +141,8 @@ export class PlanDesk {
     };
   }
 
-  /** Build, check and store a card for a signal; returns the stored card (or why none was stored). */
-  private draftCard(sig: SignalLike, draftedBy: 'rule' | 'owner'): { card: CardRow; result: ReturnType<typeof checkDraft> } | { skipped: string } {
+  /** Apply the signal family's exit template at the mark now (no risk check, nothing stored). */
+  private build(sig: SignalLike, draftedBy: 'rule' | 'owner'): { skipped: string } | { built: BuiltDraft; fam: SignalFamily<unknown>; inst: Instrument; now: number } {
     const now = this.o.clock.now();
     const fam = this.family(sig.familyVersion);
     const inst = this.instrument(sig.instrument);
@@ -114,6 +162,14 @@ export class PlanDesk {
       mid, broker: this.brokerKind, draftedBy, medianHoldHours: this.hold(fam), minStopDist, ...(levels ? { levels } : {}),
     });
     if ('error' in built) return { skipped: `${built.error}: ${built.detail}` };
+    return { built, fam, inst, now };
+  }
+
+  /** Build, check and store a card for a signal; returns the stored card (or why none was stored). */
+  private draftCard(sig: SignalLike, draftedBy: 'rule' | 'owner'): { card: CardRow; result: ReturnType<typeof checkDraft> } | { skipped: string } {
+    const b = this.build(sig, draftedBy);
+    if ('skipped' in b) return b;
+    const { built, fam, inst, now } = b;
     const input = this.riskInput(built.draft, inst, now);
     const result = checkDraft(input);
     const c: Partial<PlanCard> = result.verdict === 'ok' ? result.card : result.partial;
@@ -189,6 +245,135 @@ export class PlanDesk {
     const card = this.o.cards.get(row.id)!;
     if (card.status === 'pending') await this.sendForApproval(card);
     return { card };
+  }
+
+  /** Price a ticket at the mark now: entry, stop and targets on the tick grid, plus the refs the card keeps. */
+  private ticketDraft(t: Ticket, now: number):
+    | { inst: Instrument; entry: Decimal; stop: Decimal; targets: Decimal[]; refs: { stop: string; targets: string[] }; tf: Tf | undefined }
+    | { error: string } {
+    const inst = this.instrument(t.instrument);
+    if (!inst) return { error: `UNKNOWN_INSTRUMENT: ${t.instrument}` };
+    if (this.o.broker && inst.venue !== this.o.broker.venue) return { error: `WRONG_VENUE: this desk trades ${this.o.broker.venue}, not ${inst.venue}` };
+    if (t.targets.length < 1 || t.targets.length > 2) return { error: 'TARGETS: give 1 or 2 targets (the broker places tp1 and tp2)' };
+    const mid = this.o.sources.mark(inst.id)?.price;
+    if (!mid?.gt(0)) return { error: `NO_PRICE: no mark price for ${inst.venueSymbol}` };
+    const levels = this.o.sources.levels?.(inst.id, now) ?? [];
+    let tf: Tf | undefined;
+    const resolve = (p: TicketPrice): { price: Decimal; ref: string } | string => {
+      if ('levelId' in p) {
+        const l = levels.find((x) => x.id === p.levelId);
+        if (!l) return `NO_LEVEL: ${p.levelId} is not a level of ${inst.venueSymbol} now`;
+        if (!tf && isTf(l.tf)) tf = l.tf;
+        return { price: l.price, ref: `level:${l.id}` };
+      }
+      let px: Decimal;
+      try { px = D(p.price); } catch { return `BAD_PRICE: ${p.price}`; }
+      if (!px.isFinite() || px.lte(0)) return `BAD_PRICE: ${p.price}`;
+      return { price: px, ref: 'owner' };
+    };
+    const s = resolve(t.stop);
+    if (typeof s === 'string') return { error: s };
+    const ts = t.targets.map(resolve);
+    const bad = ts.find((x): x is string => typeof x === 'string');
+    if (bad) return { error: bad };
+    const tick = inst.tickSize;
+    const entry = floorToStep(mid, tick);
+    const stop = roundAway(s.price, t.side, tick, 'stop');
+    const targets = (ts as Array<{ price: Decimal; ref: string }>).map((x) => roundToward(x.price, t.side, tick));
+    const long = t.side === 'long';
+    const wrong = [
+      ...(long ? stop.gte(entry) : stop.lte(entry)) ? [`the stop must be ${long ? 'below' : 'above'} the entry`] : [],
+      ...targets.some((x) => (long ? x.lte(entry) : x.gte(entry))) ? [`every target must be ${long ? 'above' : 'below'} the entry`] : [],
+    ];
+    if (wrong.length) return { error: `BAD_GEOMETRY: ${wrong.join('; ')} (entry ${entry.toFixed()})` };
+    return { inst, entry, stop, targets, refs: { stop: s.ref, targets: (ts as Array<{ ref: string }>).map((x) => x.ref) }, tf };
+  }
+
+  private ticketCheck(t: Ticket, now: number) {
+    const d = this.ticketDraft(t, now);
+    if ('error' in d) return d;
+    const input = this.riskInput({ instrument: d.inst, side: t.side, entry: d.entry, stop: d.stop, targets: d.targets, broker: this.brokerKind, draftedBy: 'owner', medianHoldHours: TICKET_HOLD_HOURS, family: null }, d.inst, now);
+    return { ...d, input, result: checkDraft(input) };
+  }
+
+  /** The web ticket's live preview: what Place would trade now. Stores nothing, executes nothing. */
+  previewTicket(t: Ticket): TicketQuote {
+    const now = this.o.clock.now();
+    const k = this.ticketCheck(t, now);
+    if ('error' in k) return { verdict: 'invalid', error: k.error, instrument: t.instrument, side: t.side };
+    const c: Partial<PlanCard> = k.result.verdict === 'ok' ? k.result.card : k.result.partial;
+    const risk = k.entry.minus(k.stop).abs();
+    return {
+      verdict: k.result.verdict, instrument: k.inst.id, side: t.side,
+      entry: k.entry.toFixed(), stop: k.stop.toFixed(), targets: k.targets.map((x) => x.toFixed()),
+      rr: k.targets.map((x) => x.minus(k.entry).abs().div(risk).toNumber()),
+      stopDistPct: c.stopDistPct ?? risk.div(k.entry).mul(100).toNumber(), qty: c.qty?.toFixed() ?? null, notional: c.notional?.toFixed() ?? null,
+      leverage: c.leverage ?? null, riskPct: c.riskPct ?? null, riskAmount: c.riskAmount?.toFixed() ?? null,
+      expCostR: c.expCostR !== undefined && Number.isFinite(c.expCostR) ? c.expCostR : null, liqDistPct: c.liqDistPct ?? null, heatPct: c.heatPct ?? null,
+      multipliers: c.multipliers ?? [], rejections: k.result.verdict === 'ok' ? [] : k.result.rejections,
+      equity: k.input.account.equity.toNumber(), maxDriftR: k.input.config.maxDriftR,
+    };
+  }
+
+  /**
+   * Place the web ticket: priced again at the mark now, refused when the entry moved more than maxDriftR × the stop
+   * distance from the entry the owner saw (`seenEntry`), stored as an owner card, then approved through `approve`
+   * (TTL, drift and a fresh risk check, then the broker). Clicking Place is the owner's Approve.
+   */
+  async placeTicket(t: Ticket, seenEntry?: string): Promise<{ ok: boolean; message: string; cardId?: string; tradeId?: string; codes?: string[] }> {
+    const now = this.o.clock.now();
+    if (!this.o.broker) return { ok: false, message: `no ${this.brokerKind} broker in this process` };
+    const k = this.ticketCheck(t, now);
+    if ('error' in k) return { ok: false, message: k.error };
+    if (seenEntry !== undefined) {
+      let seen: Decimal;
+      try { seen = D(seenEntry); } catch { return { ok: false, message: `BAD_PRICE: ${seenEntry}` }; }
+      const driftR = k.entry.minus(seen).abs().div(seen.minus(k.stop).abs()).toNumber();
+      if (!Number.isFinite(driftR) || driftR > k.input.config.maxDriftR) {
+        return { ok: false, message: `DRIFT: the price moved ${Number.isFinite(driftR) ? driftR.toFixed(2) : '?'} R since your preview (max ${k.input.config.maxDriftR} R); check the ticket again` };
+      }
+    }
+    const { result, input, inst } = k;
+    const c: Partial<PlanCard> = result.verdict === 'ok' ? result.card : result.partial;
+    const rejections: Rejection[] = result.verdict === 'ok' ? [] : result.rejections;
+    const row: Omit<CardRow, 'tradeId'> = {
+      id: newId('pln', now), signalId: null, familyVersionId: null, instrument: inst.id, venue: inst.venue, side: t.side,
+      entryRef: 'mark', stopRef: k.refs.stop, targetRefs: k.refs.targets,
+      entryPrice: k.entry.toFixed(), stopPrice: k.stop.toFixed(), targetPrices: k.targets.map((x) => x.toFixed()),
+      qty: c.qty?.toFixed() ?? null, leverage: c.leverage ?? null, riskPct: c.riskPct ?? null, riskAmount: c.riskAmount?.toFixed() ?? null,
+      expCostR: c.expCostR !== undefined && Number.isFinite(c.expCostR) ? c.expCostR : null, liqDistPct: c.liqDistPct ?? null,
+      verdict: result.verdict === 'ok' ? 'ok' : 'rejected', rejectCodes: rejections.map((r) => r.code), draftedBy: 'owner',
+      snapshotHash: `ticket:${now}`, riskConfigVersion: input.configVersion, createdAt: now, expiresAt: now + input.config.cardTtlMs,
+      nonce: randomBytes(5).toString('hex'), status: result.verdict === 'ok' ? 'pending' : 'rejected',
+      detail: {
+        rejections, multipliers: c.multipliers ?? [], heatPct: c.heatPct ?? null, stopDistPct: c.stopDistPct ?? null, notional: c.notional?.toFixed() ?? null,
+        mid: k.entry.toFixed(), tf: k.tf ?? '1h', source: 'web_ticket', ...(t.fromSignal ? { fromSignal: t.fromSignal } : {}),
+        events: eventFacts(this.o.sources.market, inst, now),
+      },
+    };
+    this.o.cards.insert(row);
+    const card = this.o.cards.get(row.id)!;
+    if (card.status !== 'pending') return { ok: false, message: `Rejected by the risk engine: ${card.rejectCodes.join(', ')}`, cardId: card.id, codes: card.rejectCodes };
+    const r = await this.approve(card.id, card.nonce!, 'web');
+    return { ...r, cardId: card.id };
+  }
+
+  /**
+   * What a signal's family would trade now (its exit template at the mark), for the ticket to start from. Nothing is
+   * stored; the owner edits the stop and targets before Place.
+   */
+  suggestFromSignal(signalId: string): { side: 'long' | 'short'; instrument: string; familyVersion: string; stop: TicketPrice; targets: TicketPrice[] } | { error: string } {
+    const sig = this.o.signals.signal(signalId);
+    if (!sig) return { error: `UNKNOWN_SIGNAL: ${signalId}` };
+    const b = this.build({ id: signalId, familyVersion: sig.familyVersionId, instrument: sig.instrument, side: sig.side, tf: sig.tf, barCloseTime: sig.barCloseTime }, 'owner');
+    if ('skipped' in b) return { error: b.skipped };
+    const price = (px: Decimal, ref: string): TicketPrice => (ref.startsWith('level:') ? { levelId: ref.slice(6) } : { price: px.toFixed() });
+    return {
+      side: sig.side, instrument: sig.instrument, familyVersion: sig.familyVersionId,
+      stop: price(b.built.draft.stop, b.built.refs.stop),
+      // the broker places at most two targets
+      targets: b.built.draft.targets.slice(0, 2).map((x, i) => price(x, b.built.refs.targets[i] ?? '')),
+    };
   }
 
   /** A new signal: on paper, paper families get a card that executes at once; live, live families get a card for Approve. */

@@ -12,7 +12,7 @@ import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, 
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
-import { accountNumbers, deskCommands, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
+import { accountNumbers, openTradesView, deskCommands, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
@@ -339,6 +339,34 @@ export function createRuntime(cfg: Config, deps: {
   async function guardianTick(d: NonNullable<typeof desk>): Promise<void> {
     const r = await d.guardian.tick();
     if (r.fired.length) void d.annotator.annotate(r).catch((err: unknown) => log.warn({ err: (err as Error).message }, 'guardian annotation failed'));
+  }
+
+  /** the web trade ticket over the desk (paper or live): signals, preview, place, open trades, close */
+  function ticketDesk(d: NonNullable<typeof desk>) {
+    return {
+      summary: () => {
+        const n = accountNumbers(d.sources, clock.now());
+        return { venue: d.venue, mode: cfg.MODE, equity: n.equity, heatPct: n.heatPct, lossTodayR: n.lossTodayR, trades: openTradesView(d.sources, d.store, cardRepo) };
+      },
+      signals: (instrument: InstrumentId) => {
+        const now = clock.now();
+        return signals.signals({ from: now - 7 * 86_400_000, to: now, limit: 2000 }).filter((s) => s.instrument === instrument).slice(0, 20).map((s) => ({
+          id: s.id, familyVersion: s.familyVersionId, status: signals.version(s.familyVersionId)?.status ?? null, side: s.side, tf: s.tf, barCloseTime: s.barCloseTime,
+          card: cardRepo.bySignal(s.id)?.status ?? null,
+        }));
+      },
+      suggest: (signalId: string) => d.plan.suggestFromSignal(signalId),
+      preview: (t: Parameters<PlanDesk['previewTicket']>[0]) => d.plan.previewTicket(t),
+      place: (t: Parameters<PlanDesk['placeTicket']>[0], seen?: string) => d.plan.placeTicket(t, seen),
+      close: async (tradeId: string) => {
+        const t = d.store.activeTrades().find((x) => x.id === tradeId);
+        if (!t) return { ok: false, message: `no open trade ${tradeId}` };
+        await d.broker.closeTrade(tradeId, 'owner');
+        await d.broker.idle();
+        const after = d.store.trade(tradeId);
+        return { ok: after?.state === 'closed', message: `Trade ${tradeId} is ${after?.state ?? 'unknown'}.` };
+      },
+    };
   }
 
   /**
@@ -708,6 +736,7 @@ export function createRuntime(cfg: Config, deps: {
         ...(deps.webDist ? { webDist: deps.webDist } : {}),
         ...(deps.repoRoot ? { testnet: testnetRunner({ repoRoot: deps.repoRoot, log, now: () => clock.now() }) } : {}),
         ...(desk ? { panic: (actor: string) => panic({ sources: desk!.sources, store: desk!.store, broker: desk!.broker, now: () => clock.now() }, actor) } : {}),
+        ...(desk ? { desk: ticketDesk(desk) } : {}),
       });
       const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];
       server = app.listen(port, host);

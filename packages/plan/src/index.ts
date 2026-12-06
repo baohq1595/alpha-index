@@ -9,3 +9,4 @@ export * from './journal.ts';
 export * from './chart.ts';
 export * from './state-job.ts';
 export * from './views.ts';
+export * from './positions.ts';

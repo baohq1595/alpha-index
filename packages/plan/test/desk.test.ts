@@ -601,3 +601,104 @@ describe('chat cards (WP-25)', () => {
       .toMatchObject({ card: null, skipped: expect.stringMatching(/^BAD_GEOMETRY: the stop must be below the entry/) });
   }, 60_000);
 });
+
+describe('web trade ticket', () => {
+  async function ready() {
+    const s = setup({ levels: true });
+    const { sig, next } = firstLong(s);
+    s.signals.setStatus('trend@1.0.0', 'paused', 'test', 'no auto cards', s.clock.now());
+    const px = await insideRange(s, next.open);
+    return { s, px, sig };
+  }
+  const tickets = (px: ReturnType<typeof D>) => ({
+    instrument: BTC_ID, side: 'long' as const,
+    stop: { price: px.mul(0.95).toFixed(2) }, targets: [{ price: px.mul(1.1).toFixed(2) }],
+  });
+
+  it('preview prices the ticket at the mark, sizes it like the risk engine and stores nothing', async () => {
+    const { s, px } = await ready();
+    const before = s.cards.recent?.(100)?.length;
+    const q = s.desk.previewTicket(tickets(px));
+    expect(q.verdict).toBe('ok');
+    expect(q.entry).toBe(floorToStep(px, INST.tickSize).toFixed());
+    const entry = Number(q.entry), stop = Number(q.stop), tgt = Number(q.targets![0]);
+    expect(stop).toBeLessThanOrEqual(Number(px.mul(0.95).toFixed(2)));
+    expect(q.rr![0]).toBeCloseTo((tgt - entry) / (entry - stop), 9);
+    // size = the risk engine's own numbers on the same draft
+    const { checkDraft } = await import('@alpha/risk');
+    const { accountContext, beta60d, marketContext } = await import('../src/context.ts');
+    const { config, version } = s.trading.riskConfig();
+    const now = s.clock.now();
+    const want = checkDraft({
+      draft: { instrument: INST, side: 'long', entry: D(q.entry!), stop: D(q.stop!), targets: [D(q.targets![0]!)], broker: 'paper', draftedBy: 'owner', medianHoldHours: 240, family: null },
+      market: marketContext(s.sources, INST, now), configVersion: version, config,
+      account: accountContext(s.sources, now, (i) => beta60d(s.market, i, `${VENUE}:BTCUSDT` as InstrumentId, now)),
+    });
+    expect(want.verdict).toBe('ok');
+    if (want.verdict === 'ok') expect([q.qty, q.riskAmount, q.leverage]).toEqual([want.card.qty.toFixed(), want.card.riskAmount.toFixed(), want.card.leverage]);
+    expect(q.equity).toBe(10000);
+    expect(s.store.activeTrades()).toHaveLength(0);
+    if (before !== undefined) expect(s.cards.recent!(100).length).toBe(before);
+  }, 60_000);
+
+  it('place stores an owner card, approves it on the web channel and opens the trade with its stop and target', async () => {
+    const { s, px, sig } = await ready();
+    const q = s.desk.previewTicket(tickets(px));
+    const r = await s.desk.placeTicket({ ...tickets(px), fromSignal: sig.id }, q.entry);
+    expect(r.ok).toBe(true);
+    expect(r.message).toMatch(/Executed on paper/);
+    const card = s.cards.get(r.cardId!)!;
+    expect(card).toMatchObject({ draftedBy: 'owner', status: 'executed', signalId: null, familyVersionId: null, entryRef: 'mark', stopRef: 'owner', targetRefs: ['owner'] });
+    expect(card.detail).toMatchObject({ source: 'web_ticket', fromSignal: sig.id });
+    const row = s.trading.db.prepare('SELECT decision, channel FROM approvals WHERE card_id=?').get(card.id);
+    expect(row).toEqual({ decision: 'approve', channel: 'web' });
+    const { openTradesView } = await import('../src/positions.ts');
+    const [v] = openTradesView(s.sources, s.store, s.cards);
+    expect(v).toMatchObject({ id: r.tradeId, side: 'long', source: 'ticket', stop: Number(card.stopPrice), targets: [Number(card.targetPrices[0])] });
+    expect(v!.qty).toBeCloseTo(Number(card.qty), 9);
+    // a second ticket on the same symbol is refused by the risk engine (one position per symbol)
+    const again = await s.desk.placeTicket(tickets(px));
+    expect(again.ok).toBe(false);
+    expect(again.codes).toContain('POSITION_OPEN');
+  }, 60_000);
+
+  it('place refuses when the price moved more than the drift limit since the preview, and stores no card', async () => {
+    const { s, px } = await ready();
+    const q = s.desk.previewTicket(tickets(px));
+    const risk = Number(q.entry) - Number(q.stop);
+    await s.at(s.clock.now() + 5_000, D(q.entry!).plus(risk * 0.3));
+    const r = await s.desk.placeTicket(tickets(px), q.entry);
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/^DRIFT: the price moved 0\.\d\d R since your preview/);
+    expect(r.cardId).toBeUndefined();
+    expect(s.store.activeTrades()).toHaveLength(0);
+  }, 60_000);
+
+  it('invalid tickets say why: wrong side, too many targets, unknown level, other venue', async () => {
+    const { s, px } = await ready();
+    const t = tickets(px);
+    expect(s.desk.previewTicket({ ...t, stop: { price: px.mul(1.01).toFixed(2) } })).toMatchObject({ verdict: 'invalid', error: expect.stringMatching(/^BAD_GEOMETRY: the stop must be below/) });
+    expect(s.desk.previewTicket({ ...t, side: 'short' })).toMatchObject({ verdict: 'invalid', error: expect.stringMatching(/^BAD_GEOMETRY: the stop must be above/) });
+    expect(s.desk.previewTicket({ ...t, targets: [t.targets[0]!, t.targets[0]!, t.targets[0]!] })).toMatchObject({ verdict: 'invalid', error: expect.stringMatching(/^TARGETS/) });
+    expect(s.desk.previewTicket({ ...t, stop: { levelId: 'L0000000000' } })).toMatchObject({ verdict: 'invalid', error: expect.stringMatching(/^NO_LEVEL/) });
+    expect(s.desk.previewTicket({ ...t, instrument: 'binance-spot:BTCUSDT' as InstrumentId })).toMatchObject({ verdict: 'invalid', error: expect.stringMatching(/^UNKNOWN_INSTRUMENT/) });
+    expect((await s.desk.placeTicket({ ...t, stop: { price: px.mul(1.01).toFixed(2) } })).ok).toBe(false);
+  }, 60_000);
+
+  it('a level stop and target resolve to level refs on the card', async () => {
+    const { s, px } = await ready();
+    const levels = s.sources.levels!(BTC_ID, s.clock.now());
+    const below = levels.filter((l) => l.price.lt(px)).sort((a, b) => b.price.comparedTo(a.price));
+    const above = levels.filter((l) => l.price.gt(px)).sort((a, b) => a.price.comparedTo(b.price));
+    const r = await s.desk.placeTicket({ instrument: BTC_ID, side: 'long', stop: { levelId: below[0]!.id }, targets: [{ levelId: above[0]!.id }] });
+    const card = s.cards.get(r.cardId!)!;
+    expect([card.stopRef, card.targetRefs]).toEqual([`level:${below[0]!.id}`, [`level:${above[0]!.id}`]]);
+  }, 60_000);
+
+  it('a signal suggests the family template as the starting ticket', async () => {
+    const { s, sig } = await ready();
+    const sug = s.desk.suggestFromSignal(sig.id);
+    expect(sug).toMatchObject({ side: 'long', instrument: BTC_ID, familyVersion: 'trend@1.0.0', stop: { price: expect.any(String) } });
+    expect(s.desk.suggestFromSignal('nope')).toEqual({ error: 'UNKNOWN_SIGNAL: nope' });
+  }, 60_000);
+});

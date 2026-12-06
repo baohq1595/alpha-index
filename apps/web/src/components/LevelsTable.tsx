@@ -52,7 +52,7 @@ export function LevelsTable({ levels, asOf, stale, pxRef, onChart, refs, now, er
   const [all, setAll] = useState(false);
   const priceRow = useRef<HTMLTableRowElement>(null);
   // expanding adds far levels above the price: keep the price row in view
-  useEffect(() => priceRow.current?.scrollIntoView({ block: 'center' }), [all]);
+  useEffect(() => { priceRow.current?.scrollIntoView({ block: 'center' }); }, [all]);
   const { above, below, hidden } = ladder(levels, all);
   const dp = priceDecimals(levels.map((l) => l.price));
   return (
