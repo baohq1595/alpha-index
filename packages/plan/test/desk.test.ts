@@ -23,7 +23,7 @@ const INST: Instrument = {
 };
 
 /** A paper desk over the BTC daily fixture with trend in `paper`; the market is whatever `mark` says. */
-function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean; renderer?: ChartRenderer } = {}) {
+function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean; renderer?: ChartRenderer; mode?: 'paper' | 'live' } = {}) {
   const market = new MarketRepo(openDb(':memory:', 'market'));
   market.upsertVenue(VENUE, 'test', {}, 0);
   market.upsertInstruments([INST], 0);
@@ -47,12 +47,13 @@ function setup(o: { status?: 'paper' | 'research'; families?: SignalFamily<unkno
   const cards = new CardRepo(db);
   const sources: ContextSources = {
     market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [],
+    ...(o.mode === 'live' ? { accountMode: () => ({ margin: 'isolated' as const, positionMode: 'one_way' as const, multiAssets: false }) } : {}),
     // the snapshot's levels, from the real levels builder over the fixture's frames and events
     ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
   };
   const desk = new PlanDesk({
     sources,
-    cards, signals, families: o.families ?? [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 },
+    cards, signals, families: o.families ?? [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 }, ...(o.mode ? { mode: o.mode } : {}),
     // the plan view's levels, as the server wires them: overlay(snapshot, 'plan')
     ...(o.renderer ? { chart: { renderer: o.renderer, levels: (i: InstrumentId, t: number) => overlay(snapshot(snapSources(), i, t), 'plan').levels } } : {}),
   });
@@ -477,6 +478,65 @@ describe('daily and weekly loss stops end to end (R1 exit)', () => {
     s.clock.set(s.clock.now() + 8 * DAY);
     expect((await tick()).changes).toEqual([]); // no period end for a drawdown
     expect((await cmds.resume(owner('resume'))).html).toMatch(/now <b>ACTIVE<\/b>/);
+  }, 60_000);
+});
+
+describe('live desk (R3)', () => {
+  it('trades live_half families only, checks with the live broker at half risk, and every card waits for Approve', async () => {
+    const s = setup({ mode: 'live' });
+    // $10k at half risk floors below one 0.001 BTC step on this 2021 stop distance (SIZE_ZERO): use $100k on both desks
+    const rich = (d: ReturnType<typeof setup>) => d.trading.putRiskConfig({ ...d.trading.riskConfig().config, startingEquityUsd: '100000' }, 'owner', 0);
+    rich(s);
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    // a paper family is not the live desk's
+    expect((await s.desk.onSignal(sig)).skipped).toMatch(/is paper: not traded by the live desk/);
+    s.signals.setStatus('trend@1.0.0', 'live_half', 'test', 'gate passed', s.clock.now());
+    // the same signal on a paper desk, for the risk comparison
+    const paperSide = setup();
+    rich(paperSide);
+    const ps = firstLong(paperSide);
+    await paperSide.at(ps.sig.barCloseTime + 15_000, ps.next.open);
+    const paperCard = (await paperSide.desk.onSignal(ps.sig)).card!;
+    const out = await s.desk.onSignal(sig); // the skip stored nothing, so the same signal drafts now
+    expect(out.card?.rejectCodes).toEqual([]);
+    expect([out.card?.verdict, out.card?.status, out.tradeId]).toEqual(['ok', 'pending', undefined]);
+    expect(s.store.activeTrades()).toEqual([]);
+    expect(s.sent.at(-1)?.buttons?.map((b) => b.label)).toEqual(['Approve', 'Reject']);
+    // live_half: half the paper risk
+    expect(out.card!.riskPct!).toBeCloseTo(paperCard.riskPct! / 2, 9);
+    const r = await s.desk.approve(out.card!.id, out.card!.nonce!, 'telegram');
+    expect(r.message).toMatch(/^Executed on live: trade/);
+  }, 60_000);
+});
+
+describe('/panic (WP-31)', () => {
+  it('HALTED first, then every open trade closed at market; /resume from HALTED in live needs a clean reconciliation', async () => {
+    const s = setup();
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const { tradeId } = await s.desk.onSignal(sig);
+    expect(s.store.trade(tradeId!)!.state).toBe('open');
+    const owner = { command: 'panic', args: '', userId: 1, chatId: 1, isGroup: false, messageId: 9 };
+    const cmds = stateCommands({ sources: s.sources, store: s.store, now: () => s.clock.now(), mode: 'paper', broker: s.broker });
+    const r = await cmds.panic(owner);
+    await s.broker.idle();
+    expect(r.html).toMatch(/PANIC<\/b>: flat in \d+\.\d s\. Trading state <b>HALTED<\/b>/);
+    const t = s.store.trade(tradeId!)!;
+    expect([t.state, t.exitReason]).toEqual(['closed', 'panic']);
+    expect(s.store.activeTrades()).toEqual([]);
+    expect(s.trading.tradingState()).toBe('HALTED');
+    // a new card is refused while HALTED
+    expect((await s.desk.planSymbol('BTCUSDT', VENUE)).card?.rejectCodes).toContain('STATE_HALTED');
+    // live: a reconciliation with a mismatch keeps it HALTED; a clean one lifts it
+    let mismatches: unknown[] = ['size:x'];
+    const live = stateCommands({ sources: s.sources, store: s.store, now: () => s.clock.now(), mode: 'live', reconcile: async () => ({ mismatches }) });
+    expect((await live.resume({ ...owner, command: 'resume' })).html).toMatch(/not done/);
+    expect(s.trading.tradingState()).toBe('HALTED');
+    mismatches = [];
+    expect((await live.resume({ ...owner, command: 'resume' })).html).toMatch(/now <b>ACTIVE<\/b>/);
+    const audit = s.trading.db.prepare("SELECT actor, detail_json AS payload FROM audit_log WHERE action = 'panic'").all() as Array<{ actor: string; payload: string }>;
+    expect(audit.map((a) => [a.actor, JSON.parse(a.payload).flat])).toEqual([['owner:msg9', true]]);
   }, 60_000);
 });
 

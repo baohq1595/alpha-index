@@ -2,7 +2,7 @@
 // card executes at once on the paper broker (samples accumulate without the owner). A card the owner asks for (/plan)
 // goes to Telegram with Approve / Reject; on Approve the risk check runs again on fresh data and the card is refused if
 // its TTL has passed or the price moved more than maxDriftR × the stop distance from the planned entry. Every decision
-// is written to `approvals` with its latency. There is no live broker before R3: every card executes on paper.
+// is written to `approvals` with its latency. A live desk (R3, mode 'live') trades live families and never executes without Approve.
 import { randomBytes } from 'node:crypto';
 import { D, floorToStep, newId, ZERO, type Clock, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
 import type { ApprovalChannel, CardRepo, CardRow, SignalRepo } from '@alpha/db';
@@ -20,8 +20,13 @@ export interface DeskOptions {
   cards: CardRepo;
   signals: SignalRepo;
   families: readonly SignalFamily<unknown>[];
-  /** the paper broker; null when this process has none (live mode before R3) */
+  /** the broker of this process (paper or live); null when it has none */
   broker: TradeBroker | null;
+  /**
+   * paper (default): paper families, their cards execute at once. live (R3): live and live_half families only, the
+   * risk engine checks with broker 'live' (live_half at half risk) and every card waits for the owner's Approve.
+   */
+  mode?: 'paper' | 'live';
   clock: Clock;
   /** sends a card or a notice to the owner; omitted when no notifier is running */
   notify?: (msg: OutboundMessage) => Promise<void>;
@@ -61,6 +66,10 @@ export function parseCardButton(data: string): { action: 'a' | 'r'; cardId: stri
 
 export class PlanDesk {
   constructor(private readonly o: DeskOptions) {}
+
+  private get brokerKind(): 'paper' | 'live' {
+    return this.o.mode === 'live' ? 'live' : 'paper';
+  }
 
   private family(version: string) {
     return this.o.families.find((f) => f.version === version);
@@ -102,7 +111,7 @@ export class PlanDesk {
     const minStopDist = pctDist.gt(tickDist) ? pctDist : tickDist;
     const built = buildDraft({
       market: this.o.sources.market, instrument: inst, family: fam, status: ver.status, side: sig.side, signalAt: sig.barCloseTime, tf: sig.tf,
-      mid, broker: 'paper', draftedBy, medianHoldHours: this.hold(fam), minStopDist, ...(levels ? { levels } : {}),
+      mid, broker: this.brokerKind, draftedBy, medianHoldHours: this.hold(fam), minStopDist, ...(levels ? { levels } : {}),
     });
     if ('error' in built) return { skipped: `${built.error}: ${built.detail}` };
     const input = this.riskInput(built.draft, inst, now);
@@ -158,7 +167,7 @@ export class PlanDesk {
       ...targets.some((t) => (long ? t.lte(entry) : t.gte(entry))) ? [`every target must be ${long ? 'above' : 'below'} the entry`] : [],
     ];
     if (wrong.length) return { card: null, skipped: `BAD_GEOMETRY: ${wrong.join('; ')} (entry ${entry.toFixed()})` };
-    const input = this.riskInput({ instrument: inst, side: d.side, entry, stop, targets, broker: 'paper', draftedBy: 'owner', medianHoldHours: 240, family: null }, inst, now);
+    const input = this.riskInput({ instrument: inst, side: d.side, entry, stop, targets, broker: this.brokerKind, draftedBy: 'owner', medianHoldHours: 240, family: null }, inst, now);
     const result = checkDraft(input);
     const c: Partial<PlanCard> = result.verdict === 'ok' ? result.card : result.partial;
     const rejections: Rejection[] = result.verdict === 'ok' ? [] : result.rejections;
@@ -182,13 +191,15 @@ export class PlanDesk {
     return { card };
   }
 
-  /** A new signal: paper families get a card that executes at once; other statuses wait for a broker (R3). */
+  /** A new signal: on paper, paper families get a card that executes at once; live, live families get a card for Approve. */
   async onSignal(sig: SignalLike): Promise<DeskOutcome> {
     const existing = this.o.cards.bySignal(sig.id);
     if (existing) return { card: existing, skipped: 'card already drafted for this signal' };
     const ver = this.o.signals.version(sig.familyVersion);
-    if (ver?.status !== 'paper') return { card: null, skipped: `${sig.familyVersion} is ${ver?.status ?? 'unknown'}: no live broker before R3` };
-    if (!this.o.broker) return { card: null, skipped: 'no paper broker in this process' };
+    const live = this.o.mode === 'live';
+    const wanted = live ? ver?.status === 'live' || ver?.status === 'live_half' : ver?.status === 'paper';
+    if (!wanted) return { card: null, skipped: `${sig.familyVersion} is ${ver?.status ?? 'unknown'}: not traded by the ${live ? 'live' : 'paper'} desk` };
+    if (!this.o.broker) return { card: null, skipped: `no ${this.brokerKind} broker in this process` };
     const d = this.draftCard(sig, 'rule');
     if ('skipped' in d) {
       this.o.log?.info({ signal: sig.id, reason: d.skipped }, 'plan: no card');
@@ -196,6 +207,11 @@ export class PlanDesk {
     }
     if (d.result.verdict !== 'ok') {
       this.o.log?.info({ card: d.card.id, codes: d.card.rejectCodes }, 'plan: card rejected');
+      return { card: d.card };
+    }
+    if (live) {
+      // live: nothing executes without the owner (TTL cardTtlMs)
+      await this.sendForApproval(d.card);
       return { card: d.card };
     }
     const tradeId = await this.execute(d.card, d.result.card, 'auto', 'auto_paper', d.card.createdAt);
@@ -271,19 +287,19 @@ export class PlanDesk {
     const dist = Math.abs(Number(entry) - Number(card.stopPrice));
     const driftR = Math.abs(mid.toNumber() - Number(entry)) / dist;
     if (driftR > config.maxDriftR) return refuse(`price moved ${driftR.toFixed(2)} R from the planned entry (max ${config.maxDriftR} R)`, { driftR });
-    if (!this.o.broker) return refuse('no paper broker in this process');
+    if (!this.o.broker) return refuse(`no ${this.brokerKind} broker in this process`);
     // re-run the risk check on fresh data: today's entry, the card's stop and targets
     const fam = card.familyVersionId ? this.family(card.familyVersionId) : undefined;
     const ver = card.familyVersionId ? this.o.signals.version(card.familyVersionId) : undefined;
     const fresh = checkDraft(this.riskInput({
       instrument: inst, side: card.side, entry: mid, stop: D(card.stopPrice), targets: card.targetPrices.map((t) => D(t)),
       family: fam && ver ? { id: fam.id, versionId: fam.version, status: ver.status, volMultiplier: VOL_MULTIPLIER_FAMILIES.has(fam.id) } : null,
-      broker: 'paper', draftedBy: card.draftedBy === 'rule' ? 'rule' : 'owner', medianHoldHours: fam ? this.hold(fam) : 240,
+      broker: this.brokerKind, draftedBy: card.draftedBy === 'rule' ? 'rule' : 'owner', medianHoldHours: fam ? this.hold(fam) : 240,
     }, inst, now));
     if (fresh.verdict !== 'ok') return refuse(`fresh risk check: ${fresh.rejections.map((r) => r.code).join(', ')}`, { rejections: fresh.rejections });
     const tradeId = await this.execute(card, fresh.card, channel, 'approve', now);
     const after = this.o.cards.get(cardId)!;
-    return { ok: after.status === 'executed', message: after.status === 'executed' ? `Executed on paper: trade ${tradeId} (${after.detail.tradeState ?? ''}).` : `Not executed: ${after.status}`, tradeId };
+    return { ok: after.status === 'executed', message: after.status === 'executed' ? `Executed on ${this.brokerKind}: trade ${tradeId} (${after.detail.tradeState ?? ''}).` : `Not executed: ${after.status}`, tradeId };
   }
 
   async decline(cardId: string, nonce: string, channel: ApprovalChannel): Promise<{ ok: boolean; message: string }> {

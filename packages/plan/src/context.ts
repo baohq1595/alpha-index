@@ -27,6 +27,11 @@ export interface ContextSources {
   levels?(i: InstrumentId, t: number): Level[];
   /** BTC on the venue, for beta */
   benchmark?(venue: string): InstrumentId;
+  /**
+   * Live perps (R3): the account mode the venue reports (one-way, multi-assets) with the desk's isolated margin. Its
+   * presence marks a live account: trades in this store are live entries for the daily turnover cap.
+   */
+  accountMode?(): { margin: 'isolated' | 'cross'; positionMode: 'one_way' | 'hedge'; multiAssets: boolean } | null;
 }
 
 export const nominalBrackets = (i: Instrument): LeverageBracket[] => [{ notionalCap: Number.MAX_SAFE_INTEGER, maxLeverage: i.maxLeverage, mmr: 0.01 }];
@@ -180,8 +185,11 @@ export function accountContext(s: ContextSources, now: number, betaOf: (i: Instr
   return {
     equity, peakEquity: peak, availableMargin: equity.gt(margin) ? equity.minus(margin) : ZERO, state: s.trading.tradingState(), open,
     lossTodayR: loss(realised(day0)), lossWeekR: loss(realised(week0)),
-    newLiveEntriesToday: 0, // no live broker before R3
-    mode: null,
+    // live: every trade in this store that the desk opened today (a position adopted from outside is not an entry)
+    newLiveEntriesToday: s.accountMode
+      ? (s.store.db.prepare("SELECT COUNT(*) AS n FROM trades WHERE opened_at >= ? AND card_id IS NOT NULL").get(day0) as { n: number }).n
+      : 0,
+    mode: s.accountMode?.() ?? null,
   };
 }
 

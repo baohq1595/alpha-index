@@ -1,0 +1,63 @@
+import { join } from 'node:path';
+import type { Clock, Config, InstrumentId, Logger } from '@alpha/core';
+import type { TradingRepo } from '@alpha/db';
+import type { BrokerStore } from '@alpha/broker';
+import { BinanceUsdmExecution, endpoints, RateLimiter, SignedClient, type BannedEvent, type FetchFn } from '@alpha/adapter-venue-binance';
+import { liveGuard, type ApiRestrictions, type LiveGuardResult } from './live-guard.ts';
+
+const SAPI_BASE = 'https://api.binance.com';
+
+/**
+ * The live guard against this process's config and DB (WP-33). Key restrictions are read from api.binance.com with
+ * each key (production only); testnet skips that call with a warning.
+ */
+export async function runLiveGuard(cfg: Config, o: { trading: TradingRepo; clock: Clock; log: Logger; fetch?: FetchFn }): Promise<LiveGuardResult> {
+  const meta = o.trading.riskConfigMeta();
+  const restrictions = (key: string, secret: string) => () => {
+    const limiter = new RateLimiter({ venue: 'binance-sapi', clock: o.clock, weightLimit: 6000, logger: o.log });
+    const c = new SignedClient({ venue: 'binance-sapi', baseUrl: SAPI_BASE, apiKey: key, secret, limiter, logger: o.log, timePath: '/api/v3/time', ...(o.fetch ? { fetch: o.fetch } : {}) });
+    return c.call<ApiRestrictions>('GET', '/sapi/v1/account/apiRestrictions', {}, { weight: 1 });
+  };
+  return liveGuard({
+    liveConfirm: cfg.LIVE_CONFIRM, testnet: cfg.BINANCE_TESTNET, tradingDbPath: join(cfg.DATA_DIR, `${cfg.MODE}.db`),
+    restBase: endpoints('usdm', cfg.BINANCE_TESTNET).rest,
+    riskConfig: { version: meta?.version ?? 0, changedBy: meta?.changedBy ?? 'seed', startingEquityUsd: o.trading.riskConfig().config.startingEquityUsd },
+    keys: { trade: !!(cfg.BINANCE_TRADE_KEY && cfg.BINANCE_TRADE_SECRET), read: !!(cfg.BINANCE_READ_KEY && cfg.BINANCE_READ_SECRET) },
+    ...(cfg.BINANCE_TESTNET || !cfg.BINANCE_TRADE_KEY || !cfg.BINANCE_TRADE_SECRET ? {} : {
+      restrictions: {
+        trade: restrictions(cfg.BINANCE_TRADE_KEY, cfg.BINANCE_TRADE_SECRET),
+        read: restrictions(cfg.BINANCE_READ_KEY ?? '', cfg.BINANCE_READ_SECRET ?? ''),
+      },
+    }),
+  });
+}
+
+/**
+ * The Binance USDT-M execution for MODE=live (testnet when BINANCE_TESTNET): its own limiter (a 418 ban halts
+ * trading through `onBanned`), the signed client with the trade key, and the user stream on the private route.
+ */
+export function liveExecution(cfg: Config, o: {
+  venue: string; clock: Clock; log: Logger; store: BrokerStore;
+  onBanned(e: BannedEvent): void;
+  onStreamStatus(connected: boolean, reason: string): void;
+  fetch?: FetchFn;
+}): { execution: BinanceUsdmExecution; client: SignedClient } {
+  const ep = endpoints('usdm', cfg.BINANCE_TESTNET);
+  const limiter = new RateLimiter({ venue: o.venue, clock: o.clock, weightLimit: 2400, logger: o.log, onBanned: o.onBanned });
+  const client = new SignedClient({
+    venue: o.venue, baseUrl: ep.rest, apiKey: cfg.BINANCE_TRADE_KEY!, secret: cfg.BINANCE_TRADE_SECRET!, limiter, logger: o.log,
+    ...(o.fetch ? { fetch: o.fetch } : {}),
+  });
+  const execution = new BinanceUsdmExecution({
+    client, clock: o.clock, logger: o.log, venue: o.venue,
+    // regular-order query and cancel need the symbol: the broker store has it for every order we sent
+    orderInstrument: (cid) => {
+      const row = o.store.orderByClientId(cid);
+      const t = row && o.store.trade(row.tradeId);
+      return t ? (t.symbol.includes(':') ? t.symbol : `${o.venue}:${t.symbol}`) as InstrumentId : undefined;
+    },
+    stream: { wsBase: ep.private },
+    onStreamStatus: o.onStreamStatus,
+  });
+  return { execution, client };
+}

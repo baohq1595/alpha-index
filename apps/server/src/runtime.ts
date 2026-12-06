@@ -11,8 +11,8 @@ import { CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, ty
 import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
-import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { accountNumbers, deskCommands, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
+import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
+import { accountNumbers, deskCommands, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
@@ -22,6 +22,8 @@ import { buildLlm } from './llm.ts';
 import { chatTools } from './chat.ts';
 import { briefHtml, dueSlot, newsInputs, produceBrief, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
+import { liveExecution, runLiveGuard } from './live-desk.ts';
+import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
 import { depthStats } from './depth.ts';
 
@@ -38,6 +40,8 @@ const NOTIFIER_RETRY_MS = 30_000;
 const NOTIFIER_RETRY_MAX_MS = 15 * 60_000;
 /** how often the context sync looks for sources whose own interval has passed */
 const CONTEXT_TICK_MS = 60_000;
+const RECONCILE_MS = 30_000; // design: reconciliation every 30 s (live)
+const TIME_SYNC_MS = 10 * 60_000; // S9
 
 /** The analysis side as the runtime sees it; the TA worker wiring implements it. */
 export interface AnalysisHook {
@@ -114,7 +118,13 @@ export function createRuntime(cfg: Config, deps: {
   let server: Server | undefined;
   let busy = false;
   /** paper desk (MODE=paper only): one USDT-M venue, paper broker, plan cards; created at start, once instruments are loaded */
-  let desk: { venue: string; plan: PlanDesk; paper: PaperExecution; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources } | undefined;
+  let desk: {
+    venue: string; plan: PlanDesk; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources;
+    /** paper only: the simulated venue the mark price and funding feed */
+    paper?: PaperExecution;
+    /** live only (R3): the reconciliation pass (startup, every 30 s, after a user-stream reconnect) */
+    reconcile?: () => Promise<{ mismatches: unknown[] }>;
+  } | undefined;
   /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
   const activeJobs = new Set<string>();
   const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
@@ -185,7 +195,7 @@ export function createRuntime(cfg: Config, deps: {
     if (e.kind === 'markPrice') {
       marks.set(e.instrument, { price: e.price, ts: e.ts });
       // paper stops trigger on the mark, as the venue's MARK_PRICE working type does
-      if (desk?.venue === id) void desk.paper.onMarkPrice(e.instrument, e.price).catch((err) => log.warn({ err: (err as Error).message }, 'paper: mark price'));
+      if (desk?.venue === id && desk.paper) void desk.paper.onMarkPrice(e.instrument, e.price).catch((err) => log.warn({ err: (err as Error).message }, 'paper: mark price'));
       if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
     } else if (e.kind === 'kline' && e.closed) {
       v.sync.ingest(e);
@@ -249,7 +259,7 @@ export function createRuntime(cfg: Config, deps: {
           market.insertFunding(rows, now);
           // paper positions pay or receive each settlement they were open for (idempotent per trade and settlement time)
           const openedAt = desk?.venue === id ? desk.store.activeTrades().find((t) => tradeInstrument(t) === i)?.openedAt : null;
-          if (desk && openedAt) for (const f of rows) if (f.fundingTime >= openedAt) desk.paper.applyFunding(i, f.rate, f.markPrice ?? marks.get(i)?.price ?? ZERO, f.fundingTime);
+          if (desk?.paper && openedAt) for (const f of rows) if (f.fundingTime >= openedAt) desk.paper.applyFunding(i, f.rate, f.markPrice ?? marks.get(i)?.price ?? ZERO, f.fundingTime);
           freshness.record(i, 'oi', now);
         }
       });
@@ -335,26 +345,33 @@ export function createRuntime(cfg: Config, deps: {
    * Approve. Paper only, on the first USDT-M venue (perps are what the families trade). Instruments listed later reach
    * the broker on the next restart.
    */
-  function startDesk(): void {
+  async function startDesk(): Promise<void> {
     const id = cfg.VENUES.find((v) => VENUE_KINDS[v] === 'usdm');
     const v = id ? venues.get(id) : undefined;
-    if (cfg.MODE !== 'paper' || !id || !v) return;
+    if (!id || !v) return;
     const instruments = market.instruments(id).filter((i) => i.status === 'trading');
-    const paper = new PaperExecution({ venue: id, capabilities: binanceVenueCapabilities.usdm, instruments, fees: trading, clock, books: v.data });
     const store = new BrokerStore(trading.db);
-    const broker = new TradeBroker({ mode: 'paper', execution: paper, store, clock, instruments });
+    const live = cfg.MODE === 'live' ? await startLive(id, store) : undefined;
+    const paper = live ? undefined : new PaperExecution({ venue: id, capabilities: binanceVenueCapabilities.usdm, instruments, fees: trading, clock, books: v.data });
+    const brokerAlert = (code: string, detail: Record<string, unknown>) => {
+      log.warn({ code, ...detail }, 'broker alert');
+      void alerts?.push({ html: `<b>${code}</b> ${escapeHtml(JSON.stringify(detail)).slice(0, 600)}`, severity: 'high', key: `broker:${code}:${String(detail.tradeId ?? detail.clientId ?? detail.key ?? '')}`, audience: 'owner' });
+    };
+    const broker = new TradeBroker({ mode: cfg.MODE, execution: live?.execution ?? paper!, store, clock, instruments, ...(live ? { onAlert: brokerAlert } : {}) });
     // a card's chart draws the levels the plan view prints (the same ids the render and the web chart show)
     const renderer = chartRenderer(cfg.CHART_RENDERER);
     const chart: DeskChart | undefined = renderer && { renderer, levels: (i, t) => overlay(snapshot(snapshotSources, i, t), 'plan').levels };
     const sources: ContextSources = {
       market, trading, store, mark: (i) => marks.get(i),
+      // live: the venue's account mode for the risk engine's ACCOUNT_MODE check
+      ...(live ? { accountMode: () => live.execution.accountMode() } : {}),
       staleFeeds: (i, now) => freshness.staleFeeds(now).filter((s) => s.instrument === i).map((s) => s.feed),
       // level exits read the same levels the snapshot (and so the render and the chart) shows
       levels: (i, t) => snapshot(snapshotSources, i, t).levels.items,
     };
     const plan = new PlanDesk({
       sources,
-      cards: cardRepo, signals, families, broker, clock, log,
+      cards: cardRepo, signals, families, broker, clock, log, mode: cfg.MODE,
       notify: async (m) => { await alerts?.push(m); },
       ...(chart ? { chart } : {}),
     });
@@ -383,8 +400,55 @@ export function createRuntime(cfg: Config, deps: {
         };
       },
     });
-    desk = { venue: id, plan, paper, broker, store, guardian, annotator, sources };
-    log.info({ venue: id, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, 'paper desk ready');
+    desk = { venue: id, plan, broker, store, guardian, annotator, sources, ...(paper ? { paper } : {}) };
+    if (live) {
+      const rec = new Reconciler({
+        broker, execution: live.execution, store, clock, instrumentOf: (s) => market.instrument(`${id}:${s}` as InstrumentId)?.id,
+        mismatchHaltMs: trading.riskConfig().config.reconMismatchHaltMs, onAlert: brokerAlert,
+        onHalt: (reason, detail) => {
+          const t = new RiskStateStore(trading).apply({ kind: 'recon_mismatch', unresolvedMs: Number(detail.sinceMs ?? 0) }, 'reconciler', clock.now(), trading.riskConfig().config, `${reason}: ${String(detail.key ?? '')}`);
+          if (t.changed) brokerAlert('HALTED_RECON_MISMATCH', { key: detail.key, sinceMs: detail.sinceMs });
+        },
+      });
+      const reconcile = () => rec.run();
+      desk.reconcile = reconcile;
+      live.onReconnect = () => void job('reconcile', async () => void (await reconcile()));
+      // protection first: a reconciliation pass before any card can execute
+      await job('reconcile', async () => void (await reconcile()));
+      timers.push(setInterval(() => void job('reconcile', async () => void (await reconcile())), RECONCILE_MS));
+      // S9: the server clock offset every 10 minutes
+      timers.push(setInterval(() => void job('time-sync', async () => { await live.client.syncTime(); await live.execution.refreshAccountMode(); }), TIME_SYNC_MS));
+    }
+    log.info({ venue: id, mode: cfg.MODE, testnet: live ? cfg.BINANCE_TESTNET : undefined, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, `${cfg.MODE} desk ready`);
+  }
+
+  /**
+   * MODE=live (R3): the live guard first (any failure stops the process), then the Binance execution. A 418 ban
+   * halts trading; a user-stream reconnect runs a reconciliation (events may have been missed).
+   */
+  async function startLive(id: string, store: BrokerStore) {
+    const g = await runLiveGuard(cfg, { trading, clock, log });
+    for (const w of g.warnings) log.warn({ guard: w }, 'live guard');
+    if (!g.ok) {
+      log.error({ failures: g.failures }, 'live guard failed: not starting the live desk');
+      throw new Error(`live guard failed:\n- ${g.failures.join('\n- ')}`);
+    }
+    let wasDown = false;
+    const out: ReturnType<typeof liveExecution> & { onReconnect?: () => void } = liveExecution(cfg, {
+      venue: id, clock, log, store,
+      onBanned: (e) => {
+        new RiskStateStore(trading).apply({ kind: 'ban_418' }, 'limiter', clock.now(), trading.riskConfig().config);
+        void alerts?.push({ html: `<b>IP banned</b> by ${id} until ${new Date(e.until).toISOString()}: trading HALTED`, severity: 'high', key: `ban418:${id}`, audience: 'owner' });
+      },
+      onStreamStatus: (connected) => {
+        if (!connected) { wasDown = true; return; }
+        if (wasDown) { wasDown = false; out.onReconnect?.(); }
+      },
+    });
+    await out.client.syncTime();
+    await out.execution.refreshAccountMode();
+    log.info({ venue: id, testnet: cfg.BINANCE_TESTNET, offsetMs: out.client.offsetMs }, 'live execution ready');
+    return out;
   }
 
   /**
@@ -577,8 +641,9 @@ export function createRuntime(cfg: Config, deps: {
     if (desk) {
       const c = deskCommands(desk.plan, desk.venue, 'telegram', (i) => market.instrument(i as InstrumentId));
       const s = desk.store;
-      const sc = stateCommands({ sources: desk.sources, store: s, now: () => clock.now(), mode: cfg.MODE });
+      const sc = stateCommands({ sources: desk.sources, store: s, now: () => clock.now(), mode: cfg.MODE, broker: desk.broker, ...(desk.reconcile ? { reconcile: desk.reconcile } : {}) });
       router.on('halt', sc.halt, 'stop new entries (REDUCING); exits and stops keep working').on('resume', sc.resume, 'back to ACTIVE after /halt or a drawdown stop')
+        .on('panic', sc.panic, 'close every trade at market, then HALTED')
         .on('pos', sc.pos, 'open trades: result now, stop and target distances in R');
       router.on('pnl', async (cmd) => ({ html: pnlHtml(pnlSummary(s, clock.now(), pnlWindow(cmd.args)), cfg.MODE) }), 'net PnL in R and USD with fees, slippage, funding [7d|30d|all]');
       router.on('plan', c.plan, 'plan card for a symbol, sent with Approve / Reject (paper)').on('callback', c.callback);
@@ -615,7 +680,7 @@ export function createRuntime(cfg: Config, deps: {
         subscribe(id, v);
         timers.push(setInterval(() => void job(`instruments:${id}`, () => loadInstruments(id, v)), v.data.schedule.exchangeInfoSyncMs));
       }
-      startDesk();
+      await startDesk();
       hub.start();
       await loop();
       void derivSync();
@@ -640,6 +705,7 @@ export function createRuntime(cfg: Config, deps: {
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },
         ...(deps.webDist ? { webDist: deps.webDist } : {}),
+        ...(desk ? { panic: (actor: string) => panic({ sources: desk!.sources, store: desk!.store, broker: desk!.broker, now: () => clock.now() }, actor) } : {}),
       });
       const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];
       server = app.listen(port, host);
