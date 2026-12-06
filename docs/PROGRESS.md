@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-06 (R4 build finished on branch `r4`: WP-51, WP-36, WP-34, WP-35 and WP-37 done; R3 is merged into `main` and pushed to github.com/baohq1595/alpha-index).
+- Last updated: 2026-12-06 (R5 build finished on branch `r5`: WP-42 to WP-46 done; the R5 exit waits for a Hyperliquid testnet key and the runs. R4 is merged into `main` and pushed.)
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -501,6 +501,12 @@ USDT-M futures key from demo.binance.com): `pnpm testnet-suite` green three time
 1.35 s; it found `-4130` (one `closePosition` stop per side), so stops are now quantity + `reduceOnly`. Live trading is still blocked by the R3 exit: a family promoted by the gate (none passes), a fixed IP
 for the key allow-list, an owner-set starting capital, and 7 green testnet nights. See "Live perps (R3)".
 
+**R5 (Hyperliquid second venue) build, 6 Dec 2026, branch `r5`** ([`docs/plans/R5.md`](plans/R5.md)): WP-42 to WP-46
+are in code. Hyperliquid data, execution on a fake exchange that checks every signature, a paper desk per venue with
+the ledger per venue and heat and loss over both, and the live desk behind its guard (no master key, approved agent,
+right network) with the 10% trigger gap in the worst-case loss. Nothing has run on the Hyperliquid testnet yet: it
+needs a funded testnet account and an agent key. See "R5 exit checklist".
+
 ## Work packages
 
 | WP | What | Status | Commit | Evidence |
@@ -614,6 +620,23 @@ commit that adds this section):
   whole history up to t to find its last bars (34%). `instrument` now reads one row; `lastCandles` reads a recent
   window first (2x the bars asked for, at least two days) and the whole history only when a gap leaves it short (db
   test). Both are on the live path too.
+
+## R5 exit checklist
+
+- [ ] Contract suite green on the Hyperliquid testnet 7 nights in a row. The suite and the nightly job are ready
+  (`pnpm testnet-suite adapters/venue-hyperliquid`; job `hyperliquid` in `testnet-nightly.yml`). Needs: a funded
+  testnet account and an approved agent key, then the repository variable `HL_TESTNET_ENABLED=true` and the secrets
+  `HYPERLIQUID_TESTNET_ACCOUNT` / `HYPERLIQUID_TESTNET_AGENT_KEY` in the `HYPERLIQUID_TESTNET_KEY` environment.
+- [ ] S12 answered (agent withdrawals, `positionTpsl` with partial fills and adds, trigger margin, repeated fills).
+  Needs the same key.
+- [ ] A family passes the promotion gate on Hyperliquid paper trades before any live order. Enforced in code
+  (`FAMILY_VENUE_GATE`, WP-46); no family has Hyperliquid paper trades yet. Needs `hyperliquid` in `VENUES` on the
+  paper desk and the backfill that builds `perp_core@hyperliquid`.
+- [x] The ledger shows each family per venue (WP-45: `/scorecard` and the Ledger screen).
+- [x] Heat and the loss limits count both venues (WP-45 tests; open loss now counted, a shared fix).
+- WP done-whens still open: 30 days of our own Hyperliquid candles (WP-42); `kill -9` recovery on testnet and the
+  7-day budget soak above 20% (WP-44). Done: startup refuses the master key (WP-46, scratch server against the
+  testnet info API); stop risk includes the 10% trigger tolerance (WP-46).
 
 ## R1 exit checklist
 
@@ -1815,8 +1838,11 @@ Work to pick up, roughly in order of importance.
 
 **R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data), WP-43
 (execution on a fake exchange, testnet suite ready), WP-44 (60 s reconcile, address budget) and WP-45 (a paper desk
-per venue, ledger per venue, limits over both) and WP-46 (live guard, live desk, trigger gap, venue gate) done.
-Blocker for every testnet item: a funded Hyperliquid testnet account and an agent key (owner).
+per venue, ledger per venue, limits over both) and WP-46 (live guard, live desk, trigger gap, venue gate) done:
+**the R5 build is finished**, branch `r5` not merged. The exit (see "R5 exit checklist") needs, in order: a funded
+Hyperliquid testnet account and an agent key in the main checkout's `.env` (owner) → the testnet suite, S12 and
+`kill -9` on testnet → `HL_TESTNET_ENABLED` and the secrets for the nightly job → `hyperliquid` in the paper desk's
+`VENUES` and the backfill → 30 days of candles and Hyperliquid paper trades for the gate.
 
 **R4 (6 Dec 2026):** plan in [`docs/plans/R4.md`](plans/R4.md), branch `r4`. **The R4 build is finished**: WP-51, WP-36,
 WP-34 (spot flows green on the demo), WP-35 (Alpha watch) and WP-37 (holder and liquidity checks). R4 exit, as the
