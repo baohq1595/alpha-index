@@ -130,5 +130,12 @@ describe.skipIf(!run)(`Binance USDT-M testnet (${ep.rest})`, () => {
 });
 
 describe.skipIf(run)('Binance USDT-M testnet', () => {
-  it.skip('no testnet key: set BINANCE_TESTNET_KEY / BINANCE_TESTNET_SECRET (or BINANCE_TESTNET=true with the trade key)', () => undefined);
+  // On CI a missing key is a failure, not a skip: a skipped night must never count as a green one (R3 exit: 7 nights).
+  if (process.env.CI) {
+    it('has a testnet key (repository secrets BINANCE_TESTNET_KEY / BINANCE_TESTNET_SECRET)', () => {
+      expect.fail('no testnet key: the BINANCE_TESTNET_KEY / BINANCE_TESTNET_SECRET secrets are empty or missing');
+    });
+  } else {
+    it.skip('no testnet key: set BINANCE_TESTNET_KEY / BINANCE_TESTNET_SECRET (or BINANCE_TESTNET=true with the trade key)', () => undefined);
+  }
 });
