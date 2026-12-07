@@ -1,0 +1,9 @@
+stream,sum_R,annual_sharpe
+trend,96.550,0.341
+dow,20.812,0.067
+htf_candle,31.288,0.044
+pattern_4h,-483.684,-0.342
+confluence,-58.705,-0.120
+trend + dow,117.362,0.205
+trend + htf_candle,127.838,0.140
+trend + dow + htf_candle,148.650,0.127

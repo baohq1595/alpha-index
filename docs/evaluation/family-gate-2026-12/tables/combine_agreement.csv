@@ -1,0 +1,9 @@
+other,other_agrees,n,mean_net,sum_net,t
+dow,True,227,0.0560,12.7190,0.5345
+dow,False,755,0.1110,83.8307,2.1009
+htf_candle,True,238,0.2243,53.3750,1.4992
+htf_candle,False,744,0.0580,43.1746,1.4487
+pattern_4h,True,763,0.0657,50.1561,1.3205
+pattern_4h,False,219,0.2118,46.3936,1.7373
+confluence,True,358,0.0566,20.2699,0.5544
+confluence,False,624,0.1222,76.2798,2.6614
