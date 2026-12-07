@@ -185,6 +185,18 @@ describe('circulating supply (radar band)', () => {
     expect(rows.map((r) => [r.ts, r.oiContracts.toNumber(), r.oiUsd.toNumber()])).toEqual([[3_600_000, 100, 200], [7_200_000, 120, 240]]);
   });
 
+  it('mark prices for every symbol in one call; OI with a given mark makes one call, not two', async () => {
+    const { v, calls } = served([{ symbol: 'BTCUSDT', markPrice: '50000' }, { symbol: 'DEADUSDT', markPrice: '0' }]);
+    const marks = await v.markPrices();
+    expect(calls[0]!.pathname).toBe('/fapi/v1/premiumIndex');
+    expect(calls[0]!.searchParams.has('symbol')).toBe(false);
+    expect([...marks.keys()]).toEqual([BTC]);
+    const o = usdm();
+    const oi = await o.v.openInterest(BTC, D('2'));
+    expect(o.calls.map((c) => c.pathname)).toEqual(['/fapi/v1/openInterest']);
+    expect(oi.oiUsd.eq(oi.oiContracts.mul(2))).toBe(true);
+  });
+
   it('null when the field is missing, zero or the list is empty; spot has none', async () => {
     expect(await served([{ timestamp: 1 }]).v.circulatingSupply(BTC)).toBeNull();
     expect(await served([{ CMCCirculatingSupply: '0', timestamp: 1 }]).v.circulatingSupply(BTC)).toBeNull();

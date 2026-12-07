@@ -134,6 +134,8 @@ export class RadarJob {
     const perp = members[0]!.market === 'perp';
     const facts: RadarFacts[] = [];
     const synced = new Set<InstrumentId>();
+    // one call for every mark price instead of one per member (the OI row's USD value needs it)
+    const marks = tf === '1h' && perp && v.markPrices ? await v.markPrices().catch(() => undefined) : undefined;
     // network first, a few members at a time (the venue's limiter paces the weight), then the worker one by one
     await forEachLimit(members, this.o.concurrency ?? 4, async (inst) => {
       const fail = (step: string, err: unknown) => res.failed.push({ instrument: inst.id, step, error: (err as Error).message });
@@ -144,15 +146,20 @@ export class RadarJob {
       if (tf !== '1h') return;
       if (perp) {
         try {
-          this.o.market.insertOi([await v.openInterest(inst.id)]);
+          this.o.market.insertOi([await v.openInterest(inst.id, marks?.get(inst.id))]);
           // no sample of our own from a day ago (new to the band, or a fresh database): take the venue's hourly history
           const dayAgo = this.o.market.oiAt(inst.id, now - DAY_MS + 15 * 60_000);
           if ((!dayAgo || dayAgo.ts < now - DAY_MS - H) && v.openInterestHistory) this.o.market.insertOi(await v.openInterestHistory(inst.id, 26));
-          const last = this.o.market.funding(inst.id, now - 3 * DAY_MS, now).at(-1)?.fundingTime ?? now - 3 * DAY_MS;
-          this.o.market.insertFunding(await v.funding(inst.id, last + 1, now), now);
+          // funding settles every 1-8 h: ask only once the next settlement after the stored one has passed
+          const lastF = this.o.market.funding(inst.id, now - 3 * DAY_MS, now).at(-1);
+          if (!lastF || lastF.fundingTime + lastF.intervalH * H <= now) {
+            this.o.market.insertFunding(await v.funding(inst.id, (lastF?.fundingTime ?? now - 3 * DAY_MS) + 1, now), now);
+          }
         } catch (err) { fail('derivatives', err); }
       }
-      try { await this.o.sampleDepth(v, inst.id); } catch (err) { fail('depth', err); }
+      if (this.depthAge(inst.id, now) > this.c.floors.depthRefreshMs) {
+        try { await this.o.sampleDepth(v, inst.id); } catch (err) { fail('depth', err); }
+      }
     });
     for (const inst of members) {
       if (!synced.has(inst.id)) continue;
@@ -160,6 +167,18 @@ export class RadarJob {
         const f = await this.facts(inst, tf, closeTime, perp, v.venue);
         if (f) facts.push(f);
       } catch (err) { res.failed.push({ instrument: inst.id, step: 'features', error: (err as Error).message }); }
+    }
+    // a member that fires gets a fresh book before its event is written (quiet members keep a sample up to 4 h old)
+    if (tf === '1h') {
+      const firing = facts.map((f, k) => [f, k] as const)
+        .filter(([f]) => floorFailures(f, this.c).length === 0 && trigger(f, this.c) && this.depthAge(f.instrument as InstrumentId, now) > this.c.floors.eventDepthMaxAgeMs);
+      await forEachLimit(firing, this.o.concurrency ?? 4, async ([f, k]) => {
+        try {
+          await this.o.sampleDepth(v, f.instrument as InstrumentId);
+          const inst = members.find((m) => m.id === f.instrument)!;
+          facts[k] = (await this.facts(inst, tf, closeTime, perp, v.venue)) ?? f;
+        } catch (err) { res.failed.push({ instrument: f.instrument as InstrumentId, step: 'depth', error: (err as Error).message }); }
+      });
     }
     // band-wide: turnover quintile and rank among coins that pass the floors
     const passing = facts.filter((f) => floorFailures(f, this.c).length === 0);
@@ -183,6 +202,11 @@ export class RadarJob {
       if (this.o.repo.insertEvent(e)) res.newEvents.push(e);
     }
     return res;
+  }
+
+  private depthAge(i: InstrumentId, now: number): number {
+    const d = this.o.market.depthAt(i, now);
+    return d ? now - d.ts : Infinity;
   }
 
   private async syncBars(v: VenueData, i: InstrumentId, tf: '1h' | '1d', closeTime: number): Promise<void> {

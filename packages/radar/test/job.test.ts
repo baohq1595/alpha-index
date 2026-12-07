@@ -40,8 +40,12 @@ class FakeVenue implements VenueData {
     }
     return out;
   }
-  async funding(i: InstrumentId): Promise<FundingRow[]> { return [{ instrument: i, fundingTime: this.clock.now() - 60_000, rate: D('0.0006'), intervalH: 8 }]; }
-  async openInterest(i: InstrumentId): Promise<OiRow> {
+  fundingCalls = 0;
+  oiCalls: Array<string | undefined> = [];
+  async markPrices(): Promise<Map<InstrumentId, ReturnType<typeof D>>> { return new Map(Object.keys(COINS).map((s) => [inst(s).id, D('1.00')])); }
+  async funding(i: InstrumentId): Promise<FundingRow[]> { this.fundingCalls++; return [{ instrument: i, fundingTime: this.clock.now() - 60_000, rate: D('0.0006'), intervalH: 8 }]; }
+  async openInterest(i: InstrumentId, mark?: ReturnType<typeof D>): Promise<OiRow> {
+    this.oiCalls.push(mark?.toString());
     const c = this.oi.get(i) ?? 5_000_000;
     return { instrument: i, ts: this.clock.now(), oiContracts: D(c), oiUsd: D(c) };
   }
@@ -86,11 +90,12 @@ function setup() {
   market.upsertInstruments(Object.keys(COINS).map(inst), 0);
   const repo = new AttentionRepo(market.db);
   const venue = new FakeVenue(clock);
+  const depthCalls: string[] = [];
   const job = new RadarJob({
     market, repo, engine, clock, priceOf: () => 1, listing: () => ({ listingAgeDays: 400, delistNotice: false }), feeRate: () => 0.0005,
-    sampleDepth: async (_v, i) => market.insertDepthSample(i, clock.now(), '1', 4, '60000', '120000'),
+    sampleDepth: async (_v, i) => { depthCalls.push(i); market.insertDepthSample(i, clock.now(), '1', 4, '60000', '120000'); },
   });
-  return { clock, market, repo, venue, job };
+  return { clock, market, repo, venue, job, depthCalls };
 }
 
 describe('radar job', () => {
@@ -124,6 +129,31 @@ describe('radar job', () => {
     expect(again.frames).toBe(0);
     expect(again.newEvents).toEqual([]);
     expect(repo.events({ from: 0, to: clock.now() })).toHaveLength(1);
+  });
+
+  it('saves weight: one mark call, funding only after the next settlement, books every 4 h unless the coin fires', async () => {
+    const { job, venue, clock, depthCalls } = setup();
+    await job.refreshBand(venue);
+    const close = Math.floor(clock.now() / H) * H - 1;
+    await job.onClose(venue, '1h', close);
+    expect(venue.oiCalls).toEqual(['1', '1']); // the bulk mark is passed in, no per-coin premiumIndex
+    expect(depthCalls).toHaveLength(2);
+    const f0 = venue.fundingCalls;
+    // next hour: the stored funding row (8 h interval) is still current, the books are 1 h old, nothing fires
+    clock.advance(H);
+    await job.onClose(venue, '1h', close + H);
+    expect(venue.fundingCalls).toBe(f0);
+    expect(depthCalls).toHaveLength(2);
+    // AAA spikes the hour after: it alone gets a fresh book before its event is written
+    clock.advance(H);
+    venue.spikeAt = close + 1 + H;
+    const r = await job.onClose(venue, '1h', close + 2 * H);
+    expect(r.newEvents.map((e) => e.instrument)).toEqual([`${VENUE}:AAAUSDT`]);
+    expect(depthCalls.slice(2)).toEqual([`${VENUE}:AAAUSDT`]);
+    // 4 h after the first sample, the quiet coin is sampled again
+    clock.advance(3 * H);
+    await job.onClose(venue, '1h', close + 5 * H);
+    expect(depthCalls.slice(3)).toContain(`${VENUE}:BBBUSDT`);
   });
 
   it('on a fresh database the 24 h OI change comes from the venue history, fetched once', async () => {

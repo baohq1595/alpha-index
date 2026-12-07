@@ -26,8 +26,12 @@ export const RADAR_CONFIG = {
     spreadMaxBps: 30,
     depth2PctMinUsd: 20e3,
     perpOiMinUsd: 1e6,
-    /** a depth sample older than this does not count (the radar samples each member once an hour) */
-    depthMaxAgeMs: 2 * 3_600_000,
+    /** a depth sample older than this does not count for the floors and the cost estimate */
+    depthMaxAgeMs: 6 * 3_600_000,
+    /** a quiet member's book is sampled again only when its last sample is older than this (the book weighs 10) */
+    depthRefreshMs: 4 * 3_600_000,
+    /** a member that fires gets a fresh book when its sample is older than this, so the event's facts are current */
+    eventDepthMaxAgeMs: 10 * 60_000,
   },
   trigger: { rvolTod1h: 4, rvol1d: 3 },
   labels: {

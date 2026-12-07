@@ -1,6 +1,6 @@
 import {
   AppError, createLogger, D, splitInstrumentId, systemClock, TF_MS,
-  type Book, type Candle, type Clock, type FundingRow, type Instrument, type InstrumentId, type Logger,
+  type Book, type Candle, type Clock, type Decimal, type FundingRow, type Instrument, type InstrumentId, type Logger,
   type LsRow, type MarketEvent, type MarketTopic, type OiRow, type SupplyRow, type Tf, type Unsubscribe, type VenueData, type VenueSchedule,
 } from '@alpha/core';
 import { BINANCE_SCHEDULE, DEFAULT_WEIGHT_LIMIT, endpoints, PATHS, VENUE_ID, type BinanceKind, type StreamRoute } from './config.ts';
@@ -122,15 +122,24 @@ export class BinanceVenueData implements VenueData {
     return out;
   }
 
-  async openInterest(i: InstrumentId): Promise<OiRow> {
+  async openInterest(i: InstrumentId, markPrice?: Decimal): Promise<OiRow> {
     if (this.kind !== 'usdm') throw new AppError('NOT_SUPPORTED', `${this.venue} has no open interest`);
     const symbol = this.symbolOf(i);
-    const [oi, pi] = await Promise.all([
+    const [oi, mark] = await Promise.all([
       this.http.get<{ openInterest: string; time: number }>('/fapi/v1/openInterest', { symbol }, { weight: 1 }),
-      this.http.get<{ markPrice: string; time: number }>('/fapi/v1/premiumIndex', { symbol }, { weight: 1 }),
+      markPrice ?? this.http.get<{ markPrice: string; time: number }>('/fapi/v1/premiumIndex', { symbol }, { weight: 1 }).then((pi) => D(pi.markPrice)),
     ]);
     const contracts = D(oi.openInterest);
-    return { instrument: i, ts: oi.time, oiContracts: contracts, oiUsd: contracts.mul(D(pi.markPrice)) };
+    return { instrument: i, ts: oi.time, oiContracts: contracts, oiUsd: contracts.mul(mark) };
+  }
+
+  /** USDT-M: every symbol's mark price from one /fapi/v1/premiumIndex call (weight 10); spot has none. */
+  async markPrices(): Promise<Map<InstrumentId, Decimal>> {
+    const out = new Map<InstrumentId, Decimal>();
+    if (this.kind !== 'usdm') return out;
+    const rows = await this.http.get<Array<{ symbol: string; markPrice: string }>>('/fapi/v1/premiumIndex', {}, { weight: 10 });
+    for (const r of rows) if (r.markPrice && D(r.markPrice).gt(0)) out.set(`${this.venue}:${r.symbol}` as InstrumentId, D(r.markPrice));
+    return out;
   }
 
   /**

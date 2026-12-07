@@ -69,7 +69,10 @@ export interface VenueData {
   /** Closed candles with openTime in [from, to]. */
   candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]>;
   funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]>;
-  openInterest(i: InstrumentId): Promise<OiRow>;
+  /** Open interest now; pass the mark price when the caller already has it, so the venue skips a second call. */
+  openInterest(i: InstrumentId, markPrice?: Decimal): Promise<OiRow>;
+  /** Mark price of every instrument of the venue in one call. Optional: saves the radar a call per coin. */
+  markPrices?(): Promise<Map<InstrumentId, Decimal>>;
   /**
    * Global long/short account ratio samples with ts in [from, to], oldest first (retail_ls@1.0.0). Optional: venues
    * that publish none leave it out.
