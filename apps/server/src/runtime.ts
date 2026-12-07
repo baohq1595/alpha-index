@@ -618,7 +618,8 @@ export function createRuntime(cfg: Config, deps: {
           instrument: i, known: true, closeTime: close, frame: frame ? { closeTime: frame.closeTime, finalAt: frame.finalAt, features: frame.features } : null,
           inBand: market.universeAt(smallCapUniverse(inst.venue), now).includes(i),
           status: radarView.status(i, now, inst.market === 'perp', { candidate: radarCandidate, delisting }),
-          protection: prot && { ...prot, shortStopMin: prot.shortStopMin?.toFixed() ?? null },
+          // shown rounded up to the tick: a stop at the shown price always passes ATTN_SHORT_STOP
+          protection: prot && { ...prot, shortStopMin: prot.shortStopMin?.div(inst.tickSize).ceil().mul(inst.tickSize).toFixed() ?? null },
           oiStopScale: oiStopScale(oiChg), origin: past[0] ? `radar:${past[0].id}` : `radar:${i}`, events: past,
         };
       },
