@@ -4,7 +4,7 @@
 // its TTL has passed or the price moved more than maxDriftR × the stop distance from the planned entry. Every decision
 // is written to `approvals` with its latency. A live desk (R3, mode 'live') trades live families and never executes without Approve.
 import { randomBytes } from 'node:crypto';
-import { D, floorToStep, isTf, newId, ZERO, type Clock, type Decimal, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
+import { D, floorToStep, isTf, newId, TF_MS, ZERO, type Clock, type Decimal, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
 import type { ApprovalChannel, CardRepo, CardRow, SignalRepo } from '@alpha/db';
 import type { TradeBroker } from '@alpha/broker';
 import { checkDraft, type PlanCard, type Rejection, type RiskInput } from '@alpha/risk';
@@ -34,8 +34,17 @@ export interface DeskOptions {
   chart?: DeskChart;
   /** median hold per family version in hours (expected funding); default 10 bars of the family's timeframe */
   medianHoldHours?: Record<string, number>;
+  /**
+   * The oldest a signal may be (now - its bar close) and still get a card. A restart scans the last closed bar again,
+   * hours after the scan that should have traded it; the backtest enters at the next open, so a late entry is a
+   * different trade. Default: a twentieth of the signal's bar, at least 15 minutes (1d: 72 min).
+   */
+  maxSignalAgeMs?: number;
   log?: Logger;
 }
+
+/** the default oldest signal the desk trades, by timeframe */
+export const maxSignalAge = (tf: Tf): number => Math.max(15 * 60_000, TF_MS[tf] / 20);
 
 /** what a stored signal row looks like to the desk */
 export interface SignalLike {
@@ -398,6 +407,13 @@ export class PlanDesk {
     const wanted = live ? ver?.status === 'live' || ver?.status === 'live_half' : ver?.status === 'paper';
     if (!wanted) return { card: null, skipped: `${sig.familyVersion} is ${ver?.status ?? 'unknown'}: not traded by the ${live ? 'live' : 'paper'} desk` };
     if (!this.o.broker) return { card: null, skipped: `no ${this.brokerKind} broker in this process` };
+    const age = this.o.clock.now() - sig.barCloseTime;
+    const maxAge = this.o.maxSignalAgeMs ?? maxSignalAge(sig.tf);
+    if (age > maxAge) {
+      const skipped = `stale signal: ${Math.round(age / 60_000)} min after its bar close (max ${Math.round(maxAge / 60_000)})`;
+      this.o.log?.info({ signal: sig.id, reason: skipped }, 'plan: no card');
+      return { card: null, skipped };
+    }
     const d = this.draftCard(sig, 'rule');
     if ('skipped' in d) {
       this.o.log?.info({ signal: sig.id, reason: d.skipped }, 'plan: no card');

@@ -7,7 +7,7 @@ import { buildLevels } from '@alpha/analysis';
 import { overlay, snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
 import { capabilities } from '../../broker/test/helpers.ts';
-import { type ContextSources, cardHtml, deskCommands, journalClosedTrades, journalView, positionsHtml, riskStateTick, stateCommands, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
+import { type ContextSources, cardHtml, deskCommands, journalClosedTrades, journalView, maxSignalAge, positionsHtml, riskStateTick, stateCommands, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
 
 const VENUE = 'binance-usdm';
 const BTC_ID = 'binance-usdm:BTCUSDT' as InstrumentId;
@@ -141,6 +141,26 @@ describe('PlanDesk', () => {
     const out = await s.desk.onSignal({ id: 'sig_x', familyVersion: 'trend@1.0.0', instrument: BTC_ID, side: 'long', tf: '1d', barCloseTime: BARS[200]!.closeTime });
     expect(out).toMatchObject({ card: null, skipped: expect.stringMatching(/research/) });
   });
+
+  it('a restart that scans a closed bar hours late trades nothing; within the age limit it trades', async () => {
+    expect(maxSignalAge('1d')).toBe(72 * 60_000);
+    expect(maxSignalAge('1h')).toBe(15 * 60_000);
+    const late = setup();
+    const { sig, next } = firstLong(late);
+    // the desk was down at the close and came back 9 h later (7 Dec: 5 retail_ls trades opened this way)
+    await late.at(sig.barCloseTime + 9 * 3_600_000, next.open);
+    const out = await late.desk.onSignal(sig);
+    expect(out).toMatchObject({ card: null, skipped: expect.stringMatching(/^stale signal: 540 min after its bar close \(max 72\)/) });
+    expect(late.cards.bySignal(sig.id)).toBeFalsy();
+    expect(late.store.activeTrades()).toHaveLength(0);
+    // a Mac DarkWake ~17 min after the close is still inside the limit
+    const ok = setup();
+    const f = firstLong(ok);
+    await ok.at(f.sig.barCloseTime + 17 * 60_000, f.next.open);
+    const traded = await ok.desk.onSignal(f.sig);
+    expect(traded.skipped).toBeUndefined();
+    expect(traded.card?.verdict).toBe('ok');
+  }, 60_000);
 });
 
 describe('level exits through the desk', () => {

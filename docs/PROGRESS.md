@@ -888,6 +888,11 @@ Each of these is a choice made while building. Change the design doc, or the cod
   rejected, with codes and the computed numbers). A card of a family in `paper` executes at once on the paper broker
   (market entry, stop placed and confirmed by `TradeBroker`) and writes an `auto_paper` approval row. One card per
   signal (unique index), so a re-scan drafts nothing.
+- **Stale signals get no card (7 Dec 2026).** A signal handled more than `maxSignalAge(tf)` after its bar close (a
+  twentieth of the bar, at least 15 min: 1h 15 min, 4h 15 min, 1d 72 min) is skipped as `stale signal` and nothing is
+  stored, so the signal row stays for parity. Why: a restart re-scans the last closed bar hours later; on 7 Dec the
+  09:33 restart opened 5 retail_ls longs (AVAX, DOGE, ETH, INJ, PAXG) 9.5 h after the 6 Dec close, at prices the
+  backtest never entered at. The limit still admits a scan from a Mac DarkWake about 17 min after a daily close.
 - `/plan SYMBOL` drafts an owner card from the latest signal on that symbol (within 2 bars) and sends it with
   Approve / Reject. `callback_data` = `a|r:<cardId>:<nonce>` (10 hex chars, unguessable). On Approve: refuse if the
   TTL (10 min) has passed, if there is no mark, or if the mark moved more than 0.25 R from the planned entry; else
@@ -1807,6 +1812,9 @@ Telegram is blocked on the work laptop, so until now the alerts, cards, briefs a
   (about 6 open trades shared) means fewer trades than the backtest bands. Script: `scripts/22_two_week_review.py`.
 - **Test flake (open).** `pnpm test` intermittently ends with vitest's `Timeout calling "onTaskUpdate"` after every
   test passed (3 of 5 runs on 7 Dec). Long synchronous SQLite tests block the worker's RPC; not a test failure.
+- **5 late paper trades (7 Dec).** The 09:33 UTC restart traded the 6 Dec close 9.5 h late (AVAX, DOGE, ETH, INJ,
+  PAXG longs; 3 more refused by `RISK_HEAT_CAP`). They are left open and run their 7-bar exits; the checkpoint review
+  should count them apart from on-time entries. The desk now refuses such entries (see Plan desk, stale signals).
 
 ### Attention radar (owner request, 7 Dec)
 
