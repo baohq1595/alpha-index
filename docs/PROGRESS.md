@@ -1817,7 +1817,7 @@ AR-5 (live-only collectors), AR-8 (event study) and AR-9 (radar families) are no
 - **AR-3/AR-4 job and labels** (`packages/radar`): band once per UTC day with the $4M/$120M hysteresis; every 1h and
   1d close the job fetches candles, OI, funding and depth for each member (4 at a time) and stores a frame; an event
   when RVOL is >= 4 (1h same-hour) or >= 3 (1d). Labels in priority order: pump_risk, flush, blow_off, breakout,
-  quiet_build, new_listing, unusual_volume (`attention@1.0.0`). OI change needs 24h of the job's own samples.
+  quiet_build, new_listing, unusual_volume (`attention@1.0.0`). OI change: the job's own samples, and on the first run (or a coin new to the band) Binance's hourly openInterestHist.
   Liquidations are not collected (AR-5), so Flush treats them as unknown.
 - **AR-7 risk:** `ATTN_CHASE` (24h hard block on longs after blow_off or pump_risk, every ticket source),
   `ATTN_UNSHORTABLE`, `ATTN_DEPTH_CAP` (5% of +-2% depth), `ATTN_SQUEEZE` (funding <= -0.10%/8h on a short),

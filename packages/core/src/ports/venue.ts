@@ -82,6 +82,11 @@ export interface VenueData {
    * null when the venue has no figure for it. Optional: a venue without it gives the radar no market cap.
    */
   circulatingSupply?(i: InstrumentId): Promise<SupplyRow | null>;
+  /**
+   * Hourly open interest for about the last `hours` hours, oldest first. Optional: lets the radar get a coin's 24 h OI
+   * change on its first run instead of waiting a day for its own samples.
+   */
+  openInterestHistory?(i: InstrumentId, hours: number): Promise<OiRow[]>;
 }
 
 export interface SupplyRow {

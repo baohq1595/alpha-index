@@ -175,6 +175,16 @@ describe('circulating supply (radar band)', () => {
     expect(s!.supply.eq('19900000.5')).toBe(true);
   });
 
+  it('hourly OI history: sum OI in contracts and USD, oldest first, period 1h', async () => {
+    const { v, calls } = served([
+      { symbol: 'BTCUSDT', sumOpenInterest: '120', sumOpenInterestValue: '240', timestamp: 7_200_000 },
+      { symbol: 'BTCUSDT', sumOpenInterest: '100', sumOpenInterestValue: '200', timestamp: 3_600_000 },
+    ]);
+    const rows = await v.openInterestHistory(BTC, 26);
+    expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({ symbol: 'BTCUSDT', period: '1h', limit: '26' });
+    expect(rows.map((r) => [r.ts, r.oiContracts.toNumber(), r.oiUsd.toNumber()])).toEqual([[3_600_000, 100, 200], [7_200_000, 120, 240]]);
+  });
+
   it('null when the field is missing, zero or the list is empty; spot has none', async () => {
     expect(await served([{ timestamp: 1 }]).v.circulatingSupply(BTC)).toBeNull();
     expect(await served([{ CMCCirculatingSupply: '0', timestamp: 1 }]).v.circulatingSupply(BTC)).toBeNull();

@@ -173,6 +173,17 @@ export class BinanceVenueData implements VenueData {
     return supply.gt(0) ? { instrument: i, ts: r.timestamp, supply, source: 'binance:openInterestHist' } : null;
   }
 
+  /** USDT-M: hourly rows of /futures/data/openInterestHist (sum OI in contracts and in USD); spot has none. */
+  async openInterestHistory(i: InstrumentId, hours: number): Promise<OiRow[]> {
+    if (this.kind !== 'usdm') return [];
+    const symbol = this.symbolOf(i);
+    const rows = await this.http.get<Array<{ sumOpenInterest: string; sumOpenInterestValue: string; timestamp: number }>>(
+      '/futures/data/openInterestHist', { symbol, period: '1h', limit: Math.min(500, Math.max(1, hours)) }, { weight: 1, bucket: OI_HIST_BUCKET });
+    return rows
+      .map((r) => ({ instrument: i, ts: r.timestamp, oiContracts: D(r.sumOpenInterest), oiUsd: D(r.sumOpenInterestValue) }))
+      .sort((a, b) => a.ts - b.ts);
+  }
+
   async book(i: InstrumentId, depth: number): Promise<Book> {
     const symbol = this.symbolOf(i);
     const { limit, weight } = depthLimit(this.kind, depth);

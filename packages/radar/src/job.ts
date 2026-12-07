@@ -145,6 +145,9 @@ export class RadarJob {
       if (perp) {
         try {
           this.o.market.insertOi([await v.openInterest(inst.id)]);
+          // no sample of our own from a day ago (new to the band, or a fresh database): take the venue's hourly history
+          const dayAgo = this.o.market.oiAt(inst.id, now - DAY_MS + 15 * 60_000);
+          if ((!dayAgo || dayAgo.ts < now - DAY_MS - H) && v.openInterestHistory) this.o.market.insertOi(await v.openInterestHistory(inst.id, 26));
           const last = this.o.market.funding(inst.id, now - 3 * DAY_MS, now).at(-1)?.fundingTime ?? now - 3 * DAY_MS;
           this.o.market.insertFunding(await v.funding(inst.id, last + 1, now), now);
         } catch (err) { fail('derivatives', err); }

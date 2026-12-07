@@ -24,6 +24,9 @@ class FakeVenue implements VenueData {
   readonly schedule = { candleSyncDelayMs: 0 } as VenueData['schedule'];
   spikeAt = -1;
   oi = new Map<string, number>();
+  /** hourly OI history the venue serves: coin -> contracts a day ago (unset: none served) */
+  oiDayAgo = new Map<string, number>();
+  histCalls = 0;
   constructor(private readonly clock: ManualClock) {}
   async instruments() { return Object.keys(COINS).map(inst); }
   async candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]> {
@@ -41,6 +44,13 @@ class FakeVenue implements VenueData {
   async openInterest(i: InstrumentId): Promise<OiRow> {
     const c = this.oi.get(i) ?? 5_000_000;
     return { instrument: i, ts: this.clock.now(), oiContracts: D(c), oiUsd: D(c) };
+  }
+  async openInterestHistory(i: InstrumentId, hours: number): Promise<OiRow[]> {
+    this.histCalls++;
+    const then = this.oiDayAgo.get(i);
+    if (then === undefined) return [];
+    const top = Math.floor(this.clock.now() / H) * H;
+    return Array.from({ length: hours }, (_, k) => top - (hours - 1 - k) * H).map((ts) => ({ instrument: i, ts, oiContracts: D(then), oiUsd: D(then) }));
   }
   async book(): Promise<Book> { throw new Error('not used'); }
   subscribe() { return () => {}; }
@@ -113,6 +123,21 @@ describe('radar job', () => {
     expect(again.frames).toBe(0);
     expect(again.newEvents).toEqual([]);
     expect(repo.events({ from: 0, to: clock.now() })).toHaveLength(1);
+  });
+
+  it('on a fresh database the 24 h OI change comes from the venue history, fetched once', async () => {
+    const { job, venue, clock } = setup();
+    await job.refreshBand(venue);
+    const close = Math.floor(clock.now() / H) * H - 1;
+    venue.spikeAt = close + 1 - H;
+    venue.oiDayAgo.set(`${VENUE}:AAAUSDT`, 4_000_000);
+    const r = await job.onClose(venue, '1h', close);
+    expect(r.newEvents[0]).toMatchObject({ label: 'blow_off' });
+    expect(r.newEvents[0]!.facts.oi_chg_24h_pct).toBeCloseTo(25, 9);
+    expect(venue.histCalls).toBe(2); // both members asked once
+    clock.advance(H);
+    await job.onClose(venue, '1h', close + H);
+    expect(venue.histCalls).toBe(3); // AAA has its day of samples now; BBB got none from the venue and asks again
   });
 
   it('the view lists the spike first with its label, and the protection facts block chasing it for 24 h', async () => {
