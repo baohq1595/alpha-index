@@ -136,6 +136,11 @@ export class RadarJob {
     const synced = new Set<InstrumentId>();
     // one call for every mark price instead of one per member (the OI row's USD value needs it)
     const marks = tf === '1h' && perp && v.markPrices ? await v.markPrices().catch(() => undefined) : undefined;
+    // books to renew this close: every member without one, plus the oldest stale ones up to a share of the band
+    const ages = members.map((m) => [m.id, this.depthAge(m.id, now)] as const);
+    const renew = new Set<InstrumentId>(ages.filter(([, a]) => a === Infinity).map(([i]) => i));
+    ages.filter(([, a]) => a !== Infinity && a > this.c.floors.depthRefreshMs).sort((a, b) => b[1] - a[1])
+      .slice(0, Math.ceil(members.length * this.c.floors.depthRefreshShare)).forEach(([i]) => renew.add(i));
     // network first, a few members at a time (the venue's limiter paces the weight), then the worker one by one
     await forEachLimit(members, this.o.concurrency ?? 4, async (inst) => {
       const fail = (step: string, err: unknown) => res.failed.push({ instrument: inst.id, step, error: (err as Error).message });
@@ -157,7 +162,7 @@ export class RadarJob {
           }
         } catch (err) { fail('derivatives', err); }
       }
-      if (this.depthAge(inst.id, now) > this.c.floors.depthRefreshMs) {
+      if (renew.has(inst.id)) {
         try { await this.o.sampleDepth(v, inst.id); } catch (err) { fail('depth', err); }
       }
     });

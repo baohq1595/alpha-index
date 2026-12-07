@@ -131,7 +131,7 @@ describe('radar job', () => {
     expect(repo.events({ from: 0, to: clock.now() })).toHaveLength(1);
   });
 
-  it('saves weight: one mark call, funding only after the next settlement, books every 4 h unless the coin fires', async () => {
+  it('saves weight: one mark call, funding only after the next settlement, books renewed a third at a time unless the coin fires', async () => {
     const { job, venue, clock, depthCalls } = setup();
     await job.refreshBand(venue);
     const close = Math.floor(clock.now() / H) * H - 1;
@@ -150,7 +150,7 @@ describe('radar job', () => {
     const r = await job.onClose(venue, '1h', close + 2 * H);
     expect(r.newEvents.map((e) => e.instrument)).toEqual([`${VENUE}:AAAUSDT`]);
     expect(depthCalls.slice(2)).toEqual([`${VENUE}:AAAUSDT`]);
-    // 4 h after the first sample, the quiet coin is sampled again
+    // once its sample is over 2 h old the quiet coin is renewed (one coin per close: a third of the band, oldest first)
     clock.advance(3 * H);
     await job.onClose(venue, '1h', close + 5 * H);
     expect(depthCalls.slice(3)).toContain(`${VENUE}:BBBUSDT`);

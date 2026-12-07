@@ -1831,7 +1831,7 @@ AR-5 (live-only collectors), AR-8 (event study) and AR-9 (radar families) are no
   radar:<event id>` and is capped at 0.25% risk, also on Approve. `GET /api/radar`, `GET /api/radar/:instrument`.
   Before preview and place the server takes a fresh book sample for a coin outside the watch list.
 - **Weight per hourly close:** one bulk mark-price call instead of one per coin; funding asked only after the next
-  settlement; a quiet coin's book is sampled every 4 h (floors accept 6 h), a coin that fires gets a fresh book (10
+  settlement; a third of the stale books (over 2 h) renew each close, oldest first (floors accept 6 h), a coin that fires gets a fresh book (10
   min) before its event is written. Was ~15 weight per coin and ~5 min a close for 384 coins.
 - **Times:** radar views show GMT+7 like the rest of the desk (data stays UTC). The funding squeeze rule shows only
   when it applies.

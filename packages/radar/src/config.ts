@@ -28,8 +28,12 @@ export const RADAR_CONFIG = {
     perpOiMinUsd: 1e6,
     /** a depth sample older than this does not count for the floors and the cost estimate */
     depthMaxAgeMs: 6 * 3_600_000,
-    /** a quiet member's book is sampled again only when its last sample is older than this (the book weighs 10) */
-    depthRefreshMs: 4 * 3_600_000,
+    /**
+     * a quiet member's book is sampled again once its sample is older than this, at most this share of the band per
+     * close, oldest first (the book weighs 10): each book renews about every 3 h and the weight is spread over the hours
+     */
+    depthRefreshMs: 2 * 3_600_000,
+    depthRefreshShare: 1 / 3,
     /** a member that fires gets a fresh book when its sample is older than this, so the event's facts are current */
     eventDepthMaxAgeMs: 10 * 60_000,
   },
