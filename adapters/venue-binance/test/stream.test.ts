@@ -42,7 +42,7 @@ async function until(cond: () => boolean, ms = 5_000): Promise<void> {
 
 const kline = (closed: boolean, t = 1_796_097_600_000) => ({
   stream: 'btcusdt@kline_1h',
-  data: { e: 'kline', E: t + 1000, s: 'BTCUSDT', k: { t, T: t + 3_599_999, s: 'BTCUSDT', i: '1h', o: '1', c: '2', h: '3', l: '0.5', v: '10', q: '20', Q: '8', x: closed } },
+  data: { e: 'kline', E: t + 1000, s: 'BTCUSDT', k: { t, T: t + 3_599_999, s: 'BTCUSDT', i: '1h', o: '1', c: '2', h: '3', l: '0.5', v: '10', q: '20', Q: '8', n: 42, x: closed } },
 });
 
 const cleanups: Array<() => unknown> = [];
@@ -86,6 +86,7 @@ describe('market streams', () => {
     expect(k.closed).toBe(true);
     expect(k.candle).toMatchObject({ instrument: 'binance-usdm:BTCUSDT', tf: '1h', openTime: 1_796_097_600_000, closeTime: 1_796_101_199_999 });
     expect(k.candle.close.eq(2) && k.candle.takerBuyQuote!.eq(8)).toBe(true);
+    expect(k.candle.trades).toBe(42);
   });
 
   it('keeps retrying while the venue is down, then recovers on the same address', async () => {

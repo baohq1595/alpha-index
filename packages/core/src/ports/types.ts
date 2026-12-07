@@ -29,6 +29,8 @@ export interface Candle {
   volume: Decimal;
   quoteVolume: Decimal;
   takerBuyQuote?: Decimal;
+  /** number of trades in the bar (Binance klines; absent from venues and archives that do not give it) */
+  trades?: number;
 }
 /** A closed bar as the analysis engine sees it. */
 export type Bar = Candle;

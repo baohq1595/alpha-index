@@ -141,6 +141,13 @@ describe('market repo', () => {
     expect(last).toHaveLength(1);
     expect(last[0]!.openTime).toBe(0);
   });
+  it('stores the trade count with a bar; an old row without it reads back without trades', () => {
+    const r = market();
+    r.insertCandles([{ ...bar(0, '105'), trades: 1234 }, bar(3_600_000, '106')], 1000);
+    const cs = r.candles(inst.id, '1h', 0, 1e13);
+    expect(cs[0]!.trades).toBe(1234);
+    expect(cs[1]!).not.toHaveProperty('trades');
+  });
   it('lastCandles finds the last bars across a gap longer than its recent window, and keeps the latest correction', () => {
     const r = market();
     const H = 3_600_000;

@@ -75,6 +75,7 @@ describe('candles', () => {
     const r = rows[10]!;
     expect(cs[0]!.open.eq(D(r[1] as unknown as string)) && cs[0]!.quoteVolume.eq(D(r[7] as unknown as string))).toBe(true);
     expect(cs[0]!.takerBuyQuote!.eq(D(r[10] as unknown as string))).toBe(true);
+    expect(cs[0]!.trades).toBe(r[8]);
   });
 
   it('paginates past the 1000-bar page limit without duplicates', async () => {

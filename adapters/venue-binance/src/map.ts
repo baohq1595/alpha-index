@@ -129,6 +129,7 @@ export function mapKline(instrument: InstrumentId, tf: Tf, k: RawKline): Candle 
     volume: D(k[5]),
     quoteVolume: D(k[7]),
     takerBuyQuote: D(k[10]),
+    trades: k[8],
   };
 }
 

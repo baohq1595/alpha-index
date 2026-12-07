@@ -124,6 +124,6 @@ export function mapAlphaKline(instrument: Candle['instrument'], tf: Tf, k: unkno
   return {
     instrument, tf, openTime, closeTime: openTime + TF_MS[tf] - 1,
     open: D(String(k[1])), high: D(String(k[2])), low: D(String(k[3])), close: D(String(k[4])),
-    volume: D(String(k[5])), quoteVolume: D(String(k[7])), takerBuyQuote: D(String(k[10])),
+    volume: D(String(k[5])), quoteVolume: D(String(k[7])), takerBuyQuote: D(String(k[10])), ...(Number.isFinite(Number(k[8])) ? { trades: Number(k[8]) } : {}),
   };
 }

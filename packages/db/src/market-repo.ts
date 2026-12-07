@@ -31,6 +31,7 @@ export function rowToCandle(r: Row): Candle {
     open: D(s(r.open)), high: D(s(r.high)), low: D(s(r.low)), close: D(s(r.close)),
     volume: D(s(r.volume)), quoteVolume: D(s(r.quote_volume)),
     ...(r.taker_buy_quote != null ? { takerBuyQuote: D(s(r.taker_buy_quote)) } : {}),
+    ...(r.trades != null ? { trades: n(r.trades) } : {}),
   };
 }
 
@@ -125,7 +126,7 @@ export class MarketRepo {
     const latest = this.db.prepare(
       'SELECT * FROM candles WHERE instrument_id=? AND tf=? AND open_time=? ORDER BY ingested_at DESC LIMIT 1');
     const ins = this.db.prepare(`INSERT OR IGNORE INTO candles (instrument_id, tf, open_time, close_time, open, high, low, close,
-      volume, quote_volume, taker_buy_quote, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
+      volume, quote_volume, taker_buy_quote, trades, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     let written = 0;
     tx(this.db, () => {
       for (const c of candles) {
@@ -133,7 +134,7 @@ export class MarketRepo {
         if (prev && candleKey(rowToCandle(prev)) === candleKey(c)) continue;
         ins.run(c.instrument, c.tf, c.openTime, c.closeTime, toCanonical(c.open), toCanonical(c.high), toCanonical(c.low),
           toCanonical(c.close), toCanonical(c.volume), toCanonical(c.quoteVolume),
-          c.takerBuyQuote ? toCanonical(c.takerBuyQuote) : null, ingestedAt);
+          c.takerBuyQuote ? toCanonical(c.takerBuyQuote) : null, c.trades ?? null, ingestedAt);
         written++;
       }
     });
