@@ -1,6 +1,6 @@
 """JSON-lines protocol over stdin/stdout.
 
-Request  {"id", "op": "compute"|"versions"|"ping", "instrument", "tf", "version", "bars": [...]}
+Request  {"id", "op": "compute"|"attention"|"versions"|"ping", "instrument", "tf", "version", "bars": [...]}
 Response {"id", "ok": true, "result": ...} or {"id", "ok": false, "error": "..."}
 
 One line per message. Nothing else is ever written to stdout: the real stdout is kept for the protocol and
@@ -13,6 +13,9 @@ import sys
 from importlib import metadata
 from typing import Any, TextIO
 
+from .attention import SPEC as ATTENTION_SPEC
+from .attention import VERSION as ATTENTION_VERSION
+from .attention import compute_attention
 from .features import SPEC, VERSION, RequestError, compute
 from .libs import talib
 
@@ -57,9 +60,11 @@ def handle(line: str) -> dict[str, Any]:
         if op == "ping":
             result: Any = {"pong": True, "version": VERSION}
         elif op == "versions":
-            result = {"versions": versions(), "spec": SPEC}
+            result = {"versions": versions(), "spec": SPEC, "radar": {"version": ATTENTION_VERSION, "spec": ATTENTION_SPEC}}
         elif op == "compute":
             result = compute(msg)
+        elif op == "attention":
+            result = compute_attention(msg)
         else:
             raise RequestError(f"unknown op {op!r}")
         return {"id": rid, "ok": True, "result": result}

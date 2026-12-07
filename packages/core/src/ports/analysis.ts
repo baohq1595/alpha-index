@@ -43,9 +43,32 @@ export interface AnalysisResult {
   patterns: string[];
 }
 
+/** Attention features at the last closed bar (radar, docs/plans/attention-radar.md section 2). */
+export const ATTENTION_FEATURE_KEYS = [
+  'rvol', 'rvol_tod', 'trades_x', 'avg_trade_x', 'taker_share', 'move_atr', 'chg_pct', 'donchian',
+  'upper_wick', 'lower_wick', 'qv', 'qv_24h', 'trades', 'atr',
+] as const;
+export type AttentionFeatureKey = (typeof ATTENTION_FEATURE_KEYS)[number];
+export type AttentionFeatures = Record<AttentionFeatureKey, number | null>;
+
+export interface AttentionRequest {
+  instrument: InstrumentId;
+  tf: '1h' | '1d';
+  version: string; // 'radar@1.0.0'
+  bars: Bar[]; // the last closed bars to t, with quoteVolume, takerBuyQuote and trades where the venue gives them
+}
+
+export interface AttentionResult {
+  version: string;
+  closeTime: number;
+  features: AttentionFeatures;
+}
+
 export interface AnalysisEngine {
   readonly id: string;
   compute(req: AnalysisRequest): Promise<AnalysisResult>;
+  /** Radar features (an engine without them leaves this out; the radar then does not run). */
+  attention?(req: AttentionRequest): Promise<AttentionResult>;
   versions(): Promise<Record<string, string>>;
   close(): Promise<void>;
 }

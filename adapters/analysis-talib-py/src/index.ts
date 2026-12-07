@@ -3,8 +3,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  D, STRUCTURE_KINDS, toCanonical,
-  type AnalysisEngine, type AnalysisFrame, type AnalysisRequest, type AnalysisResult, type Bar, type InstrumentId,
+  ATTENTION_FEATURE_KEYS, D, STRUCTURE_KINDS, toCanonical,
+  type AnalysisEngine, type AnalysisFrame, type AnalysisRequest, type AnalysisResult, type AttentionFeatures, type AttentionRequest,
+  type AttentionResult, type Bar, type InstrumentId,
   type StructureEvent, type StructureKind, type Tf,
 } from '@alpha/core';
 
@@ -64,6 +65,31 @@ export function barToWire(b: Bar): Record<string, string | number> {
     open: toCanonical(b.open), high: toCanonical(b.high), low: toCanonical(b.low), close: toCanonical(b.close),
     volume: toCanonical(b.volume), quoteVolume: toCanonical(b.quoteVolume),
   };
+}
+
+/** A bar for the radar op: the analysis fields plus taker-buy quote volume and the trade count when known. */
+export function attentionBarToWire(b: Bar): Record<string, string | number> {
+  return {
+    ...barToWire(b),
+    ...(b.takerBuyQuote ? { takerBuyQuote: toCanonical(b.takerBuyQuote) } : {}),
+    ...(b.trades !== undefined ? { trades: b.trades } : {}),
+  };
+}
+
+export function attentionFromWire(r: unknown, req: AttentionRequest): AttentionResult {
+  const o = r as { version?: unknown; closeTime?: unknown; features?: Record<string, unknown> };
+  if (!o || o.version !== req.version || typeof o.closeTime !== 'number' || !o.features || typeof o.features !== 'object') {
+    throw new WorkerError('malformed attention result');
+  }
+  const features = {} as AttentionFeatures;
+  for (const k of ATTENTION_FEATURE_KEYS) {
+    const v = o.features[k];
+    if (v !== null && (typeof v !== 'number' || !Number.isFinite(v))) throw new WorkerError(`attention feature ${k} is not a number or null`);
+    features[k] = v;
+  }
+  const last = req.bars.at(-1);
+  if (last && o.closeTime !== last.closeTime) throw new WorkerError(`attention closeTime ${o.closeTime} is not the last bar's ${last.closeTime}`);
+  return { version: o.version, closeTime: o.closeTime, features };
 }
 
 /** Wire result -> port types, with a shape check (a malformed answer is an error, never a silent default). */
@@ -140,6 +166,11 @@ export class TalibPyEngine implements AnalysisEngine {
     const msg = { op: 'compute', instrument: req.instrument, tf: req.tf, version: req.version, bars: req.bars.map(barToWire) };
     const r = await this.call(msg);
     return resultFromWire(r, req);
+  }
+
+  async attention(req: AttentionRequest): Promise<AttentionResult> {
+    const r = await this.call({ op: 'attention', instrument: req.instrument, tf: req.tf, version: req.version, bars: req.bars.map(attentionBarToWire) });
+    return attentionFromWire(r, req);
   }
 
   async versions(): Promise<Record<string, string>> {
