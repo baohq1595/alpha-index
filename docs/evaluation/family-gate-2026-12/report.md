@@ -38,7 +38,7 @@ version registered. Every number below comes from a script in `scripts/` and a t
 | 1 | Backfill BTCUSDT and ETHUSDT 2021–2025 (bars, funding, perp_core membership); rerun trend@1.0.0 | 0 | Fixes the universe and the alpha benchmark for every family |
 | 2 | Run trend@1.0.0's backtest through the risk engine (heat cap with real β, 6 entries a day, a fixed tie-break order, no volatility multiplier) | 0 | This is what paper and live will trade; today a borderline pass |
 | 3 | Backtest `trend@1.1.0` = trend@1.0.0 + crowded-long gate, through the same risk engine | 1 | Strongest in-sample candidate; passes in 84% of tie-break orders at n_trials 2 |
-| 4 | Backfill open interest from the archive (perp_core first) and backtest `oi_spike@1.0.0` as registered | 0 (already counted) | Cheapest new information; needs fixed-R targets in the runner |
+| 4 | Backfill open interest from the archive for the top-30-by-market-cap list and backtest `oi_spike@1.0.0` as registered | 0 (already counted) | Cheapest new information; needs fixed-R targets in the runner |
 
 ## 2. Definitions, data and method
 
@@ -335,7 +335,23 @@ Impact is the in-sample change for trend unless noted. "Trials" is what the leve
 
 ## 8. Plan: what to run first and what result justifies paper
 
-1. **Backfill BTCUSDT and ETHUSDT** (1h/4h/1d bars, funding, perp_core rows from 2021). Rerun trend@1.0.0 with the
+**Data scope for backfills (owner decision, 7 Dec 2026):** fetch backtest data only for the top 30 coins by market
+cap as of now; extend later if needed. The list is frozen in `tables/backtest_universe_top30_mcap_2026-12-07.csv`
+(`scripts/09_top30_mcap.py`, from a saved CoinGecko snapshot).
+
+- **Left out:** stablecoins, wrapped and staked copies, gold tokens, and coins with no Binance USDT-M perp
+  (LEO, CRO, OKB and others).
+- **History:** 28 of the 30 already have bars and funding in market.db from 2021 or from their listing. Only
+  BTCUSDT and ETHUSDT are missing (F0).
+- **Short histories:** five listed their perp in 2025–26 (JST, HYPE, CC, BTW, GRAM), so they add little history.
+  Five more listed in 2022–24 (QNT, SUI, PEPE, ENA, TAO).
+- **What this scope means:** it decides what to download. It does not change the families' universe, which stays
+  perp_core.
+- **If it becomes a backtest universe:** today's top 30 are survivors. Coins that fell out or delisted (LUNA, FTT
+  and others) are missing, which flatters long results.
+
+1. **Backfill BTCUSDT and ETHUSDT** (1h/4h/1d bars, funding, perp_core rows from 2021). Under the top-30 scope
+   this is the whole candle backfill. Rerun trend@1.0.0 with the
    runner as it is. Expect a few more trades on the two cheapest perps and a real alpha check. 0 trials.
 2. **Run trend@1.0.0 through the risk engine.** Size and reject through `checkDraft` (open item 12): heat 3% with
    60-day β, 6 entries a day, listing age, cost check. Use a pre-registered tie-break at the same close (most
@@ -356,8 +372,11 @@ Impact is the in-sample change for trend unless noted. "Trials" is what the leve
      Columns `create_time, sum_open_interest` (contracts), `sum_open_interest_value` (USD), plus top-trader and
      taker long/short ratios. 288 five-minute rows a day; some 5-minute gaps (the family accepts samples up to
      30 minutes old).
-   - **Coverage:** BTCUSDT from 2020-09-01, alts from 2021-12-01. Daily files only, about 11 KB each. perp_all over
-     5 years is at most about 1 million files, roughly 10 GB. Start with perp_core membership days (about 30 × 1,830).
+   - **Coverage:** BTCUSDT from 2020-09-01, alts from 2021-12-01. Daily files only, about 11 KB each.
+   - **Scope:** the top-30-by-market-cap list only: about 45,000 files, about 0.5 GB. For comparison, perp_all would
+     be at most about 1 million files, roughly 10 GB.
+   - **What the scope costs oi_spike:** the family is designed for perp_all and low caps. On 30 large coins it
+     will fire less and test a different market, so treat that backtest as a first look, not the verdict.
    - **Runner work:** fixed-R targets (oi_spike has a 2 R target; open item 10) and the 1h placebo.
    - **Without the archive:** live collection runs only since 4 Dec 2026 on 30 instruments. The family would need
      about 3–4 years of live OI to reach a few hundred signals.
@@ -399,6 +418,7 @@ Python (3.12, pandas, scipy) from `scripts/`, in order:
 | `06_candidates.py` | `tables/candidates.csv` (filters, heat cap, volatility multiplier, all families) | 4, 5 |
 | `07_trend_overlay.py` | `tables/trend_overlay.csv` (K × 51 orders), `trend_overlay_gate.csv` (placebo, alpha) | 5 |
 | `08_concurrency.py` | `tables/concurrency.csv` (R by positions already open) | 1, 5 |
+| `09_top30_mcap.py` | `tables/backtest_universe_top30_mcap_2026-12-07.csv` (backfill scope, what market.db holds per coin) | 8 |
 
 Data facts quoted in section 3 can be checked with:
 
