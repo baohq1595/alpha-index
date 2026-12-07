@@ -1747,6 +1747,23 @@ Telegram is blocked on the work laptop, so until now the alerts, cards, briefs a
   `FAMILY_VENUE_GATE` and `family.venueGatePass`, `ContextSources.stopFillGapPct` / `venueGate`, `chooseLeverage`'s
   `minLiqFrac`.
 
+### trend@1.1.0: crowded-market gate (evaluation follow-up, 7 Dec)
+
+- **The rule.** trend@1.0.0 unchanged (daily close beyond the previous 50-day Donchian channel, 3 ATR(20) stop and
+  trail) plus one gate: no new long when more than 60% of that day's `perp_core` members close above their EMA 200
+  (stored frame value `ema200DistAtr > 0`). No gate when fewer than 10 members have the value. Shorts are not gated.
+  Evidence: [`docs/evaluation/family-gate-2026-12/report.md`](evaluation/family-gate-2026-12/report.md) §5, §8.
+- **New accessor.** `ClosedBars.breadth(universe, tf, key, minMembers)`: the share of the universe's members whose
+  frame at `t` has `key > 0`; members with a frame but no value count as not above. It reads stored frames only (no
+  indicator in TS). The live loop runs analysis for every watched instrument before the scan, so all frames exist.
+- **Shadow fields** (logged in the signal's features, never used for the decision; for the 3-month paper review):
+  `breadth200`, `funding8h`, `fundingPctile30d`, `oiChg24hPct`, `oiChg3dPct` (stored OI, sample under 1 h old).
+- **Status.** Registered at server start in `research`. Not on paper yet: the risk check allows one position per
+  instrument across families and trend@1.0.0 comes first in `ALL_FAMILIES`, so both versions on paper would leave
+  1.1.0 no trades. Owner decision pending: pause trend@1.0.0 and move trend@1.1.0 to paper. Its n_trials makes
+  trend's N = 2. The volatility multiplier (`VOL_MULTIPLIER_FAMILIES`) keys on the family id, so it applies to 1.1.0
+  too; the evaluation found it hurts trend (not changed here).
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and

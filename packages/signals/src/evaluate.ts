@@ -33,6 +33,21 @@ export function closedBars(
     openInterest: (at) => market.oiAt(instrument, Math.min(at, t)),
     patterns: (btf, n) => market.patternsAsOf(instrument, btf, analysisVersion, t, n)
       .map((r) => ({ closeTime: r.closeTime, patterns: r.patterns && r.patterns.filter((p) => allowed.has(p)) })),
+    breadth: (universe, btf, key, minMembers) => {
+      const venue = instrument.slice(0, instrument.indexOf(':'));
+      let rows = 0, withValue = 0, above = 0;
+      for (const m of market.universeAt(`${universe}@${venue}`, t)) {
+        const fr = market.frameAt(m, btf, analysisVersion, t);
+        if (!fr || fr.closeTime !== t) continue;
+        rows++;
+        const v = fr.values[key];
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          withValue++;
+          if (v > 0) above++;
+        }
+      }
+      return withValue >= minMembers && rows > 0 ? above / rows : null;
+    },
   };
 }
 

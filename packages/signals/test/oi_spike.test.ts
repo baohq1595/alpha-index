@@ -22,6 +22,7 @@ function fake(o: { pxChgPct: number; oi: (hoursAgo: number) => number | null; ag
     frames: () => [{ instrument: inst, tf: '1h', closeTime: t, version: 'analysis@1.0.0', values: { atr14: 1.5 }, structure: 'unknown', warm: true }],
     events: () => [],
     patterns: () => [],
+    breadth: () => null,
     openInterest: (at): OiRow | undefined => {
       const ago = Math.round((t - Math.min(at, t)) / H);
       const v = o.oi(ago);

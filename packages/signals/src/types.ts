@@ -41,6 +41,12 @@ export interface ClosedBars {
    * stored before patterns were kept.
    */
   patterns(tf: Tf, n: number): Array<{ closeTime: number; patterns: string[] | null }>;
+  /**
+   * Market breadth at t: among the members of `universe` on this instrument's venue at t that have a stored `tf` frame
+   * closing at t, the share whose frame value `key` is above zero (a missing value counts as not above). Null when
+   * fewer than `minMembers` of them have the value. A count over stored engine values; nothing is computed from bars.
+   */
+  breadth(universe: Universe, tf: Tf, key: string, minMembers: number): number | null;
 }
 
 export interface SignalDraft {
