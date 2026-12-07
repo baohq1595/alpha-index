@@ -187,7 +187,7 @@ export class BinanceVenueData implements VenueData {
     if (this.kind !== 'usdm') return [];
     const symbol = this.symbolOf(i);
     const rows = await this.http.get<Array<{ sumOpenInterest: string; sumOpenInterestValue: string; timestamp: number }>>(
-      '/futures/data/openInterestHist', { symbol, period: '1h', limit: Math.min(500, Math.max(1, hours)) }, { weight: 1, bucket: OI_HIST_BUCKET });
+      '/futures/data/openInterestHist', { symbol, period: '1h', limit: Math.min(500, Math.max(1, hours)) }, { weight: 1, bucket: FUTURES_DATA_BUCKET });
     return rows
       .map((r) => ({ instrument: i, ts: r.timestamp, oiContracts: D(r.sumOpenInterest), oiUsd: D(r.sumOpenInterestValue) }))
       .sort((a, b) => a.ts - b.ts);

@@ -1808,9 +1808,9 @@ AR-5 (live-only collectors), AR-8 (event study) and AR-9 (radar families) are no
 - **AR-0 census** (`tools/radar-census/census.py`, `docs/research/attention-2026-12/census.md`): 373 USDT-M perps in
   the $5M-$100M band, 254 pass every floor; 52 spot pairs pass; 267 Alpha tokens in band. Binance's spot list supply
   matches the perp `CMCCirculatingSupply` for 342 of 352 coins. 8 CJK perp symbols were skipped by the script.
-- **AR-1 data:** `candles.trades` (kline trade count), market 0006: `market_caps`, `attention_frames`,
+- **AR-1 data:** `candles.trades` (kline trade count), market 0007: `market_caps`, `attention_frames`,
   `attention_events` (append-only, `final_at`). Supply comes from `openInterestHist` (`VenueData.circulatingSupply`,
-  its own 1,000-per-5-min bucket); market cap = supply x mark price.
+  the `/futures/data` bucket shared with the long/short stream); market cap = supply x mark price.
 - **AR-2 features:** worker op `attention`, version **`radar@1.0.0`**. **Deviation:** the plan said bump the worker to
   `analysis@1.1.0`; a separate op and version keeps every stored `analysis@1.0.0` frame valid. RVOL, same-hour RVOL,
   trade-count and average-trade ratios, taker share, move in ATR (ATR of the previous bar), Donchian position, wicks.
