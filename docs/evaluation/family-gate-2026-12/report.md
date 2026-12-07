@@ -421,6 +421,8 @@ Python (3.12, pandas, scipy) from `scripts/`, in order:
 | `09_top30_mcap.py` | `tables/backtest_universe_top30_mcap_2026-12-07.csv` (backfill scope, what market.db holds per coin) | 8 |
 | `10_combine.py` | `tables/combine_agreement.csv`, `combine_corr.csv`, `combine_blends.csv` (do families that agree make trend better?) | — |
 | `11_price_action.py a` / `b` | `tables/pa_signal_info.csv`, `pa_signal_splits.csv` (what pattern_4h's signals predict), `pa_textbook.csv` (pin bar and engulfing, textbook execution, placebo) | 11 |
+| `12_timeframe_costs.py` | `tables/timeframe_costs.csv` (ATR % and cost per R on 15m/1h/4h/1d) | 12 |
+| `13_ytc_book.py` | `tables/ytc_setups.csv`, `ytc_portfolios.csv`, `data/evaluation/family-gate-2026-12/ytc_trades.parquet` (book setups by situation, routed portfolios) | 12 |
 
 Data facts quoted in section 3 can be checked with:
 
