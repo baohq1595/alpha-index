@@ -77,6 +77,19 @@ export interface VenueData {
   longShortRatio?(i: InstrumentId, from: number, to: number): Promise<LsRow[]>;
   book(i: InstrumentId, depth: number): Promise<Book>;
   subscribe(topics: MarketTopic[], onEvent: (e: MarketEvent) => void): Unsubscribe;
+  /**
+   * Circulating supply in the instrument's own units (a 1000PEPE perp counts in 1000s), as the venue publishes it;
+   * null when the venue has no figure for it. Optional: a venue without it gives the radar no market cap.
+   */
+  circulatingSupply?(i: InstrumentId): Promise<SupplyRow | null>;
+}
+
+export interface SupplyRow {
+  instrument: InstrumentId;
+  /** the venue's timestamp for the figure */
+  ts: number;
+  supply: Decimal;
+  source: string;
 }
 
 /**

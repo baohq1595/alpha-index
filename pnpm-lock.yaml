@@ -477,6 +477,15 @@ importers:
         specifier: workspace:*
         version: link:../analysis
 
+  packages/radar:
+    dependencies:
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../db
+
   packages/risk:
     dependencies:
       '@alpha/core':

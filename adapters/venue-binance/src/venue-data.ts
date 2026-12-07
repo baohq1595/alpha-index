@@ -1,7 +1,7 @@
 import {
   AppError, createLogger, D, splitInstrumentId, systemClock, TF_MS,
   type Book, type Candle, type Clock, type FundingRow, type Instrument, type InstrumentId, type Logger,
-  type LsRow, type MarketEvent, type MarketTopic, type OiRow, type Tf, type Unsubscribe, type VenueData, type VenueSchedule,
+  type LsRow, type MarketEvent, type MarketTopic, type OiRow, type SupplyRow, type Tf, type Unsubscribe, type VenueData, type VenueSchedule,
 } from '@alpha/core';
 import { BINANCE_SCHEDULE, DEFAULT_WEIGHT_LIMIT, endpoints, PATHS, VENUE_ID, type BinanceKind, type StreamRoute } from './config.ts';
 import { HttpClient, type FetchFn } from './http.ts';
@@ -155,6 +155,22 @@ export class BinanceVenueData implements VenueData {
       end = Math.min(...rows.map((r) => r.timestamp)) - 1;
     }
     return out.sort((a, b) => a.ts - b.ts);
+  }
+
+  /**
+   * USDT-M: `CMCCirculatingSupply` from the daily /futures/data/openInterestHist row (in contract units, so 1000PEPE
+   * needs no rescale; checked 7 Dec 2026). That endpoint has its own 1,000 requests per 5 min per IP. Spot has no
+   * official supply figure: null.
+   */
+  async circulatingSupply(i: InstrumentId): Promise<SupplyRow | null> {
+    if (this.kind !== 'usdm') return null;
+    const symbol = this.symbolOf(i);
+    const rows = await this.http.get<Array<{ CMCCirculatingSupply?: string; timestamp: number }>>('/futures/data/openInterestHist',
+      { symbol, period: '1d', limit: 1 }, { weight: 1, bucket: FUTURES_DATA_BUCKET });
+    const r = rows.at(-1);
+    if (!r?.CMCCirculatingSupply) return null;
+    const supply = D(r.CMCCirculatingSupply);
+    return supply.gt(0) ? { instrument: i, ts: r.timestamp, supply, source: 'binance:openInterestHist' } : null;
   }
 
   async book(i: InstrumentId, depth: number): Promise<Book> {
