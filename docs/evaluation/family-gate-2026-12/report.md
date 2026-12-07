@@ -419,6 +419,8 @@ Python (3.12, pandas, scipy) from `scripts/`, in order:
 | `07_trend_overlay.py` | `tables/trend_overlay.csv` (K × 51 orders), `trend_overlay_gate.csv` (placebo, alpha) | 5 |
 | `08_concurrency.py` | `tables/concurrency.csv` (R by positions already open) | 1, 5 |
 | `09_top30_mcap.py` | `tables/backtest_universe_top30_mcap_2026-12-07.csv` (backfill scope, what market.db holds per coin) | 8 |
+| `10_combine.py` | `tables/combine_agreement.csv`, `combine_corr.csv`, `combine_blends.csv` (do families that agree make trend better?) | — |
+| `11_price_action.py a` / `b` | `tables/pa_signal_info.csv`, `pa_signal_splits.csv` (what pattern_4h's signals predict), `pa_textbook.csv` (pin bar and engulfing, textbook execution, placebo) | 11 |
 
 Data facts quoted in section 3 can be checked with:
 
@@ -434,3 +436,148 @@ SELECT group_concat(instrument_id, ' ') FROM universe_members WHERE universe='pe
 -- live OI collected so far
 SELECT count(DISTINCT instrument_id), datetime(min(ts)/1000,'unixepoch') FROM open_interest;
 ```
+
+## 11. Why the candle and price-action families lose (added 7 Dec 2026)
+
+Question from the owner: price action and candle patterns are a strong method, so why do pattern_4h and htf_candle
+fail? Two inputs:
+- A study note on Lance Beggs, *The YTC Price Action Trader* (2010, 624 pages, read in full by a separate agent):
+  `beggs_study_note.md` next to this report.
+- `scripts/11_price_action.py`, diagnostic only (no family version, no gate trial).
+
+### 11.1 What the book's method is
+
+- Beggs never treats a candle pattern as a signal on its own. He says the meaning of a bar depends on where it is.
+- His order of importance:
+  1. Higher-timeframe support/resistance zones, few and chosen by hand.
+  2. Trend from swing points (not moving averages).
+  3. Strength or weakness of the latest move into the zone.
+  4. One of five setups that fits that environment (test of a level, breakout failure, breakout pullback, simple or
+     complex pullback).
+  5. Only then a lower-timeframe candle as the entry trigger.
+- Execution:
+  - A stop order where the trapped side would have to get out. No market orders.
+  - The stop goes beyond the structure.
+  - First target is the next swing. Skip the trade when reward to that target is below 1 R.
+  - Half the position exits at the first target; the rest trails behind swings.
+- He gives no backtest statistics and says much of the edge is judgement (which levels matter, what is a stall).
+- His markets are intraday GBP and index futures: 30 min for structure, 3 min to trade.
+
+### 11.2 What our families actually test
+
+| Book element | pattern_4h@1.0.0 | htf_candle@1.0.0 |
+|--------------|------------------|------------------|
+| Candle shape | None: CDL patterns are not stored, so the trigger is "wick through a level, body back above" | Weekly bar built from 7 daily bars: closes above last week's high, or reclaims last week's low |
+| Higher-TF zones | Any of 8 level kinds on 3 timeframes, unranked; fires on 3.9 of every 100 4h bars | Last week's high/low only |
+| Trend | Daily Dow state, used only to block one side | None |
+| Strength/weakness of the approach | None | None |
+| Setup type | None | None |
+| Entry | Market at the next open | Market at the next open |
+| Stop | 1.5 ATR, not the structure | 2 ATR |
+| Target and management | No target; 2 ATR trail | No target; 4 ATR trail |
+
+So neither family is the book's method. They test whether a candle at a level, plus a light trend filter, predicts
+anything. The answer is no (below).
+
+### 11.3 pattern_4h's own signals predict nothing before costs
+
+Directional move from the next open to the close 6 bars (1 day) later, in ATR of the signal bar. The baseline is the
+same move after every bar of the same coin. 72,255 signals (`tables/pa_signal_info.csv`, `pa_signal_splits.csv`).
+
+| Cut | n | Excess move after 1 day | 95% CI | Round-trip cost |
+|-----|---|-------------------------|--------|-----------------|
+| All signals | 72,255 | +0.002 ATR | −0.026 to +0.030 | 0.072 ATR |
+| Longs | 29,290 | −0.014 ATR | −0.069 to +0.041 | 0.068 ATR |
+| Shorts | 42,965 | +0.012 ATR | −0.043 to +0.068 | 0.075 ATR |
+
+- **The signal carries no information.** Costs are 0.07 ATR and the edge is about zero.
+- **A nicer-looking candle does not help.** Longs with a 50–66% rejection wick are worse (−0.081 ATR). Closing in
+  the top quarter of the bar changes nothing (−0.017).
+- **Level quality barely matters.** 1w levels are best for longs (+0.129 ATR, n 1,001, CI −0.009 to +0.264); the rest
+  are near zero.
+- **Trend matters more than the candle.**
+  - Longs against the trend (EMA50 < EMA200): −0.081 ATR after 1 day, −0.227 after 3 days.
+  - Longs with the trend: +0.015 and +0.139.
+  - The with-trend gain is mostly the trend family's own edge (momentum), not the rejection candle.
+- **The book-like subset** (wick > 50%, close in the top quarter, with the trend, at a 1d/1w level): longs +0.047 ATR
+  after 1 day, n 1,130, CI −0.085 to +0.171. Not distinguishable from zero.
+
+### 11.4 Textbook candle patterns with textbook execution also lose
+
+Pin bar and engulfing, defined the usual way, on every bar of the cached perp_core series (2021 to Dec 2026):
+- **Stop:** 0.1 ATR beyond the pattern bar.
+- **Exit:** target 2 R, else a time exit after 2 days (4h) or 10 days (1d).
+- **Entry:** market at the next open, or a stop order past the pattern bar ("confirm").
+- **Context:** at a 20-bar low or high, and with or against the EMA50/200 trend.
+- **Placebo:** the same coin, side, stop distance and exits at a random bar.
+
+Full table: `tables/pa_textbook.csv`.
+
+| TF | Pattern | Entry | n | Gross R | Placebo gross R | Cost R | Net R | Net 95% CI |
+|----|---------|-------|---|---------|-----------------|--------|-------|------------|
+| 1d | engulfing | confirm | 10,859 | +0.090 | +0.030 | 0.025 | +0.065 | −0.011 to +0.144 |
+| 1d | engulfing | market | 15,457 | +0.072 | +0.010 | 0.027 | +0.045 | −0.026 to +0.120 |
+| 4h | engulfing | confirm | 123,258 | +0.030 | +0.002 | 0.062 | −0.032 | −0.062 to −0.002 |
+| 4h | engulfing | market | 175,993 | +0.019 | +0.001 | 0.070 | −0.051 | −0.078 to −0.024 |
+| 4h | pin bar | confirm | 70,547 | +0.007 | +0.004 | 0.066 | −0.059 | −0.095 to −0.024 |
+| 4h | pin bar | market | 102,680 | −0.001 | −0.011 | 0.078 | −0.079 | −0.113 to −0.045 |
+| 1d | pin bar | confirm | 5,562 | −0.068 | +0.014 | 0.029 | −0.097 | −0.179 to −0.015 |
+| 1d | pin bar | market | 8,068 | −0.070 | +0.017 | 0.033 | −0.103 | −0.176 to −0.022 |
+
+- **On 4h, costs are larger than the edge.**
+  - Patterns beat the placebo by 0.00 to 0.03 R gross.
+  - Costs are 0.06 to 0.08 R, because the pattern stop is only 3–4% of price.
+  - Across the 16 combinations of pattern, entry and context on 4h, one is positive: engulfing, confirm, at a level,
+    with the trend, +0.016 R (CI −0.071 to +0.106).
+- **Pin bars lose on both timeframes**, worse than a random entry on 1d. A long wick at a 20-bar low is more often
+  the start of a breakdown than a rejection.
+- **Daily engulfing is the one faint lead.** +0.045 to +0.065 R net, CI touching zero.
+  - With-trend placebos also make +0.065 to +0.086 R gross. So part of it is trend drift that the trend family
+    already earns.
+  - Its edge over the placebo is +0.06 R gross.
+  - A big up bar that swallows the previous bar is close to a one-bar breakout, so it is likely to overlap with trend.
+- **Waiting for confirmation helps slightly everywhere** (+0.02 R net). It misses about 30% of signals, and those
+  are mostly losers. Beggs makes this point too: enter by stop order past the trapped traders, not at market.
+
+### 11.5 Why we cannot make it work: the five reasons
+
+1. **We never tested the method in the book.** Both families are "a candle shape near a level". In the book, that is
+   the last and least important layer. The layers that carry his edge are missing: chosen zones, swing-based trend,
+   strength into the zone, setup type, stop entry, structure targets and the R:R ≥ 1 skip rule.
+2. **A candle alone carries close to no information on 4h/1d altcoin perps.** This was measured three ways, all at
+   about zero: pattern_4h's signals, textbook pin bars, and engulfing beyond trend drift. That matches the book's own
+   claim; it does not contradict it.
+3. **On 4h, costs need more edge than candles give.**
+   - A structural stop is 3–4% of price, so a 0.24% round trip is 0.06–0.08 R a trade before funding.
+   - The candle signals earn 0–0.03 R gross.
+   - On 1d the cost share falls to 0.02–0.04 R. That is why the only lead is daily.
+4. **The part that may hold an edge is judgement.** The book's level pruning, stall reading and scratch exits have no
+   thresholds. A mechanical version is a different strategy with many free parameters. Every parameter tried is a
+   DSR trial. A mechanical failure would not disprove his method, and a fitted success would not prove it.
+5. **What does show up in our data is context, not candles.** Trend side, crowded breadth and coin volatility move
+   results in every family (section 6), much more than any candle shape. This is the book's ordering again.
+
+### 11.6 If we test price action again: one fair attempt
+
+Not a new version now (this evaluation registers none); a candidate for the plan, owner's call:
+- **One new family, `ytc_lite@1.0.0`, parameters fixed from the book before any run.** One trial.
+  - Structure on 1d, trades on 4h.
+  - Swing points: 2 bars each side, used only from 2 bars later.
+  - The top 3–5 daily S/R zones ranked by how fast price left them.
+  - Trend state from swings.
+  - Setups: test of the zone and breakout failure only.
+  - Entry: stop order past the trigger bar.
+  - Stop beyond the zone.
+  - First target is the next 4h swing. Skip the trade when reward is below 1 R.
+  - Half exits at the first target; the rest trails swings.
+  - The risk engine's heat cap and crowded gate on.
+- **Needs before it:**
+  - The 4h placebo (open item 11).
+  - A swing and zone engine feature. Today's levels are unranked and too many.
+  - The BTC/ETH backfill from plan step 1.
+- **Paper criteria:** same gate as section 8. The hurdle is the N = 1 DSR (annual Sharpe about 0.7) on its own
+  daily returns, and correlation of daily R with trend below 0.5. Correlation must be low or it adds nothing to the
+  book (`10_combine.py`).
+- **Cheaper first check (zero trials, research only):** run 11_price_action with the book's two setups at ranked
+  daily zones and measure gross edge over the placebo. If it does not clear 0.08 R gross on 4h, do not build the
+  family.
