@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { readStored, writeStored } from '../api/storage';
-import { TIMEFRAMES, type DeskSummary, type Health, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
+import { TIMEFRAMES, type DeskSummary, type Health, type InboxMessage, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
 import { labelGap, TF_MS, toChartBar, toEventMarkers, toLevelLines, toPatternMarkers } from '../chart/bars';
 import { CHART_LIB, ChartView, type ChartTick } from '../chart/ChartView';
 import type { ChartBar, LevelLine } from '../chart/types';
@@ -13,6 +13,8 @@ import { ChatDock } from './ChatDock';
 import { LevelsTable } from './LevelsTable';
 import { LedgerView } from './LedgerView';
 import { TestnetView } from './TestnetView';
+import { InboxView } from './InboxView';
+import { JournalView } from './JournalView';
 import { OpenTrades } from './OpenTrades';
 import { TradeTicket } from './TradeTicket';
 
@@ -56,7 +58,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   const [lastPrice, setLastPrice] = useState<string | null>(null);
   const [epoch, setEpoch] = useState(0); // bumped on stream re-hello: refetch to fill the gap
   const [now, setNow] = useState(() => Date.now());
-  const [page, setPage] = useState<'desk' | 'ledger' | 'testnet'>('desk');
+  const [page, setPage] = useState<'desk' | 'inbox' | 'journal' | 'ledger' | 'testnet'>('desk');
   const [side, setSide] = useState<'trade' | 'levels'>(() => (readStored('alpha.aside') === 'levels' ? 'levels' : 'trade'));
   // the trading desk: open trades and the venue it trades; `none` when the server runs without one
   const [deskSum, setDeskSum] = useState<DeskSummary | 'none' | null>(null);
@@ -70,6 +72,34 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   useEffect(() => writeStored('alpha.tf', tf), [tf]);
   useEffect(() => writeStored('alpha.aside', side), [side]);
   useEffect(() => writeStored('alpha.chat', chatOpen ? 'open' : 'closed'), [chatOpen]);
+
+  // the web inbox: every message the desk sends the owner (what Telegram shows); new ones arrive over the stream
+  const [inbox, setInbox] = useState<InboxMessage[]>([]);
+  const [inboxMore, setInboxMore] = useState(false);
+  const [inboxSeen, setInboxSeen] = useState(() => Number(readStored('alpha.inboxSeen') ?? 0));
+  const addInbox = useCallback((rows: InboxMessage[]) => setInbox((cur) => {
+    const byId = new Map(cur.map((m) => [m.id, m]));
+    for (const r of rows) byId.set(r.id, r);
+    return [...byId.values()].sort((a, b) => b.id - a.id);
+  }), []);
+  useEffect(() => {
+    const ac = new AbortController();
+    api.inbox(50, undefined, ac.signal).then((r) => { addInbox(r.messages); setInboxMore(r.messages.length === 50); }).catch(() => undefined);
+    return () => ac.abort();
+  }, [addInbox, epoch]);
+  const oldestInbox = inbox.at(-1)?.id;
+  const loadOlderInbox = useCallback(() => {
+    api.inbox(50, oldestInbox).then((r) => { addInbox(r.messages); setInboxMore(r.messages.length === 50); }).catch(() => undefined);
+  }, [oldestInbox, addInbox]);
+  const onInboxAnswer = useCallback((id: number, html: string) => setInbox((cur) => cur.map((m) => (m.id === id ? { ...m, answeredAt: m.answeredAt ?? Date.now(), answerHtml: html } : m))), []);
+  const newestInbox = inbox[0]?.id ?? 0;
+  useEffect(() => {
+    if (page !== 'inbox' || newestInbox <= inboxSeen) return;
+    setInboxSeen(newestInbox);
+    writeStored('alpha.inboxSeen', String(newestInbox));
+  }, [page, newestInbox, inboxSeen]);
+  const inboxUnread = inbox.filter((m) => m.id > inboxSeen).length;
+  const inboxWaiting = inbox.filter((m) => m.buttons.length > 0 && m.answeredAt === null).length;
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -172,6 +202,8 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
     hello: () => {
       if (hellos.current++ > 0) setEpoch((e) => e + 1);
     },
+    inbox: (m) => addInbox([m]),
+    inboxAnswer: (a) => onInboxAnswer(a.id, a.html),
   });
 
   const levelItems = useMemo(() => snap?.levels.items ?? [], [snap]);
@@ -203,9 +235,11 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       <header className="flex items-center gap-3 border-b border-zinc-800 px-3 py-2">
         <span className="font-semibold">Alpha Index</span>
         <div className="flex overflow-hidden rounded border border-zinc-700">
-          {(['desk', 'ledger', 'testnet'] as const).map((p) => (
+          {(['desk', 'inbox', 'journal', 'ledger', 'testnet'] as const).map((p) => (
             <button key={p} onClick={() => setPage(p)} className={`px-2 py-1 text-sm ${p === page ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800'}`}>
-              {p === 'desk' ? 'Chart' : p === 'ledger' ? 'Scorecard' : 'Testnet'}
+              {p === 'desk' ? 'Chart' : p === 'inbox' ? 'Inbox' : p === 'journal' ? 'Journal' : p === 'ledger' ? 'Scorecard' : 'Testnet'}
+              {p === 'inbox' && inboxWaiting > 0 && <span className="ml-1 rounded bg-amber-600 px-1 text-xs text-white" title="cards waiting for Approve / Reject">{inboxWaiting}</span>}
+              {p === 'inbox' && inboxWaiting === 0 && inboxUnread > 0 && <span className="ml-1 rounded bg-sky-700 px-1 text-xs text-white" title="new messages">{inboxUnread}</span>}
             </button>
           ))}
         </div>
@@ -244,6 +278,8 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
         </button>
       </header>
       <HealthStrip health={health} healthError={healthError} venueLive={venueLive} stream={stream} />
+      {page === 'inbox' && <main className="min-h-0 flex-1"><InboxView messages={inbox} hasMore={inboxMore} onMore={loadOlderInbox} onAnswered={onInboxAnswer} /></main>}
+      {page === 'journal' && <main className="min-h-0 flex-1"><JournalView onSelect={(i) => { setInstrument(i); setPage('desk'); }} /></main>}
       {page === 'ledger' && <main className="min-h-0 flex-1"><LedgerView /></main>}
       {page === 'testnet' && <main className="min-h-0 flex-1"><TestnetView /></main>}
       <main className={`min-h-0 flex-1 ${page === 'desk' ? 'flex' : 'hidden'}`}>

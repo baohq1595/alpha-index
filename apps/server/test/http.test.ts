@@ -23,6 +23,7 @@ let hub: SseHub;
 const clock = new ManualClock(T);
 const panicSeen: string[] = [];
 const ticketSeen: Array<{ t: unknown; seen?: string }> = [];
+const INBOX_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
 const visionSeen: Array<{ instrument: string; mime: string; bytes: number }> = [];
 
@@ -59,6 +60,16 @@ beforeAll(async () => {
       place: async (t, seen) => { ticketSeen.push({ t, ...(seen ? { seen } : {}) }); return seen === '1' ? { ok: false, message: 'DRIFT' } : { ok: true, message: 'Executed' }; },
       close: async (id) => ({ ok: id === 'trd1', message: id }),
     },
+    inbox: {
+      list: (limit, before) => [{ id: 2, limit, before: before ?? null }],
+      image: (id) => (id === 2 ? INBOX_PNG : undefined),
+      press: async (id, data) => ({ ok: id === 2, html: `pressed ${data}` }),
+    },
+    commands: {
+      list: () => [{ name: 'pnl', description: 'net PnL' }],
+      run: async (text) => (text.startsWith('/plan') ? null : { html: `<b>ran</b> ${text}` }),
+    },
+    journal: (days) => ({ days }),
     // a stand-in chart reader: records what reached it
     vision: { read: async (instrument, image) => { visionSeen.push({ instrument, mime: image.mime, bytes: image.data.length }); return { ok: true, text: 'Nothing flagged.' }; } },
     // a stand-in chat turn: one tool event, one answer
@@ -270,5 +281,36 @@ describe('trade ticket API', () => {
     expect((await post('/api/trades/trd1/close', {})).status).toBe(200);
     expect((await post('/api/trades/trd2/close', {})).status).toBe(409);
     expect((await fetch(`${base}/api/ticket`, { method: 'POST' })).status).toBe(401);
+  });
+});
+
+describe('inbox, commands and journal API (what Telegram shows, on the web)', () => {
+  const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('lists messages with paging, serves card images, presses buttons', async () => {
+    expect((await fetch(`${base}/api/inbox`)).status).toBe(401);
+    expect(await (await get('/api/inbox?limit=500&before=9')).json()).toEqual({ messages: [{ id: 2, limit: 200, before: 9 }] });
+    const img = await fetch(`${base}/api/inbox/2/image`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect([img.status, img.headers.get('content-type')]).toEqual([200, 'image/png']);
+    expect((await get('/api/inbox/3/image')).status).toBe(404);
+    expect((await get('/api/inbox/x/image')).status).toBe(400);
+    const r = await post('/api/inbox/2/press', { data: 'a:crd1:abc' });
+    expect([r.status, await r.json()]).toEqual([200, { ok: true, html: 'pressed a:crd1:abc' }]);
+    expect((await post('/api/inbox/3/press', { data: 'a:x:y' })).status).toBe(409);
+    expect((await post('/api/inbox/2/press', { data: '' })).status).toBe(400);
+  });
+
+  it('runs commands as the owner; a command that answers through the inbox returns null', async () => {
+    expect(await (await get('/api/commands')).json()).toEqual({ commands: [{ name: 'pnl', description: 'net PnL' }] });
+    expect(await (await post('/api/command', { text: '/pnl 30d' })).json()).toEqual({ html: '<b>ran</b> /pnl 30d' });
+    expect(await (await post('/api/command', { text: '/plan BTCUSDT' })).json()).toEqual({ html: null });
+    expect((await post('/api/command', { text: '' })).status).toBe(400);
+    expect((await post('/api/command', { text: 'x'.repeat(501) })).status).toBe(400);
+  });
+
+  it('journal window: days or all', async () => {
+    expect(await (await get('/api/journal')).json()).toEqual({ days: 7 });
+    expect(await (await get('/api/journal?days=all')).json()).toEqual({ days: null });
+    expect((await get('/api/journal?days=0')).status).toBe(400);
   });
 });

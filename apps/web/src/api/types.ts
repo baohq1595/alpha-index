@@ -255,3 +255,70 @@ export interface SignalItem {
 }
 
 export type Suggestion = { side: 'long' | 'short'; instrument: string; familyVersion: string; stop: TicketPrice; targets: TicketPrice[] } | { error: string };
+
+// ---- inbox, commands and journal (what Telegram shows, on the web) ----
+
+/** one message the desk sent the owner; html is Telegram's subset (b, i, u, s, code, pre, a) */
+export interface InboxMessage {
+  id: number;
+  ts: number;
+  severity: 'urgent' | 'high' | 'info';
+  key: string | null;
+  replyTo: string | null;
+  audience: string;
+  html: string;
+  hasImage: boolean;
+  buttons: Array<{ label: string; data: string }>;
+  answeredAt: number | null;
+  answerHtml: string | null;
+}
+
+export interface CommandInfo { name: string; description: string }
+
+export interface PnlSummary {
+  days: number | null;
+  trades: number;
+  netUsd: number;
+  grossUsd: number;
+  feesUsd: number;
+  slippageUsd: number;
+  fundingUsd: number;
+  netR: number;
+  grossR: number;
+  delayCostR: number;
+  followed: number;
+  judged: number;
+  meanMaeR: number | null;
+  meanMfeR: number | null;
+  byFamily: Array<{ family: string; trades: number; netR: number; netUsd: number }>;
+}
+
+export interface JournalTrade {
+  id: string;
+  instrument: string;
+  side: 'long' | 'short';
+  source: string;
+  openedAt: number | null;
+  closedAt: number | null;
+  qty: number | null;
+  entry: number | null;
+  exit: number | null;
+  riskAmount: number;
+  exitReason: string | null;
+  netR: number | null;
+  grossR: number | null;
+  netUsd: number | null;
+  feesUsd: number;
+  slippageUsd: number;
+  fundingUsd: number;
+  maeR: number | null;
+  mfeR: number | null;
+  delayCostR: number | null;
+  followedPlan: boolean | null;
+}
+
+export interface JournalResponse {
+  summary: PnlSummary;
+  bySource: Array<{ source: string; trades: number; netR: number; netUsd: number; wins: number }>;
+  trades: JournalTrade[];
+}

@@ -10,3 +10,4 @@ export * from './chart.ts';
 export * from './state-job.ts';
 export * from './views.ts';
 export * from './positions.ts';
+export * from './journal-view.ts';

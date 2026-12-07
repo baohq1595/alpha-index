@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { authHeaders, notifyUnauthorized } from '../api/client';
-import type { HelloEvent, PriceEvent, StatusEvent } from '../api/types';
+import type { HelloEvent, InboxMessage, PriceEvent, StatusEvent } from '../api/types';
 import { connectSse, type SseEvent, type StreamState } from './sse';
 
 export interface StreamHandlers {
   price?: (data: PriceEvent) => void;
   status?: (data: StatusEvent) => void;
   hello?: (data: HelloEvent) => void;
+  /** a message the desk sent the owner (the web inbox) */
+  inbox?: (data: InboxMessage) => void;
+  /** the reply to an inbox button pressed on the web */
+  inboxAnswer?: (data: { id: number; html: string }) => void;
 }
 
 /** Keeps /stream connected while `enabled`; dispatches events by name to the latest handlers. */
@@ -19,7 +23,8 @@ export function useStream(enabled: boolean, handlers: StreamHandlers): StreamSta
     if (!enabled) return;
     const dispatch = (ev: SseEvent) => {
       const h = ref.current;
-      const fn = ev.event === 'price' ? h.price : ev.event === 'status' ? h.status : ev.event === 'hello' ? h.hello : undefined;
+      const fn = ev.event === 'price' ? h.price : ev.event === 'status' ? h.status : ev.event === 'hello' ? h.hello
+        : ev.event === 'inbox' ? h.inbox : ev.event === 'inbox-answer' ? h.inboxAnswer : undefined;
       if (!fn) return;
       (fn as (d: unknown) => void)(JSON.parse(ev.data));
     };

@@ -1,5 +1,5 @@
 import { readStored, writeStored } from './storage';
-import type { CandlesResponse, DeskSummary, FamilyStatus, Health, LedgerResponse, PlaceResult, SignalItem, SnapshotResponse, Suggestion, TestnetStatus, TicketBody, TicketQuote, Timeframe, UniverseResponse } from './types';
+import type { CandlesResponse, CommandInfo, DeskSummary, InboxMessage, JournalResponse, FamilyStatus, Health, LedgerResponse, PlaceResult, SignalItem, SnapshotResponse, Suggestion, TestnetStatus, TicketBody, TicketQuote, Timeframe, UniverseResponse } from './types';
 
 const TOKEN_KEY = 'alpha.token';
 
@@ -93,6 +93,19 @@ export const api = {
   placeTicket: (t: TicketBody, seenEntry?: string) =>
     apiGet<PlaceResult>('/api/ticket', undefined, { method: 'POST', body: JSON.stringify({ ...t, ...(seenEntry ? { seenEntry } : {}) }) }),
   closeTrade: (tradeId: string) => apiGet<{ ok: boolean; message: string }>(`/api/trades/${encodeURIComponent(tradeId)}/close`, undefined, { method: 'POST', body: '{}' }),
+  // inbox, commands and journal: what Telegram shows and does
+  inbox: (limit = 50, before?: number, signal?: AbortSignal) =>
+    apiGet<{ messages: InboxMessage[] }>(`/api/inbox?limit=${limit}${before !== undefined ? `&before=${before}` : ''}`, signal),
+  inboxPress: (id: number, data: string) => apiGet<{ ok: boolean; html: string }>(`/api/inbox/${id}/press`, undefined, { method: 'POST', body: JSON.stringify({ data }) }),
+  commands: (signal?: AbortSignal) => apiGet<{ commands: CommandInfo[] }>('/api/commands', signal),
+  command: (text: string) => apiGet<{ html: string | null }>('/api/command', undefined, { method: 'POST', body: JSON.stringify({ text }) }),
+  journal: (days: number | 'all', signal?: AbortSignal) => apiGet<JournalResponse>(`/api/journal?days=${days}`, signal),
+  /** an authenticated image (an <img> cannot send the bearer token) as an object URL; revoke it when done */
+  imageUrl: async (path: string, signal?: AbortSignal): Promise<string> => {
+    const res = await fetch(BASE_URL + path, { headers: authHeaders(), ...(signal ? { signal } : {}) });
+    if (!res.ok) throw new ApiError(res.status, `HTTP_${res.status}`, 'image failed');
+    return URL.createObjectURL(await res.blob());
+  },
 };
 
 export interface ChatMessage { role: 'user' | 'assistant'; content: string; ts: number }

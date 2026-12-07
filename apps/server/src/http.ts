@@ -60,6 +60,16 @@ export interface ServerDeps {
     place(t: Ticket, seenEntry?: string): Promise<{ ok: boolean; message: string }>;
     close(tradeId: string): Promise<{ ok: boolean; message: string }>;
   };
+  /** the web inbox: every message the desk sends the owner (what Telegram shows), and the replies to its buttons */
+  inbox?: {
+    list(limit: number, before?: number): unknown[];
+    image(id: number): Uint8Array | undefined;
+    press(id: number, data: string): Promise<{ ok: boolean; html: string }>;
+  };
+  /** the chat commands (/status, /pnl, /pos …) run from the web as the owner */
+  commands?: { list(): Array<{ name: string; description: string }>; run(text: string): Promise<{ html: string } | null> };
+  /** closed trades with their journal fields and the /pnl summary; null days = all time */
+  journal?(days: number | null): unknown;
   /** built web app (apps/web/dist); served without auth, the API behind it needs the token */
   webDist?: string;
 }
@@ -284,6 +294,52 @@ export function createApp(d: ServerDeps): express.Express {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpError(400, 'BAD_TRADE', 'bad trade id');
     const r = await desk().close(id);
     res.status(r.ok ? 200 : 409).json(r);
+  });
+
+  // the web inbox and commands: what Telegram shows and does, from the web desk
+  const inbox = () => {
+    if (!d.inbox) throw new HttpError(404, 'NOT_FOUND', 'no inbox in this server');
+    return d.inbox;
+  };
+  const idParam = (req: Request): number => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'BAD_ID', 'bad message id');
+    return id;
+  };
+  app.get('/api/inbox', guard, (req, res) => {
+    const limit = Math.min(200, Math.max(1, intQuery(req.query.limit, 'limit') ?? 50));
+    const before = intQuery(req.query.before, 'before');
+    res.json({ messages: inbox().list(limit, before) });
+  });
+  app.get('/api/inbox/:id/image', guard, (req, res) => {
+    const img = inbox().image(idParam(req));
+    const mime = img ? sniffImage(img) : null;
+    if (!img || !mime) throw new HttpError(404, 'NOT_FOUND', 'no image');
+    res.set('Cache-Control', 'private, max-age=86400').type(mime).send(Buffer.from(img));
+  });
+  app.post('/api/inbox/:id/press', guard, async (req, res) => {
+    const data = (req.body as { data?: unknown } | undefined)?.data;
+    if (typeof data !== 'string' || data.length < 1 || data.length > 64) throw new HttpError(400, 'BAD_BODY', 'data must be the button data');
+    const r = await inbox().press(idParam(req), data);
+    res.status(r.ok ? 200 : 409).json(r);
+  });
+  app.get('/api/commands', guard, (_req, res) => {
+    if (!d.commands) throw new HttpError(404, 'NOT_FOUND', 'no commands in this server');
+    res.json({ commands: d.commands.list() });
+  });
+  app.post('/api/command', guard, async (req, res) => {
+    if (!d.commands) throw new HttpError(404, 'NOT_FOUND', 'no commands in this server');
+    const text = (req.body as { text?: unknown } | undefined)?.text;
+    if (typeof text !== 'string' || !text.trim() || text.length > 500) throw new HttpError(400, 'BAD_BODY', 'text must be a command such as /pnl 30d');
+    const r = await d.commands.run(text);
+    res.json({ html: r?.html ?? null });
+  });
+  app.get('/api/journal', guard, (req, res) => {
+    if (!d.journal) throw new HttpError(404, 'NOT_FOUND', 'no journal in this server');
+    const q = String(req.query.days ?? '7');
+    const days = q === 'all' ? null : Number(q);
+    if (days !== null && (!Number.isSafeInteger(days) || days < 1 || days > 3650)) throw new HttpError(400, 'BAD_QUERY', 'days must be 1-3650 or all');
+    res.json(d.journal(days));
   });
 
   app.get('/stream', guard, (_req, res) => d.hub.attach(res));

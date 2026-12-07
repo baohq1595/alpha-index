@@ -1459,6 +1459,39 @@ Telegram (the only Approve path) is blocked on the work laptop.
   paper fill, open-trade lines, close. On the scratch DB BTC was not in `perp_core` (no universe rows), so the
   0.5 venue multiplier and the `perp_all` slippage applied and a 2% stop failed `COST_TOO_HIGH`.
 
+### Web inbox, commands and journal (owner request, 7 Dec)
+
+The owner asked for a page to review trades, and for everything Telegram shows to be visible on the web desk too.
+Telegram is blocked on the work laptop, so until now the alerts, cards, briefs and `/pnl` never reached the owner here.
+
+- **Finding:** the alert queue was only created when Telegram connected. With `NOTIFIERS=` every alert (risk-state
+  changes, broker errors, guardian, briefs, audits, cards waiting for Approve) was dropped.
+- **Web inbox:** a `WebInbox` notifier (`apps/server/src/inbox.ts`) stores every message in `inbox` (trading 0007:
+  severity, key, HTML, the card chart PNG, the buttons, and the reply to a button pressed on the web) and pushes it as
+  an SSE `inbox` event. The alert queue now always starts with it; Telegram joins the same queue when it connects, so
+  both get the same messages under the same cooldowns.
+- **Same commands:** the router is built per channel (`buildRouter('telegram' | 'web')`, same handlers).
+  `POST /api/command {text}` runs any command as the owner (`/status`, `/pos`, `/pnl 30d`, `/scorecard`, `/brief`,
+  `/plan SYM`, `/audit SYM`, `/remember`, `/memory`, `/halt`, `/resume`, `/panic`); `GET /api/commands` lists them.
+  A card button pressed in the inbox (`POST /api/inbox/:id/press`, only the row's own button data) goes through the
+  `callback` handler, so Approve records the `web` channel and runs the same TTL, drift and risk checks.
+- **Inbox page** (header: Chart · Inbox · Journal · Scorecard · Testnet): one-tap `/status /pos /pnl /scorecard
+  /brief /memory`, a command box for the rest (`/panic`, `/halt`, `/resume` ask first), and the messages newest
+  first, rendered from Telegram's HTML subset (`telegramHtml.ts` keeps b/i/u/s/code/pre/a and escapes the rest), with
+  card charts and working buttons. The tab shows how many cards wait for Approve, else how many messages are new.
+- **Journal page:** `GET /api/journal?days=7|30|90|all` (`journalView`, `packages/plan/src/journal-view.ts`): the
+  `/pnl` summary, net R and USD per source (strategy version, `ticket`, `chat`, `owner`), and every closed trade with
+  entry and exit, costs in USD and R, worst and best point (MAE/MFE), waiting cost, exit reason and plan followed.
+  The page adds win rate, average win and loss, net R per trade, and "What to look at" (`journalReview.ts`):
+  winners given back (+1R then a loss), winners that nearly stopped out (−0.8R first), profit left on the table
+  (exit 1R or more below the best point), what costs take and whether they flip the sign, closes by hand against
+  trades that ran their plan, waiting cost, and one trade carrying the window. A fact highlights its trades.
+- **Checked:** HTTP tests (inbox paging, image, press 200/409, commands, journal window), inbox repo and notifier,
+  command parsing, `journalView` on a `/plan` card trade and a closed ticket trade, sanitizer and review tests.
+  Scratch server (port 8791, own DATA_DIR): brief in the inbox at startup, `/status` `/pos` `/pnl 30d` `/plan`
+  from the command bar, a ticket trade placed and closed then shown in the Journal, a test card's Approve answered
+  through the desk's handler ("Unknown card", nothing traded), an audit reply pushed live without a reload.
+
 ### Candle patterns (WP-51, R4)
 
 - **Stored, not hashed.** `ta_frames.patterns_json` (market 0004) holds the sorted `CDL*` names the worker returns.

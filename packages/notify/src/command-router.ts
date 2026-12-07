@@ -68,6 +68,11 @@ export class CommandRouter {
     return ['<b>Commands</b>', ...lines].join('\n');
   }
 
+  /** The owner's commands with their descriptions, for the web desk's command bar (button callbacks left out). */
+  commands(): Array<{ name: string; description: string }> {
+    return [...this.routes.entries()].filter(([name]) => name !== 'callback').map(([name, r]) => ({ name, description: r.description })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   private refuse(cmd: InboundCommand, reason: string): null {
     this.o.log?.warn({ command: cmd.command, userId: cmd.userId, chatId: cmd.chatId, isGroup: cmd.isGroup, reason }, 'command refused');
     return null;

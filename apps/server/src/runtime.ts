@@ -3,16 +3,16 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
-  type CommandReply, type InboundCommand, type MarketEvent, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
+  type CommandReply, type InboundCommand, type MarketEvent, type Notifier, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
 } from '@alpha/core';
-import { AuditRepo, BriefRepo, CardRepo, ChatRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
+import { AuditRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { alphaAlert, CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, runAlphaWatch, type FeedKind } from '@alpha/marketdata';
 import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
-import { accountNumbers, openTradesView, deskCommands, parseCardButton, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
+import { accountNumbers, journalView, openTradesView, deskCommands, parseCardButton, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { AddressBudgetWatch, HL_RECONCILE_MS, HyperliquidVenueData, hyperliquidCapabilities } from '@alpha/adapter-venue-hyperliquid';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
@@ -28,6 +28,7 @@ import { testnetRunner } from './testnet-runs.ts';
 import { hyperliquidLive, liveExecution, runHyperliquidGuard, runLiveGuard } from './live-desk.ts';
 import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
+import { parseCommandText, webCommand, WebInbox } from './inbox.ts';
 import { depthStats } from './depth.ts';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
@@ -146,7 +147,10 @@ export function createRuntime(cfg: Config, deps: {
   const marks = new Map<InstrumentId, { price: Decimal; ts: number }>();
   const timers: NodeJS.Timeout[] = [];
   const venues = new Map<string, VenueRt>();
-  let alerts: AlertQueue | undefined;
+  // every message to the owner goes to the web inbox; Telegram joins the queue once it connects (startNotifier)
+  const inboxRepo = new InboxRepo(trading.db);
+  const notifiers: Notifier[] = [new WebInbox(inboxRepo, clock, (row) => hub.emit('inbox', row))];
+  const alerts: AlertQueue | undefined = new AlertQueue({ notifiers, clock, log });
   let notifierStop: (() => Promise<void>) | undefined;
   let notifierRetry: NodeJS.Timeout | undefined;
   let server: Server | undefined;
@@ -807,8 +811,8 @@ export function createRuntime(cfg: Config, deps: {
    * /plan and the card buttons over the desks: `/plan SYMBOL` goes to the first desk, `/plan venue:SYMBOL` (e.g.
    * `/plan hyperliquid:ETH`) to that venue's desk; a button goes to the desk of its card's venue.
    */
-  function telegramDeskCommands(first: Desk) {
-    const byVenue = new Map([...desks].map(([v, d]) => [v, deskCommands(d.plan, v, 'telegram', (i) => market.instrument(i as InstrumentId))]));
+  function chatDeskCommands(first: Desk, channel: 'telegram' | 'web') {
+    const byVenue = new Map([...desks].map(([v, d]) => [v, deskCommands(d.plan, v, channel, (i) => market.instrument(i as InstrumentId))]));
     const fallback = byVenue.get(first.venue)!;
     return {
       plan: async (cmd: InboundCommand): Promise<CommandReply | null> => {
@@ -828,10 +832,13 @@ export function createRuntime(cfg: Config, deps: {
     };
   }
 
-  async function startNotifier(): Promise<void> {
-    if (!cfg.NOTIFIERS.includes('telegram') || !cfg.TELEGRAM_BOT_TOKEN || !cfg.OWNER_TELEGRAM_USER_ID) return;
-    const notifier = createTelegramNotifier({ token: cfg.TELEGRAM_BOT_TOKEN, ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, allowedChatIds: cfg.TELEGRAM_ALLOWED_CHAT_IDS, clock, log });
-    const router = new CommandRouter({ ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, log });
+  /**
+   * The owner's commands (/status, /pnl, /pos, /plan, the card buttons …) for one chat channel: Telegram, and the web
+   * desk's command bar and inbox buttons (POST /api/command, /api/inbox/:id/press). Same handlers, so the web shows
+   * what Telegram shows; `channel` is what the approvals table records for a card button.
+   */
+  function buildRouter(channel: 'telegram' | 'web', ownerUserId: number): CommandRouter {
+    const router = new CommandRouter({ ownerUserId, log });
     const provider = {
       status: async (): Promise<StatusSnapshot> => {
         const desk = primary();
@@ -878,7 +885,7 @@ export function createRuntime(cfg: Config, deps: {
     }, 'bull, bear and judge on a symbol\'s plan view');
     const desk = primary();
     if (desk) {
-      const c = telegramDeskCommands(desk);
+      const c = chatDeskCommands(desk, channel);
       const s = desk.store;
       const live = [...desks.values()].some((d) => d.reconcile);
       const sc = stateCommands({ sources: desk.sources, store: s, now: () => clock.now(), mode: cfg.MODE, broker: allBrokers, ...(live ? { reconcile: reconcileAll } : {}) });
@@ -888,6 +895,13 @@ export function createRuntime(cfg: Config, deps: {
       router.on('pnl', async (cmd) => ({ html: pnlHtml(pnlSummary(s, clock.now(), pnlWindow(cmd.args)), cfg.MODE) }), 'net PnL in R and USD with fees, slippage, funding [7d|30d|all]');
       router.on('plan', c.plan, 'plan card for a symbol, sent with Approve / Reject (paper)').on('callback', c.callback);
     }
+    return router;
+  }
+
+  async function startNotifier(): Promise<void> {
+    if (!cfg.NOTIFIERS.includes('telegram') || !cfg.TELEGRAM_BOT_TOKEN || !cfg.OWNER_TELEGRAM_USER_ID) return;
+    const notifier = createTelegramNotifier({ token: cfg.TELEGRAM_BOT_TOKEN, ownerUserId: cfg.OWNER_TELEGRAM_USER_ID, allowedChatIds: cfg.TELEGRAM_ALLOWED_CHAT_IDS, clock, log });
+    const router = buildRouter('telegram', cfg.OWNER_TELEGRAM_USER_ID);
     notifier.onCommand(router.handle);
     notifierStop = async () => { if (notifierRetry) clearTimeout(notifierRetry); await notifier.stop(); };
     // A chat service that cannot be reached (blocked network, outage) must never stop the desk: log, show it in
@@ -896,7 +910,7 @@ export function createRuntime(cfg: Config, deps: {
       activeJobs.add('notifier');
       try {
         await notifier.start();
-        alerts = new AlertQueue({ notifiers: [notifier], clock, log });
+        notifiers.push(notifier);
         trading.jobOk('notifier', clock.now());
       } catch (err) {
         const delay = Math.min(NOTIFIER_RETRY_MAX_MS, NOTIFIER_RETRY_MS * 2 ** attempt);
@@ -947,16 +961,42 @@ export function createRuntime(cfg: Config, deps: {
       timers.push(setInterval(() => void loop(), LOOP_MS), setInterval(() => void depthSync(), DEPTH_SAMPLE_MS), setInterval(() => void derivSync(), venues.values().next().value?.data.schedule.oiSyncMs ?? 300_000));
       await startNotifier();
       const first = primary();
+      // the web desk runs the same commands as Telegram, as the owner
+      const webOwner = cfg.OWNER_TELEGRAM_USER_ID ?? 0;
+      const webRouter = buildRouter('web', webOwner);
+      const runWeb = (command: string, args: string) => webRouter.handle(webCommand(webOwner, command, args, clock.now()));
       const app = createApp({
         mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },
         ...(deps.webDist ? { webDist: deps.webDist } : {}),
+        inbox: {
+          list: (limit, before) => inboxRepo.list(limit, before),
+          image: (id) => inboxRepo.image(id),
+          press: async (id, data) => {
+            const row = inboxRepo.get(id);
+            if (!row || !row.buttons.some((b) => b.data === data)) return { ok: false, html: 'Unknown button.' };
+            if (row.answeredAt !== null) return { ok: false, html: row.answerHtml ?? 'Already answered.' };
+            const html = (await runWeb('callback', data))?.html ?? 'Done.';
+            inboxRepo.answer(id, clock.now(), html);
+            hub.emit('inbox-answer', { id, html });
+            return { ok: true, html };
+          },
+        },
+        commands: {
+          list: () => webRouter.commands(),
+          run: async (text) => {
+            const c = parseCommandText(text);
+            if (!c || c.command === 'callback') return { html: 'Not a command. Try /help.' };
+            return runWeb(c.command, c.args);
+          },
+        },
         ...(deps.repoRoot ? { testnet: testnetRunner({ repoRoot: deps.repoRoot, log, now: () => clock.now() }) } : {}),
         ...(first ? {
           panic: (actor: string) => panic({ sources: first.sources, store: first.store, broker: allBrokers, now: () => clock.now() }, actor),
           desk: ticketDesk(first),
+          journal: (days: number | null) => journalView(first.store, cardRepo, clock.now(), days),
         } : {}),
       });
       const [host, port] = [cfg.HTTP_BIND.slice(0, cfg.HTTP_BIND.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(cfg.HTTP_BIND.slice(cfg.HTTP_BIND.lastIndexOf(':') + 1))];

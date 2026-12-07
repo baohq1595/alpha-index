@@ -7,7 +7,7 @@ import { buildLevels } from '@alpha/analysis';
 import { overlay, snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
 import { capabilities } from '../../broker/test/helpers.ts';
-import { type ContextSources, cardHtml, deskCommands, journalClosedTrades, positionsHtml, riskStateTick, stateCommands, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
+import { type ContextSources, cardHtml, deskCommands, journalClosedTrades, journalView, positionsHtml, riskStateTick, stateCommands, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
 
 const VENUE = 'binance-usdm';
 const BTC_ID = 'binance-usdm:BTCUSDT' as InstrumentId;
@@ -285,6 +285,13 @@ describe('Telegram paper approvals', () => {
     expect(p.netUsd).toBeCloseTo(t.netPnl!.toNumber(), 6);
     expect(p.feesUsd).toBeCloseTo(t.feeEntry!.plus(t.feeExit!).toNumber(), 6);
     expect(p.delayCostR).toBeCloseTo(t.delayCostR!, 6);
+    // the web journal: the same trade with its source and journal fields
+    const v = journalView(s.store, s.cards, s.clock.now(), 7);
+    expect(v.summary).toEqual(p);
+    expect(v.trades).toHaveLength(1);
+    expect(v.trades[0]).toMatchObject({ id: tradeId, source: t.familyVersionId, exitReason: 'owner', followedPlan: false, delayCostR: t.delayCostR, maeR: t.maeR, mfeR: t.mfeR });
+    expect(v.trades[0]!.netUsd).toBeCloseTo(t.netPnl!.toNumber(), 9);
+    expect(v.bySource).toEqual([{ source: t.familyVersionId, trades: 1, netR: t.netR, netUsd: t.netPnl!.toNumber(), wins: t.netR! > 0 ? 1 : 0 }]);
     const html = pnlHtml(p, 'paper');
     expect(html).toContain('1 closed trade');
     expect(html).toContain('Plan followed on 0 of 1');
@@ -724,6 +731,21 @@ describe('web trade ticket', () => {
     const again = await s.desk.placeTicket(tickets(px));
     expect(again.ok).toBe(false);
     expect(again.codes).toContain('POSITION_OPEN');
+  }, 60_000);
+
+  it('a closed ticket trade reaches the web journal as source ticket', async () => {
+    const { s, px } = await ready();
+    const q = s.desk.previewTicket(tickets(px));
+    const r = await s.desk.placeTicket(tickets(px), q.entry);
+    expect(r.ok).toBe(true);
+    await s.at(s.clock.now() + 3_600_000, px.mul(1.01));
+    await s.broker.closeTrade(r.tradeId!, 'owner');
+    await s.broker.idle();
+    journalClosedTrades({ store: s.store, cards: s.cards, market: s.market });
+    const v = journalView(s.store, s.cards, s.clock.now(), null);
+    expect(v.trades.map((t) => [t.id, t.source, t.exitReason])).toEqual([[r.tradeId, 'ticket', 'owner']]);
+    expect(v.bySource.map((x) => x.source)).toEqual(['ticket']);
+    expect(v.summary.days).toBeNull();
   }, 60_000);
 
   it('place refuses when the price moved more than the drift limit since the preview, and stores no card', async () => {
