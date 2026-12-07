@@ -423,6 +423,7 @@ Python (3.12, pandas, scipy) from `scripts/`, in order:
 | `11_price_action.py a` / `b` | `tables/pa_signal_info.csv`, `pa_signal_splits.csv` (what pattern_4h's signals predict), `pa_textbook.csv` (pin bar and engulfing, textbook execution, placebo) | 11 |
 | `12_timeframe_costs.py` | `tables/timeframe_costs.csv` (ATR % and cost per R on 15m/1h/4h/1d) | 12 |
 | `13_ytc_book.py` | `tables/ytc_setups.csv`, `ytc_portfolios.csv`, `data/evaluation/family-gate-2026-12/ytc_trades.parquet` (book setups by situation, routed portfolios) | 12 |
+| `14_limit_entries.py` | `tables/limit_entries.csv` (fill rate, adverse selection), `limit_entries_portfolio.csv` | 13 |
 
 Data facts quoted in section 3 can be checked with:
 
@@ -694,3 +695,60 @@ DSR uses N = 12, which counts every configuration scored in this section plus tr
      backfill).
   3. A limit-order execution study for trend entries: same signal, entries worked as limits for the next 1–2 days,
      the book's "wholesale" entry. Zero signal trials, only an execution change.
+
+## 13. Limit-order ("wholesale") entries for trend@1.0.0 (added 7 Dec 2026)
+
+The question: trend buys the breakout at the next open, which Beggs calls a late, retail entry. Do resting limit
+orders do better? The same signals are used throughout; only the execution changes. Research only:
+`scripts/14_limit_entries.py`.
+
+**Variants**, all fixed before the run:
+- Buy limit at the signal close minus 0.25, 0.5 or 1.0 ATR, valid 24 h, skipped if not filled.
+- Buy limit at the broken channel level (the book's breakout-pullback entry), valid 72 h.
+- Limit at 0.5 ATR, else market at the next open.
+
+**Fill model:**
+- A limit fills only when a 1h bar trades 5 bps through it; a touch is not a fill.
+- Limit fills pay the maker fee with no slippage.
+- Stop and trail are as trend@1.0.0, measured from the fill.
+
+### 13.1 The fills pick the losers
+
+Per signal (`tables/limit_entries.csv`). Every signal is also scored with a market entry, so the misses can be judged:
+
+| Variant | Fill rate | Filled signals, R at market entry | Missed signals, R at market entry | Entry + exit cost |
+|---------|-----------|-----------------------------------|-----------------------------------|-------------------|
+| market | 100% | +0.006 | — | 0.010 R |
+| limit at close − 0.25 ATR, 1 day | 71% | −0.073 | +0.197 | 0.006 R |
+| limit at close − 0.5 ATR, 1 day | 49% | −0.145 | +0.154 | 0.006 R |
+| limit at close − 1.0 ATR, 1 day | 21% | −0.261 | +0.077 | 0.007 R |
+| limit at the broken level, 3 days | 67% | −0.180 | +0.382 | 0.006 R |
+
+- **Strong adverse selection.** A limit fills when the breakout comes back, and those are the breakouts that fail.
+  The breakouts that never come back are the winners, and a limit misses them.
+- **On daily bars the cost saving is tiny:** 0.004 R a trade (0.010 → 0.006). It cannot pay for missing the
+  runaways.
+- The per-signal means are low because trend fires again every day it stays beyond the channel. The portfolio below
+  takes one position per coin.
+
+### 13.2 Portfolios
+
+Net R per trade and annual Sharpe. The crowded gate + K 4 column is the trend@1.1.0 setting (median of 20 tie-break
+orders). DSR uses N = 17 (`tables/limit_entries_portfolio.csv`).
+
+| Variant | Plain: 2021–23 | Plain: 2024–26 | Plain: Sharpe | Crowded + K4: 2021–23 | Crowded + K4: 2024–26 | Crowded + K4: Sharpe |
+|---------|----------------|----------------|---------------|-----------------------|-----------------------|----------------------|
+| market (trend@1.0.0) | +0.094 | +0.102 | 0.34 | +0.177 | +0.348 | 0.86 |
+| limit 0.25 ATR, 1 day | +0.117 | +0.015 | 0.23 | +0.288 | +0.210 | 0.84 |
+| limit 0.5 ATR, 1 day | +0.221 | −0.001 | 0.33 | +0.258 | +0.164 | 0.69 |
+| limit at the broken level, 3 days | +0.157 | −0.006 | 0.27 | +0.255 | +0.150 | 0.74 |
+| limit 0.5 ATR, else market | +0.128 | +0.038 | 0.29 | +0.212 | +0.137 | 0.64 |
+| limit 1.0 ATR, 1 day | +0.233 | +0.017 | 0.31 | +0.317 | −0.017 | 0.37 |
+
+- **No limit variant beats market entries over the whole period**, plain or under trend@1.1.0's gate and cap.
+- **Limits look better in 2021–23 and fail in 2024–26.** 2024–26 has been the stronger trend period, so missing
+  the runaways cost the most there.
+- **Decision: keep market entries for trend.** The book's wholesale entry fits fading trapped traders. It does not
+  fit a breakout strategy, whose edge is the moves that never come back.
+- **For 15m/1h trading:** limits cut costs to 0.03 R, but they bring the same adverse selection. That only helps a
+  signal that has an edge before costs, and none of the candle signals tested in sections 11–12 does.

@@ -57,7 +57,8 @@ TRAIL = 3.0
 
 # ---------------------------------------------------------------- trade manager (two parts, 1h-path fills)
 def manage(s: Series, d0: int, j0: int | None, px: float, stop: float, sg: float, t1: float | None, t2: float | None,
-           trail2: bool, time_stop: int | None, lenient: bool, to_ms: int, atr_trail: float = TRAIL):
+           trail2: bool, time_stop: int | None, lenient: bool, to_ms: int, atr_trail: float = TRAIL,
+           entry_maker: bool = False):
     """run a position opened in daily bar d0 (1h index j0 of the fill; None = the bar's open) to its exit.
     Parts: half 1 to t1 (if t1), half 2 to t2 or trail; with no t1 the whole position is one part (trail/t2)."""
     dist = sg * (px - stop)
@@ -140,12 +141,12 @@ def manage(s: Series, d0: int, j0: int | None, px: float, stop: float, sg: float
     if not exits:
         return None
     opened = int(s.p_ot[j0]) if j0 is not None else int(s.ot[d0])
-    ef = px * (1 + sg * SLIP)
+    ef = px if entry_maker else px * (1 + sg * SLIP)  # a resting limit entry: maker fee, no slippage
     gross = fee = slip = 0.0
     for w, xp, at, maker, _ in exits:
         xf = xp if maker else xp * (1 - sg * SLIP)
         gross += w * sg * (xp - px)
-        fee += w * (FEE_TAKER * ef + (FEE_MAKER if maker else FEE_TAKER) * xf)
+        fee += w * ((FEE_MAKER if entry_maker else FEE_TAKER) * ef + (FEE_MAKER if maker else FEE_TAKER) * xf)
         slip += w * (abs(ef - px) + abs(xf - xp))
     fnd = 0.0
     for w, xp, at, maker, _ in exits:
