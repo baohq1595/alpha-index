@@ -536,8 +536,9 @@ Full table: `tables/pa_textbook.csv`.
     already earns.
   - Its edge over the placebo is +0.06 R gross.
   - A big up bar that swallows the previous bar is close to a one-bar breakout, so it is likely to overlap with trend.
-- **Waiting for confirmation helps slightly everywhere** (+0.02 R net). It misses about 30% of signals, and those
-  are mostly losers. Beggs makes this point too: enter by stop order past the trapped traders, not at market.
+- **Waiting for confirmation helps slightly** (about +0.02 R net in three of the four rows, +0.006 for daily pin
+  bars). The stop order does not fill on about 30% of signals. Beggs makes this point too: enter by stop order past
+  the trapped traders, not at market.
 
 ### 11.5 Why we cannot make it work: the five reasons
 
