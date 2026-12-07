@@ -31,6 +31,11 @@ export const REJECT_CODES = [
   'LOSS_LIMIT_WEEKLY', // realised + open loss this ISO week at the limit
   'TURNOVER_CAP', // too many new live entries today
   'ACCOUNT_MODE', // live perps need isolated margin, one-way mode, multi-assets off
+  'ATTN_CHASE', // new long within 24 h of a Blow-off or Pump-risk radar label (owner decision: hard block, no override)
+  'ATTN_UNSHORTABLE', // new long on a coin that cannot be shorted (spot-only, Alpha) within 24 h of a radar event
+  'ATTN_DEPTH_CAP', // notional above 5% of the ±2% book depth on a radar coin
+  'ATTN_SQUEEZE', // new short while funding is already at or below -0.10%/8h on a radar coin
+  'ATTN_SHORT_STOP', // short stop below the recent spike high + 0.5 ATR
 ] as const;
 export type RejectCode = (typeof REJECT_CODES)[number];
 
@@ -50,6 +55,8 @@ export interface RiskDraft {
   } | null;
   /** 'owner': the owner asked for this card (/plan) and approves it, so the family's status does not gate it */
   draftedBy?: 'rule' | 'owner';
+  /** a cap on risk % for this draft (a manual ticket opened from a radar Watch row: 0.25), with the reason */
+  riskCap?: { pct: number; reason: string };
   broker: 'paper' | 'live';
   /** the template's median hold, for expected funding */
   medianHoldHours: number;
@@ -94,6 +101,23 @@ export interface RiskMarket {
   brackets: LeverageBracket[];
   /** how far past its trigger a stop may fill, % of the trigger (Hyperliquid market triggers: 10); 0 = no gap */
   stopFillGapPct: number;
+  /** attention radar facts for this coin (null or absent: not a radar coin, no radar rule applies) */
+  attention?: AttentionRisk | null;
+}
+
+/** The radar's protection facts (docs/plans/attention-radar.md section 4), gathered by the caller. */
+export interface AttentionRisk {
+  /** ATTN_CHASE in force: the label behind it and when it ends */
+  chase: { label: string; eventId: string; until: number } | null;
+  /** a radar event on a coin that cannot be shorted, and when the long block ends */
+  unshortable: { eventId: string; until: number } | null;
+  /** quote depth within ±2% of mid (both sides), USD; null = unknown */
+  depth2PctUsd: number | null;
+  depth2MaxShare: number;
+  /** no new short at or below this funding per 8 h */
+  squeezeFunding8h: number;
+  /** a short's stop must be at or above this (recent spike high + 0.5 ATR); null = no recent spike */
+  shortStopMin: Decimal | null;
 }
 
 export interface OpenPosition {
@@ -120,7 +144,7 @@ export interface RiskAccount {
 }
 
 export interface Multiplier {
-  name: 'venue' | 'family' | 'drawdown' | 'volatility' | 'crowding' | 'stop_gap';
+  name: 'venue' | 'family' | 'drawdown' | 'volatility' | 'crowding' | 'stop_gap' | 'radar_cap';
   value: number;
 }
 

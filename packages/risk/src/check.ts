@@ -5,6 +5,7 @@ import { D, floorToStep } from '@alpha/core';
 import type { Multiplier, PlanCard, Rejection, RiskInput, RiskResult } from './types.ts';
 
 const isMajor = (canonical: string, majors: readonly string[]) => majors.includes(canonical.toUpperCase());
+const utc = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 /**
  * Lowest leverage whose margin fits the free balance: L = max(1, ceil(notional / availableMargin)), capped by the
@@ -58,6 +59,15 @@ export function checkDraft(i: RiskInput): RiskResult {
   if (m.delistNotice) fail('EVENT_DELIST_NOTICE', 'a delisting notice is out');
   if (long && m.unlockPct30d !== null && m.unlockPct30d > c.maxUnlockPct) fail('EVENT_UNLOCK', `unlock of ${m.unlockPct30d}% of supply within 30 days`);
 
+  // 3b. attention radar (every draft source: family cards, the web ticket, the copilot's drafts)
+  const at = m.attention;
+  if (at) {
+    if (long && at.chase && at.chase.until > m.t) fail('ATTN_CHASE', `${at.chase.label} on the radar (${at.chase.eventId}): no new long until ${utc(at.chase.until)}`);
+    if (long && at.unshortable && at.unshortable.until > m.t) fail('ATTN_UNSHORTABLE', `radar event ${at.unshortable.eventId} on a coin that cannot be shorted: no new long until ${utc(at.unshortable.until)}`);
+    if (!long && perp && m.fundingRate8h <= at.squeezeFunding8h) fail('ATTN_SQUEEZE', `funding ${(m.fundingRate8h * 100).toFixed(3)}%/8h: shorts already pay hard (limit ${(at.squeezeFunding8h * 100).toFixed(2)}%)`);
+    if (!long && at.shortStopMin && d.stop.lt(at.shortStopMin)) fail('ATTN_SHORT_STOP', `stop ${d.stop} is inside the spike: put it at or above ${at.shortStopMin} (spike high + 0.5 ATR)`);
+  }
+
   // 4. freshness
   if (m.staleFeeds.length) fail('STALE_FEED', `stale: ${m.staleFeeds.join(', ')}`);
   // one position per instrument (the backtest's rule; adding to a position is not a planned entry)
@@ -100,6 +110,11 @@ export function checkDraft(i: RiskInput): RiskResult {
     const worstPct = plannedPct * worstDist.div(dist).toNumber();
     if (worstPct > c.maxWorstLossPct) mult.push({ name: 'stop_gap', value: c.maxWorstLossPct / worstPct });
   }
+  // a manual ticket from a radar Watch row is capped (0.25% by owner decision); the cap only ever lowers the risk
+  if (d.riskCap) {
+    const before = Math.min(c.baseRiskPct, c.maxRiskPct) * mult.reduce((p, x) => p * x.value, 1);
+    if (before > d.riskCap.pct) mult.push({ name: 'radar_cap', value: d.riskCap.pct / before });
+  }
   const riskPct = Math.min(c.baseRiskPct, c.maxRiskPct) * mult.reduce((p, x) => p * x.value, 1);
 
   // 6. cost: fees and slippage both ways, funding over the median hold (a funding credit is not counted on)
@@ -128,6 +143,9 @@ export function checkDraft(i: RiskInput): RiskResult {
     else {
       const depth = long ? m.depth1Pct.asks : m.depth1Pct.bids;
       if (notional.gt(depth.mul(c.maxBookShare))) fail('LIQ_BOOK_SHARE', `notional ${notional.toFixed(0)} > ${c.maxBookShare * 100}% of ${depth.toFixed(0)} depth within 1%`);
+    }
+    if (at && at.depth2PctUsd !== null && notional.toNumber() > at.depth2PctUsd * at.depth2MaxShare) {
+      fail('ATTN_DEPTH_CAP', `notional ${notional.toFixed(0)} > ${at.depth2MaxShare * 100}% of ${Math.round(at.depth2PctUsd)} depth within ±2%`);
     }
 
     // 9. heat: same direction, beta-weighted with beta floored at 1; unknown beta counts as config.unknownBeta

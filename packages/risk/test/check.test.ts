@@ -46,6 +46,7 @@ describe('checkDraft', () => {
   });
 
   // one draft per code, each failing for exactly the reason named
+  const noAttn = { chase: null, unshortable: null, depth2PctUsd: null, depth2MaxShare: 0.05, squeezeFunding8h: -0.001, shortStopMin: null };
   const cases: Array<[RejectCode, Parameters<typeof input>[0]]> = [
     ['STATE_HALTED', { account: { state: 'HALTED' } }],
     ['STATE_REDUCING', { account: { state: 'REDUCING' } }],
@@ -73,6 +74,11 @@ describe('checkDraft', () => {
     ['FAMILY_VENUE_GATE', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false, venueGatePass: false } } }],
     ['TURNOVER_CAP', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { newLiveEntriesToday: 6 } }],
     ['ACCOUNT_MODE', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { mode: { margin: 'cross', positionMode: 'one_way', multiAssets: false } } }],
+    ['ATTN_CHASE', { market: { attention: { ...noAttn, chase: { label: 'Blow-off', eventId: 'att_1', until: Date.UTC(2026, 11, 2) } } } }],
+    ['ATTN_UNSHORTABLE', { market: { attention: { ...noAttn, unshortable: { eventId: 'att_1', until: Date.UTC(2026, 11, 2) } } } }],
+    ['ATTN_DEPTH_CAP', { market: { attention: { ...noAttn, depth2PctUsd: 10_000 } } }],
+    ['ATTN_SQUEEZE', { draft: { side: 'short', stop: D(103_000), medianHoldHours: 8 }, market: { fundingRate8h: -0.0015, attention: noAttn } }],
+    ['ATTN_SHORT_STOP', { draft: { side: 'short', stop: D(103_000) }, market: { attention: { ...noAttn, shortStopMin: D(105_000) } } }],
   ];
   it.each(cases)('rejects with %s', (code, o) => {
     const r = checkDraft(input(o));

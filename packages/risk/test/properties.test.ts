@@ -114,7 +114,9 @@ describe('risk engine properties', () => {
     }
     expect(ok).toBeGreaterThan(200); // at least 5% of draws are approved (about 8% at this seed)
     // every code but the ones tied to fixed fixture parts (stale feeds, unlocks, brackets, live account mode, turnover, venue gate)
-    const fixed = new Set(['FAMILY_VENUE_GATE', 'STALE_FEED', 'EVENT_UNLOCK', 'LEV_NO_BRACKET', 'ACCOUNT_MODE', 'TURNOVER_CAP', 'POSITION_OPEN']);
+    const fixed = new Set(['FAMILY_VENUE_GATE', 'STALE_FEED', 'EVENT_UNLOCK', 'LEV_NO_BRACKET', 'ACCOUNT_MODE', 'TURNOVER_CAP', 'POSITION_OPEN',
+      // radar rules: the generator draws no radar facts; packages/risk/test/attention.test.ts covers them
+      'ATTN_CHASE', 'ATTN_UNSHORTABLE', 'ATTN_DEPTH_CAP', 'ATTN_SQUEEZE', 'ATTN_SHORT_STOP']);
     for (const code of REJECT_CODES.filter((x) => !fixed.has(x))) {
       expect(seen.get(code) ?? 0, code).toBeGreaterThan(10);
     }
