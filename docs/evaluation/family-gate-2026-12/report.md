@@ -582,3 +582,113 @@ Not a new version now (this evaluation registers none); a candidate for the plan
 - **Cheaper first check (zero trials, research only):** run 11_price_action with the book's two setups at ranked
   daily zones and measure gross edge over the placebo. If it does not clear 0.08 R gross on 4h, do not build the
   family.
+
+## 12. The book's setups, each used in its own market situation (added 7 Dec 2026)
+
+The owner asked for more than trend@1.0.0: several strategies, each traded only in the situation it suits, to make
+more money. That is the book's own design. Beggs assigns each setup to an environment (p.250–255). Research only:
+`scripts/12_timeframe_costs.py`, `scripts/13_ytc_book.py`. No version registered.
+
+### 12.1 Why not 15m or 1h
+
+A structural stop is about 1 ATR of the trading timeframe. One round trip costs 0.24% with taker fees and slippage
+(`tables/timeframe_costs.csv`, top-30 coins, 2024–26):
+
+| Trading TF | ATR(14), % of price | Cost per trade, 1-ATR stop | All-maker cost (limit in and out) |
+|------------|---------------------|----------------------------|-----------------------------------|
+| 15m (one week of data) | 0.72% | 0.33 R | 0.06 R |
+| 1h | 1.16% | 0.21 R | 0.03 R |
+| 4h | 2.39% | 0.10 R | 0.02 R |
+| 1d | 6.28% | 0.04 R | 0.01 R |
+
+- Every candle edge we measured is 0–0.06 R gross (section 11). On 1h, costs alone are 0.21 R.
+- Beggs says the same: higher costs need higher timeframes. A 6-pip swing against a 2-pip spread is not a business
+  (p.454).
+- The weekly candle (htf_candle) has the opposite problem: few signals, all at the same Sunday close.
+- **Trading TF chosen: 1d**, with fills and stops on the 1h path. That is the book's daily / 4h / 1h set moved up
+  one step for costs.
+- **The one lever for lower timeframes is limit orders.** Limits in and out cut 1h costs to 0.03 R. Beggs's own
+  entries are limits at a stall. It needs a fill model that handles missed fills and adverse selection; not tested
+  here.
+
+### 12.2 What was built
+
+All rules were fixed from the book before any run. The script's docstring has every number.
+- **Situation**, from 2-bar swing pivots usable 2 bars later:
+  - up = higher highs and higher lows;
+  - down = the mirror;
+  - range = anything else.
+- **Setups**, each long and short:
+
+| Setup | Situation it is allowed in (book) | Rule in brief |
+|-------|-----------------------------------|---------------|
+| breakout | any | trend@1.0.0 |
+| bpb | with trend | first pullback after a trend@1.0.0 breakout; stop order at the high of the last down-close bar; stop under the pullback; trail 3 ATR |
+| pb | with trend | pullback after the leg high that holds above the last swing low; stop order at the last down-close bar's high; T1 = leg high; skip if reward to T1 < risk |
+| tst | range | weak approach into range support; stop order at the test bar's high; T1 = range middle, T2 = range top |
+| bof | range, or uptrend at a swing low | close below the last swing low, back above within 3 bars; stop order at that bar's high; T1 = last swing high |
+
+- **Management:** two halves. Half 1 exits at T1 and half 2 then moves to breakeven. Time stop after 10 bars without
+  progress. Stop 0.25 ATR beyond the structure.
+- **Validation:** the trade manager re-runs trend@1.0.0 exactly (982 trades, +0.098 R).
+
+### 12.3 Results: each setup on its own, split by situation and period
+
+Each candidate signal is scored alone, with no portfolio interaction (`tables/ytc_setups.csv`). Net R per trade:
+
+| Setup | Situation | 2021–23 n | 2021–23 | 2024–26 n | 2024–26 | Gross R (2024–26) |
+|-------|-----------|-----------|---------|-----------|---------|-------------------|
+| pb | with trend | 1,028 | −0.174 (t −3.7) | 1,988 | −0.105 (t −2.5) | −0.080 |
+| tst | range | 795 | −0.117 (t −2.5) | 1,445 | −0.080 (t −2.2) | −0.046 |
+| bof | with trend | 192 | −0.191 (t −2.4) | 395 | −0.016 | +0.007 |
+| bof | range | 436 | +0.020 | 828 | +0.020 | +0.053 |
+| bpb | with trend | 371 | +0.018 | 366 | +0.058 (t 0.6) | +0.085 |
+| bpb | range | 301 | +0.045 | 289 | −0.252 (t −2.9) | −0.230 |
+
+- **The mechanical book loses before costs, not because of them.**
+  - pb loses −0.08 to −0.15 R gross. Costs are only 0.025 R on daily.
+  - 58% of pb trades hit the full stop and 27% reach T1, so expectancy is about −0.2 R.
+  - Stops just under the pullback are too tight for daily altcoin pullbacks. Beggs notes 65–75% retracements are
+    normal in volatile trends. Where the stop goes is a judgement call in the book, so this is the discretionary
+    layer at work.
+- **Only bpb with the trend and bof in a range are positive in both periods.** Both are under +0.06 R with t < 1:
+  no proven edge.
+- **Choosing cells from 2021–23 does not carry forward.**
+  - Six cells were positive in 2021–23. Out of sample (2024–26), three of them turned negative.
+  - The six together averaged −0.030 R a trade out of sample (candidate level, n weighted).
+
+### 12.4 Results: routed portfolios against trend
+
+One position per coin across setups; entries in fill order. K = 4 is the heat cap (median of 20 tie-break orders).
+DSR uses N = 12, which counts every configuration scored in this section plus trend's two earlier trials
+(`tables/ytc_portfolios.csv`).
+
+| Portfolio | Cap | n | R per trade 2021–23 | R per trade 2024–26 | Annual Sharpe (all) |
+|-----------|-----|---|---------------------|---------------------|---------------------|
+| trend + crowded gate | K 4 | 280 | +0.176 | +0.335 | 0.86 |
+| trend + crowded gate | none | 815 | +0.153 | +0.182 | 0.55 |
+| trend@1.0.0 | K 4 | 330 | +0.120 | +0.218 | 0.63 |
+| trend@1.0.0 | none | 982 | +0.094 | +0.102 | 0.34 |
+| book routing + trend, crowded gate | K 4 | 1,088 | −0.055 | +0.036 | −0.07 |
+| book routing + crowded gate | none | 4,793 | −0.109 | −0.001 | −0.21 |
+| book routing, all setups | none | 5,477 | −0.118 | −0.055 | −0.41 |
+
+- **Adding the book's setups to trend makes it worse.** They lose on their own. They also take the coin's slot, and
+  under the heat cap they take a slot that a trend trade would have used.
+- **The situation rule that does earn money is a market-level one:** no new longs when the market is crowded, plus
+  the heat cap. It is positive in both periods, the best in 2024–26, and is the trend@1.1.0 candidate from section 8.
+
+### 12.5 What this means for "different strategies for different situations"
+
+- **The idea is right, but the switch has to use information the strategies don't already have.** What worked here:
+  - market breadth (crowded or not);
+  - how many correlated positions are already open.
+  Single-coin swing structure did not.
+- **Price-action setups made mechanical are a different, losing strategy on daily alts.** The book's claim is that
+  the edge is the trader's read. This test is consistent with that claim and cannot settle it either way.
+- **Next candidates with a real chance:**
+  1. trend@1.1.0 (crowded gate + heat cap). Already planned.
+  2. A second stream that is not price on the same coins: funding or open-interest positioning (oi_spike after the OI
+     backfill).
+  3. A limit-order execution study for trend entries: same signal, entries worked as limits for the next 1–2 days,
+     the book's "wholesale" entry. Zero signal trials, only an execution change.
