@@ -1,0 +1,7 @@
+side,fbucket,n,mean,sum
+long,low funding,185,0.1447,26.7612
+long,mid,181,0.0715,12.9439
+long,high funding,163,0.0109,1.7800
+short,low funding,179,0.1244,22.2761
+short,mid,165,0.1444,23.8234
+short,high funding,96,0.0099,0.9537

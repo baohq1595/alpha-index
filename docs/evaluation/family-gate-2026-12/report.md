@@ -424,6 +424,11 @@ Python (3.12, pandas, scipy) from `scripts/`, in order:
 | `12_timeframe_costs.py` | `tables/timeframe_costs.csv` (ATR % and cost per R on 15m/1h/4h/1d) | 12 |
 | `13_ytc_book.py` | `tables/ytc_setups.csv`, `ytc_portfolios.csv`, `data/evaluation/family-gate-2026-12/ytc_trades.parquet` (book setups by situation, routed portfolios) | 12 |
 | `14_limit_entries.py` | `tables/limit_entries.csv` (fill rate, adverse selection), `limit_entries_portfolio.csv` | 13 |
+| `15_oi_download.py download` / `parse` | `data/raw/binance_metrics/` (archive zips), `data/evaluation/family-gate-2026-12/oi_1h.parquet` | 14 |
+| `16_funding.py` | `tables/funding_deciles.csv`, `funding_trend_filter.csv`, `funding_stream.csv` | 14 |
+| `17_trend_funding_filter.py` | `tables/trend_funding_filter_portfolio.csv` | 14 |
+| `18_oi.py` (`b` skips part A) | `tables/oi_spike_asregistered.csv`, `oi_information.csv`, `oi_trend_split.csv` | 14 |
+| `19_retail_contrarian.py` | `tables/retail_contrarian.csv` | 14 |
 
 Data facts quoted in section 3 can be checked with:
 
@@ -752,3 +757,123 @@ orders). DSR uses N = 17 (`tables/limit_entries_portfolio.csv`).
   fit a breakout strategy, whose edge is the moves that never come back.
 - **For 15m/1h trading:** limits cut costs to 0.03 R, but they bring the same adverse selection. That only helps a
   signal that has an edge before costs, and none of the candle signals tested in sections 11–12 does.
+
+## 14. Funding and open-interest streams (added 7 Dec 2026)
+
+Goal: a second money stream that does not read price on the same coins, so it diversifies trend. Research only.
+
+**Data.**
+- **Funding:** from market.db (perp_core, 2021–26).
+- **Open interest and positioning:** downloaded from Binance's public archive for the frozen top-30 list
+  (`scripts/15_oi_download.py`):
+  - 44,882 daily files, 545 MB in `data/raw/binance_metrics`, git-ignored; nothing written to market.db;
+  - 5-minute open interest, top-trader and all-account long/short ratios, and taker buy/sell ratio;
+  - kept as hourly data in `oi_1h.parquet`;
+  - coverage: alts from Dec 2021, BTC from 2021-01.
+- **Trial count:** every configuration scored in sections 12–14 counts, so DSR uses N up to 20.
+
+### 14.1 Funding (`scripts/16_funding.py`, `17_trend_funding_filter.py`)
+
+- **Fading the crowd on funding has no edge.** Each day the stream shorted the top funding decile and bought the
+  bottom one, holding 3 days: −0.002 R a trade in both periods (`tables/funding_stream.csv`).
+- The funding deciles show no steady pattern. The top decile is below the market in 2021–23 and above it in 2024–26
+  (`tables/funding_deciles.csv`).
+- **As a trend filter, it helps.** Trend signals whose coin has 3-day funding in the market's top third earn about
+  zero in both periods (`tables/funding_trend_filter.csv`):
+
+| trend + crowded gate | 2021–23 | 2024–26 |
+|----------------------|---------|---------|
+| Top-third funding at signal | +0.018 R (n 108) | +0.082 R (n 90) |
+| Other signals | +0.197 R (n 312) | +0.211 R (n 302) |
+
+| Portfolio (K 4, median of 20 orders) | Annual Sharpe | R per trade | Sum R | DSR at N 19 |
+|--------------------------------------|---------------|-------------|-------|-------------|
+| trend + crowded gate | 0.86 | +0.255 | +71 | 0.61 |
+| trend + crowded gate + funding filter | 1.05 | +0.331 | +83 | 0.75 |
+
+- The filter was found on the same data it is scored on.
+- Its story for shorts is weak: shorting a coin with high funding should be good, yet those shorts also earned
+  about zero.
+- Better used as a shadow log than as a new version now.
+
+### 14.2 oi_spike@1.0.0 as registered (`scripts/18_oi.py`, part A)
+
+1,153 trades on the top-30 coins, 1h bars, 2 ATR stop, 2 R target (`tables/oi_spike_asregistered.csv`):
+
+| Regime | 2021–23 n | 2021–23 R/trade | 2024–26 n | 2024–26 R/trade |
+|--------|-----------|-----------------|-----------|-----------------|
+| spot_led_build (long) | 525 | −0.116 | 441 | −0.016 |
+| short_squeeze_fuel (long) | 101 | −0.034 | 58 | +0.043 |
+| crowded_long_trap (short) | 0 | — | 28 | −0.033 |
+| all | 626 | −0.103 | 527 | −0.010 |
+
+- **Gross edge is about zero (+0.002 R); costs are 0.062 R.** This is the 1h cost problem from section 12.1.
+- **Verdict: retire oi_spike@1.0.0 on this universe.** It was designed for low caps (perp_all), which the owner's
+  top-30 data scope leaves out. A low-cap test needs a wider download.
+
+### 14.3 What positioning predicts (`scripts/18_oi.py`, parts B and C)
+
+Each coin is compared with its own last 90 days. The table shows the directional move over the next 7 days, in
+daily ATR (`tables/oi_information.csv`):
+
+| Feature (quintile 1 → 5) | 2021–23 | 2024–26 | Consistent? |
+|--------------------------|---------|---------|-------------|
+| All-account long/short ratio (mostly retail) | +0.32 → −0.19 | +0.35 → +0.04 | **yes: when retail is unusually short the coin rises** |
+| Top-trader position ratio | U-shaped | rises with the ratio | no |
+| Taker buy/sell ratio | mixed | mixed | no |
+| OI change over 3 days | flat | rises with OI | no |
+
+- **The retail effect is not momentum in disguise.** It holds within every recent-price bucket in both periods.
+  When retail is unusually short (z < −1), the next 7 days average +0.43 / +0.14 / +0.38 ATR in down / flat / up
+  markets (2021–23) and +0.28 / +0.26 / +0.46 (2024–26). The normal level is −0.01 to +0.21.
+- **Trend breakouts on a big OI build are the weakest.** trend@1.0.0 trades on the top-30 coins
+  (`tables/oi_trend_split.csv`):
+  - OI up > 5% over 3 days at the signal: −0.145 / +0.071 R (n 69 / 135).
+  - OI flat: +0.333 / +0.329 R (n 46 / 94).
+  - Small samples, but this is the same crowding story as funding and breadth.
+
+### 14.4 Retail-contrarian stream (`scripts/19_retail_contrarian.py`, one trial)
+
+**Rule**, fixed from 14.3 before the run:
+- Long at the next open when the coin's all-account long/short ratio is more than 1 SD below its 90-day mean.
+- 3 ATR stop; exit after 7 days; long only.
+- Top-30 coins that have daily frames (27).
+
+| Config | Period | n | R/trade | t | Annual Sharpe | DSR (N 20) |
+|--------|--------|---|---------|---|---------------|------------|
+| plain | 2022–23 | 514 | +0.111 | 2.9 | 1.05 | — |
+| plain | 2024–26 | 1,263 | +0.055 | 2.5 | 0.79 | — |
+| plain | all | 1,777 | +0.071 | 3.7 | 0.86 | 0.59 |
+| K 4 | all | 862 | +0.070 | 2.4 | 0.76 | 0.50 |
+
+- **By year:** −6, +63, +62, +7 and +0 R (2022–2026). **The edge was in 2023–24 and has faded to about zero in
+  2025–26.**
+- **Broad, not one coin:** 20 of 27 coins are positive. The largest is XLM at +18 R.
+- **It diversifies trend.** Correlation of daily returns with trend + crowded gate + K 4 is 0.17. The two combined
+  at equal risk per trade (from Mar 2022, when the ratio's z-score exists):
+
+| Period | trend + crowded + K4 Sharpe | retail K4 Sharpe | Combined Sharpe | Combined DSR (N 20) |
+|--------|-----------------------------|------------------|-----------------|---------------------|
+| 2022–23 | 1.18 | 1.19 | 1.49 | 0.53 |
+| 2024–26 | 1.15 | 0.75 | 1.23 | 0.64 |
+| all | 1.16 | 0.86 | **1.32** | 0.86 |
+
+### 14.5 Verdict and plan
+
+| Item | Verdict |
+|------|---------|
+| Funding fade stream | Drop: no edge |
+| oi_spike@1.0.0 | Retire on top-30; a low-cap test needs a perp_all OI download |
+| Funding top-third filter on trend | Shadow-log on paper; no version yet |
+| OI build at breakout as a trend filter | Shadow-log; samples too small |
+| Retail-contrarian stream | The best diversifier found. Positive in both periods and broad across coins, but it faded to zero in 2025–26. Paper or shadow first |
+| trend@1.1.0 (crowded gate + heat cap) | Still the first thing to promote |
+
+- **None of these passes DSR at the honest trial count.** The combined trend + retail portfolio reaches 0.86. A
+  higher in-sample Sharpe will not fix this; forward evidence will.
+- **Proposed next step:**
+  1. Run trend@1.1.0 on paper.
+  2. Run the retail-contrarian rule as a paper family, `retail_ls@1.0.0`, with the parameters above. It is its own
+     family, so its ledger N is 1, but this report's N of 20 is the honest count.
+  3. Log the two trend filters (funding top third, OI build > 5%) as shadow fields on every trend signal.
+  4. Judge all three after 3 months on paper.

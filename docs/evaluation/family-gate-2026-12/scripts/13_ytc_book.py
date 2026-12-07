@@ -58,7 +58,7 @@ TRAIL = 3.0
 # ---------------------------------------------------------------- trade manager (two parts, 1h-path fills)
 def manage(s: Series, d0: int, j0: int | None, px: float, stop: float, sg: float, t1: float | None, t2: float | None,
            trail2: bool, time_stop: int | None, lenient: bool, to_ms: int, atr_trail: float = TRAIL,
-           entry_maker: bool = False):
+           entry_maker: bool = False, max_bars: int | None = None):
     """run a position opened in daily bar d0 (1h index j0 of the fill; None = the bar's open) to its exit.
     Parts: half 1 to t1 (if t1), half 2 to t2 or trail; with no t1 the whole position is one part (trail/t2)."""
     dist = sg * (px - stop)
@@ -121,6 +121,10 @@ def manage(s: Series, d0: int, j0: int | None, px: float, stop: float, sg: float
                 close_part(p, close, s.ct[d], False, "delisting")
             break
         if time_stop is not None and not t1_hit and d - d0 + 1 >= time_stop and sg * (close - px) < 0.5 * dist:
+            for p in live:
+                close_part(p, close, s.ct[d], False, "time")
+            break
+        if max_bars is not None and d - d0 + 1 >= max_bars:
             for p in live:
                 close_part(p, close, s.ct[d], False, "time")
             break
