@@ -431,6 +431,7 @@ Python (3.12, pandas, scipy) from `scripts/`, in order:
 | `19_retail_contrarian.py` | `tables/retail_contrarian.csv` | 14 |
 | `20_backfill_long_short.py` | market.db `long_short_ratio` (writes the live DB; owner OK 7 Dec) | 15 |
 | `21_retail_ls_parity.py` | `tables/retail_ls_parity.csv` | 15 |
+| `22_two_week_review.py` | `tables/two_week_bands.csv`; the 21 Dec review | 16 |
 
 Data facts quoted in section 3 can be checked with:
 
@@ -934,3 +935,59 @@ exit manager and the placebo simulator.
 - The effect on a 90-day z-score is small, but it is not zero.
 
 **Judge after 3 months on paper:** trend@1.1.0, retail_ls@1.0.0, and the shadow filters.
+
+## 16. Two-week checkpoint, 21 Dec 2026 (owner, 7 Dec: results in 2 weeks, not 3 months)
+
+**What two weeks can and cannot show.**
+- retail_ls makes about 14 trades in two weeks. Its net R per trade has a standard deviation of 0.73, so after 14
+  trades the mean is known to about ±0.19 R. The edge being tested is +0.045 R.
+- Three months (about 90 trades) gives ±0.08 R, which is not enough either. A t of 2 at +0.045 R needs about 1,000
+  trades.
+- So neither checkpoint can prove an edge. Two weeks can show whether paper behaves like the backtest. The rules below
+  are fixed now, before any paper trade.
+
+**Bands** (`scripts/22_two_week_review.py bands`, `tables/two_week_bands.csv`):
+- One window per start day from 2024-01-01: the trades opened in the window, valued at its last daily close. Open
+  trades are marked to that close, net of entry costs.
+- Source runs:
+  - retail_ls: §15.
+  - trend@1.1.0: `pnpm backtest -- --family trend@1.1.0 --from 2021-03-01 --to 2026-12-06`. 813 trades, +0.174 R,
+    95% CI of the mean +0.058 to +0.298, Sharpe 0.58. The gate fails on DSR: 0.805 at n_trials 2.
+
+| Family | Measure | 5th pct | Median | 95th pct |
+|--------|---------|--------:|-------:|---------:|
+| retail_ls@1.0.0 | trades opened | 2 | 11 | 23 |
+| retail_ls@1.0.0 | sum of R | −5.4 | −0.1 | +6.9 |
+| trend@1.1.0 | trades opened | 0 | 4 | 16 |
+| trend@1.1.0 | sum of R | −2.9 | 0.0 | +7.2 |
+
+- The backtests ignore the risk engine. Live, both families share these limits:
+  - 0.5% risk per trade;
+  - a 3% heat cap, about 6 open trades;
+  - 6 new entries a day;
+  - loss stops at 3 R a day and 6 R a week.
+- So paper will take fewer trades than the bands show. A trade count below the band is expected, not a failure.
+
+**The review on 21 Dec:**
+1. Replay the window on stored data with the same code:
+
+       pnpm backtest -- --family <version> --from 2026-12-07 --to 2026-12-21
+
+2. Run the review against that replay:
+
+       python 22_two_week_review.py review <version> <paper start> 2026-12-21 <replay run dir>
+
+   The paper starts are trend@1.1.0 2026-12-07T08:28 and retail_ls@1.0.0 2026-12-07T09:02.
+
+**Rules, per family.**
+
+| Check | Pass | If it fails |
+|-------|------|-------------|
+| Signal parity: live signals vs the replay's | Equal | A plumbing bug. Find and fix it before anything else counts. Allowed difference: retail_ls days with z within 0.05 of −1, because the live scan sees 23 of 24 hours (§15). |
+| Entry slippage, median | ≤ 14 bps (2× the 7 bps model) | The backtest costs are too low. Re-cost before trusting any result. |
+| Sum of R | ≥ the 5th percentile | Pause the family and look for what differs from the backtest. |
+
+- A sum above the 95th percentile promotes nothing. The promotion gate still needs DSR ≥ 0.95, and only more trades
+  can give that.
+- Smoke test on 7 Dec, using trend@1.0.0's open BCH short: −0.15 R at the 6 Dec close, and 1.2 bps entry slippage
+  against the 7 bps model.

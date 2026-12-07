@@ -1797,6 +1797,14 @@ Telegram is blocked on the work laptop, so until now the alerts, cards, briefs a
 - **Live timing.** Samples arrive 10-15 min after their timestamp, so the 00:00:15 scan sees 23 of the day's 24 hours.
 - **Status: on paper since 7 Dec 2026, 09:02 UTC** (owner decision), beside trend@1.1.0. At the 6 Dec close 8 of the
   30 perp_core coins were at z <= -1 (DOGE -2.93 lowest); the first live scan is the 8 Dec 00:00 UTC close.
+- **Two-week checkpoint, 21 Dec 2026** (owner: results in 2 weeks, not 3 months). The pass/fail rules are fixed in
+  [`report.md`](evaluation/family-gate-2026-12/report.md) §16 for trend@1.1.0 and retail_ls@1.0.0:
+  - signal parity with a replay of the same days;
+  - median entry slippage at most 14 bps;
+  - the sum of R at or above the backtest's two-week 5th percentile, otherwise pause and investigate.
+
+  Two weeks cannot prove an edge: about 14 trades, ±0.19 R. It shows whether paper matches the backtest. The heat cap
+  (about 6 open trades shared) means fewer trades than the backtest bands. Script: `scripts/22_two_week_review.py`.
 - **Test flake (open).** `pnpm test` intermittently ends with vitest's `Timeout calling "onTaskUpdate"` after every
   test passed (3 of 5 runs on 7 Dec). Long synchronous SQLite tests block the worker's RPC; not a test failure.
 
