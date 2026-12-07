@@ -1814,6 +1814,9 @@ AR-5 (live-only collectors), AR-8 (event study) and AR-9 (radar families) are no
 - **AR-2 features:** worker op `attention`, version **`radar@1.0.0`**. **Deviation:** the plan said bump the worker to
   `analysis@1.1.0`; a separate op and version keeps every stored `analysis@1.0.0` frame valid. RVOL, same-hour RVOL,
   trade-count and average-trade ratios, taker share, move in ATR (ATR of the previous bar), Donchian position, wicks.
+  Attention run (1h, added before release, still `radar@1.0.0`): bars since the current run of hot hours began
+  (same-hour RVOL >= 4, up to 3 quiet hours inside, 240 bars max), the open of its first hour, change since, off the
+  run's high. The web shows it as "Attention started" and as the age on each list row: the "new or late?" question.
 - **AR-3/AR-4 job and labels** (`packages/radar`): band once per UTC day with the $4M/$120M hysteresis; every 1h and
   1d close the job fetches candles, OI, funding and depth for each member (4 at a time) and stores a frame; an event
   when RVOL is >= 4 (1h same-hour) or >= 3 (1d). Labels in priority order: pump_risk, flush, blow_off, breakout,
@@ -1827,6 +1830,8 @@ AR-5 (live-only collectors), AR-8 (event study) and AR-9 (radar families) are no
   events with 1d and 3d after-moves, and Open ticket. A ticket opened from a Watch row carries `origin
   radar:<event id>` and is capped at 0.25% risk, also on Approve. `GET /api/radar`, `GET /api/radar/:instrument`.
   Before preview and place the server takes a fresh book sample for a coin outside the watch list.
+- **Times:** radar views show GMT+7 like the rest of the desk (data stays UTC). The funding squeeze rule shows only
+  when it applies.
 - **Snapshot:** render 10 adds one attention line (latest event in 24h) to the plan and triage views.
 - **Limits of this build:** USDT-M perps only (spot-only and Alpha rows wait); Candidate needs a radar family, so
   every row is Watch or Blocked for now; the OI stop scale is shown on the ticket facts, not enforced; charts for

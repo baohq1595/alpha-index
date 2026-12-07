@@ -33,6 +33,9 @@ export interface RadarListRow {
   takerShare: number | null;
   oiChgPct24h: number | null;
   funding8h: number | null;
+  /** 1h bars since the attention started (0: no run now); price change since its first hot bar */
+  runBars: number | null;
+  runChgPct: number | null;
   moveAtr: number | null;
   chgPct: number | null;
   mcapUsd: number | null;
@@ -114,7 +117,7 @@ export class RadarView {
         label: (e?.label as AttentionLabel | undefined) ?? null, labelName: e ? LABEL_NAMES[e.label as AttentionLabel] ?? e.label : null,
         event: e ? { id: e.id, closeTime: e.closeTime, tf: e.tf, trigger: e.trigger } : null,
         rvol: v(f, 'rvol'), rvolTod: v(f, 'rvol_tod'), tradesX: v(f, 'trades_x'), avgTradeX: v(f, 'avg_trade_x'), takerShare: v(f, 'taker_share'),
-        oiChgPct24h: v(f, 'oi_chg_24h_pct'), funding8h: v(f, 'funding_8h'), moveAtr: v(f, 'move_atr'), chgPct: v(f, 'chg_pct'),
+        oiChgPct24h: v(f, 'oi_chg_24h_pct'), funding8h: v(f, 'funding_8h'), runBars: v(f, 'run_bars'), runChgPct: v(f, 'run_chg_pct'), moveAtr: v(f, 'move_atr'), chgPct: v(f, 'chg_pct'),
         mcapUsd: v(f, 'mcap_usd'), vol24hUsd: v(f, 'qv_24h'), turnover: v(f, 'turnover_mcap'), costBps: v(f, 'cost_bps'),
         spreadBps: v(f, 'spread_bps'), depth2Usd: v(f, 'depth2_usd'), shortable,
         status: this.status(i, t, shortable, o),

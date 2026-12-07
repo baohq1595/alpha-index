@@ -47,6 +47,7 @@ export interface AnalysisResult {
 export const ATTENTION_FEATURE_KEYS = [
   'rvol', 'rvol_tod', 'trades_x', 'avg_trade_x', 'taker_share', 'move_atr', 'chg_pct', 'donchian',
   'upper_wick', 'lower_wick', 'qv', 'qv_24h', 'trades', 'atr',
+  'run_bars', 'run_start_open', 'run_chg_pct', 'run_off_high_pct',
 ] as const;
 export type AttentionFeatureKey = (typeof ATTENTION_FEATURE_KEYS)[number];
 export type AttentionFeatures = Record<AttentionFeatureKey, number | null>;

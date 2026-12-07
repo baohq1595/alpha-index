@@ -2,7 +2,7 @@
 // is attention, not a trade idea: Status says whether a paper or promoted family has a setup (Candidate), a rule
 // blocks it, or it is only on the Watch list. Click a row to load its chart and the "Why it's on the radar" facts.
 import type { RadarResponse, RadarRow } from '../api/types';
-import { LABEL_CLASS, LABEL_HELP, signedPct, statusClass, statusText, symbolOf, usdShort, x1 } from './radarFormat';
+import { LABEL_CLASS, LABEL_HELP, runAge, signedPct, statusClass, statusText, symbolOf, timeHm, usdShort, x1 } from './radarFormat';
 
 interface Props {
   data: RadarResponse | null;
@@ -12,7 +12,6 @@ interface Props {
   onHide: () => void;
 }
 
-const hhmm = (t: number) => new Date(t + 1).toISOString().slice(11, 16);
 
 export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
   const v = data?.venues[0];
@@ -23,7 +22,7 @@ export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
         <span className="text-xs text-zinc-500" title="Market cap from Binance's own circulating supply x price. Trading data only, no social media.">
           small caps {usdShort(data?.band.enterLo)}–{usdShort(data?.band.enterHi)}
           {v ? ` · ${v.band} in band` : ''}
-          {v?.closeTime ? ` · close ${hhmm(v.closeTime)} UTC` : ''}
+          {v?.closeTime ? ` · close ${timeHm(v.closeTime + 1)}` : ''}
         </span>
         <button onClick={onHide} title="Hide the radar" className="ml-auto rounded border border-zinc-700 px-1.5 text-xs text-zinc-400 hover:bg-zinc-800">◂</button>
       </div>
@@ -52,6 +51,12 @@ export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
               <span className="ml-auto num font-mono text-zinc-200" title="Volume of the last 1h bar vs the median of the same hour over 20 days">{x1(r.rvolTod)}</span>
             </div>
             <div className="mt-0.5 flex items-center gap-2 pl-6 text-[11px] text-zinc-500">
+              <span
+                title="how long the attention has lasted (hot hours, short quiet gaps allowed) and the price change since it started"
+                className={r.runBars !== null && r.runBars > 0 && r.runBars <= 2 ? 'text-emerald-300' : r.runBars !== null && r.runBars >= 12 ? 'text-amber-300' : ''}
+              >
+                {runAge(r.runBars)}{r.runBars ? ` ${signedPct(r.runChgPct)}` : ''}
+              </span>
               <span title="trades vs usual">tr {x1(r.tradesX)}</span>
               <span title="coin open interest change, 24 h">OI {signedPct(r.oiChgPct24h)}</span>
               <span title="price change of the bar">{signedPct(r.chgPct, 1)}</span>

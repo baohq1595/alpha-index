@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { D, type Bar } from '@alpha/core';
+import { ATTENTION_FEATURE_KEYS, D, type Bar } from '@alpha/core';
 import { attentionBarToWire, attentionFromWire, TalibPyEngine, WorkerError } from '../src/index.ts';
 import { loadBars } from './helpers.ts';
 
@@ -46,7 +46,7 @@ describe('radar wire format', () => {
   it('rejects a malformed answer and a close that is not the last bar', () => {
     const req = { instrument: bars[0]!.instrument, tf: '1h' as const, version: VERSION, bars };
     expect(() => attentionFromWire({ version: VERSION, closeTime: 1, features: {} }, req)).toThrow(WorkerError);
-    const features = Object.fromEntries(['rvol', 'rvol_tod', 'trades_x', 'avg_trade_x', 'taker_share', 'move_atr', 'chg_pct', 'donchian', 'upper_wick', 'lower_wick', 'qv', 'qv_24h', 'trades', 'atr'].map((k) => [k, null]));
+    const features = Object.fromEntries(ATTENTION_FEATURE_KEYS.map((k) => [k, null]));
     expect(() => attentionFromWire({ version: VERSION, closeTime: 1, features }, req)).toThrow(/last bar/);
     expect(attentionFromWire({ version: VERSION, closeTime: bars.at(-1)!.closeTime, features }, req).features.rvol).toBeNull();
     expect(() => attentionFromWire({ version: VERSION, closeTime: bars.at(-1)!.closeTime, features: { ...features, rvol: 'x' } }, req)).toThrow(/rvol/);

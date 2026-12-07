@@ -40,12 +40,32 @@ export const LABEL_HELP: Record<string, string> = {
   unusual_volume: 'Volume far above usual for this hour, without one of the patterns above.',
 };
 
-const hhmm = (t: number) => new Date(t).toISOString().slice(11, 16);
+// times show in GMT+7 like the rest of the desk; data stays UTC
+const TZ = 'Asia/Ho_Chi_Minh';
+const hm = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dhm = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dm = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', month: 'short' });
+/** 15:00 GMT+7 */
+export const timeHm = (t: number) => `${hm.format(t)} GMT+7`;
+/** 07 Dec 15:00 GMT+7 */
+export const timeDhm = (t: number) => `${dhm.format(t).replace(',', '')} GMT+7`;
+/** 07 Dec */
+export const dayMonth = (t: number) => dm.format(t);
+
+/** How long an attention run has lasted, from its 1h bar count: 'new' for the first 2 hours, then hours, then days. */
+export function runAge(bars: number | null | undefined): string {
+  if (bars === null || bars === undefined || bars <= 0) return '—';
+  if (bars <= 2) return 'new';
+  return bars < 48 ? `${bars}h` : `${Math.floor(bars / 24)}d`;
+}
+
+/** A price with 5 significant digits, no trailing zeros. */
+export const price = (v: number | null | undefined) => (v === null || v === undefined ? '—' : String(Number(v.toPrecision(5))));
 
 export function statusText(s: RadarStatus | undefined): string {
   if (!s) return '—';
   if (s.kind === 'candidate') return `Candidate · ${s.familyVersion} (${s.familyStatus})`;
-  if (s.kind === 'blocked') return `Blocked${s.longsOnly ? ' (longs)' : ''}: ${s.reason}${s.until ? ` until ${hhmm(s.until)} UTC` : ''}`;
+  if (s.kind === 'blocked') return `Blocked${s.longsOnly ? ' (longs)' : ''}: ${s.reason}${s.until ? ` until ${timeHm(s.until)}` : ''}`;
   return 'Watch';
 }
 

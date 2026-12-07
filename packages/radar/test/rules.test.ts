@@ -5,6 +5,7 @@ import { excludedAsset, floorFailures, label, nextBand, oiStopScale, quantile, r
 const F0: AttentionFeatures = {
   rvol: 1, rvol_tod: 1, trades_x: 1, avg_trade_x: 1, taker_share: 0.5, move_atr: 0.2, chg_pct: 0.1, donchian: 0,
   upper_wick: 0.1, lower_wick: 0.1, qv: 100_000, qv_24h: 5_000_000, trades: 1000, atr: 0.5,
+  run_bars: 0, run_start_open: null, run_chg_pct: null, run_off_high_pct: null,
 };
 export const facts = (o: Partial<RadarFacts> = {}, f: Partial<AttentionFeatures> = {}): RadarFacts => ({
   instrument: 'binance-usdm:XYZUSDT', canonical: 'XYZ', tf: '1h', closeTime: 0, features: { ...F0, ...f }, shortable: true, isAlpha: false,

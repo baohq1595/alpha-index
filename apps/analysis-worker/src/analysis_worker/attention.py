@@ -23,9 +23,15 @@ SPEC: dict[str, Any] = {
     "minBaseline": 10,  # fewer samples than this -> null (not warm yet)
     "atr": 14,  # atr = ATR(14) at the previous bar; move_atr = (close - previous close) / atr
     "donchian": 20,  # +1 close above the previous 20 bars' high, -1 below their low
+    # attention run (1h): the streak of "hot" bars (same-hour RVOL >= runRvol) the current bar belongs to, walking back
+    # and allowing up to runGapBars quiet bars in a row inside it; at most runMaxBars back
+    "runRvol": 4,
+    "runGapBars": 3,
+    "runMaxBars": 240,
 }
 KEYS = ["rvol", "rvol_tod", "trades_x", "avg_trade_x", "taker_share", "move_atr", "chg_pct", "donchian",
-        "upper_wick", "lower_wick", "qv", "qv_24h", "trades", "atr"]
+        "upper_wick", "lower_wick", "qv", "qv_24h", "trades", "atr",
+        "run_bars", "run_start_open", "run_chg_pct", "run_off_high_pct"]
 
 
 def _parse(bars: list[dict[str, Any]], tf: str) -> dict[str, np.ndarray]:
@@ -67,6 +73,36 @@ def _ratio_to_median(x: float, base: np.ndarray) -> float | None:
     return x / m if m > 0 else None
 
 
+def _attention_run(o: np.ndarray, h: np.ndarray, c: np.ndarray, qv: np.ndarray, ot: np.ndarray) -> dict[str, float | None]:
+    """How long the current attention lasted: bars since its first hot bar, the price then, change since, off the high."""
+    idx = {int(t): i for i, t in enumerate(ot)}
+    n = len(c)
+
+    def hot(j: int) -> bool:
+        base = np.array([qv[idx[k]] for k in (int(ot[j]) - d * DAY_MS for d in range(1, SPEC["todDays"] + 1)) if k in idx])
+        r = _ratio_to_median(qv[j], base)
+        return r is not None and r >= SPEC["runRvol"]
+
+    start: int | None = None
+    gap = 0
+    for j in range(n - 1, max(-1, n - 1 - SPEC["runMaxBars"]), -1):
+        if hot(j):
+            start, gap = j, 0
+        else:
+            gap += 1
+            if gap > SPEC["runGapBars"]:
+                break
+    if start is None:
+        return {"run_bars": 0.0, "run_start_open": None, "run_chg_pct": None, "run_off_high_pct": None}
+    hi = float(h[start:].max())
+    return {
+        "run_bars": float(n - start),
+        "run_start_open": num(o[start]),
+        "run_chg_pct": num((c[-1] / o[start] - 1) * 100) if o[start] > 0 else None,
+        "run_off_high_pct": num((c[-1] / hi - 1) * 100) if hi > 0 else None,
+    }
+
+
 def compute_attention(req: dict[str, Any]) -> dict[str, Any]:
     tf = req.get("tf")
     if req.get("version") != VERSION:
@@ -86,6 +122,7 @@ def compute_attention(req: dict[str, Any]) -> dict[str, Any]:
         last24 = ot >= ot[-1] - (24 - 1) * TF_MS["1h"]
         if int(last24.sum()) == 24:
             f["qv_24h"] = num(qv[last24].sum())
+        f.update(_attention_run(o, h, c, qv, ot))
     else:
         f["qv_24h"] = num(qv[-1])
     if math.isfinite(tr[-1]):

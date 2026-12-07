@@ -115,3 +115,28 @@ def test_protocol_op():
     assert r["ok"] is True and r["id"] == 7 and r["result"]["version"] == VERSION
     v = handle(json.dumps({"id": 8, "op": "versions"}))
     assert v["result"]["radar"]["version"] == VERSION and v["result"]["radar"]["spec"]["baselineBars"] == 20
+
+
+def test_attention_run_counts_hot_bars_back_to_the_start_with_short_gaps():
+    n = 600
+    start = n - 17  # 17 hot hours, with two quiet hours inside the run
+    quiet_inside = {n - 6, n - 5}
+    price = lambda i: 10.0 if i < start else 20.0 if i < n - 8 else 15.0  # noqa: E731
+    b = bars(n, qv=lambda i: 100.0 if i < start or i in quiet_inside else 1000.0, close=price)
+    b[start]["open"] = "10.0000"
+    f = compute_attention(req(b))["features"]
+    assert f["run_bars"] == 17
+    assert f["run_start_open"] == 10.0
+    assert f["run_chg_pct"] == pytest.approx(50.0)
+    assert f["run_off_high_pct"] == pytest.approx((15.0 / (20.0 * 1.002) - 1) * 100)
+
+
+def test_attention_run_is_zero_when_quiet_and_null_on_daily_bars():
+    f = compute_attention(req(bars(600)))["features"]
+    assert f["run_bars"] == 0 and f["run_start_open"] is None
+    # a run that ended more than runGapBars ago does not count
+    n = 600
+    f = compute_attention(req(bars(n, qv=lambda i: 1000.0 if n - 12 <= i < n - 5 else 100.0)))["features"]
+    assert f["run_bars"] == 0
+    d = compute_attention(req(bars(60, tf_ms=24 * H), tf="1d"))["features"]
+    assert d["run_bars"] is None

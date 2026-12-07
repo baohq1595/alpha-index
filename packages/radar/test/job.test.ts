@@ -73,6 +73,7 @@ const engine: AnalysisEngine = {
         rvol: x, rvol_tod: r.tf === '1h' ? x : null, trades_x: x, avg_trade_x: 1, taker_share: Number(last.takerBuyQuote) / Number(last.quoteVolume),
         move_atr: x > 2 ? 4 : 0.1, chg_pct: x > 2 ? 12 : 0, donchian: x > 2 ? 1 : 0, upper_wick: 0.2, lower_wick: 0.1,
         qv: Number(last.quoteVolume), qv_24h: 2_400_000, trades: last.trades ?? null, atr: 0.02,
+        run_bars: x > 2 ? 1 : 0, run_start_open: null, run_chg_pct: null, run_off_high_pct: null,
       },
     };
   },

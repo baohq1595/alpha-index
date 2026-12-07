@@ -344,6 +344,8 @@ export interface RadarRow {
   takerShare: number | null;
   oiChgPct24h: number | null;
   funding8h: number | null;
+  runBars: number | null;
+  runChgPct: number | null;
   moveAtr: number | null;
   chgPct: number | null;
   mcapUsd: number | null;

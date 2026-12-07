@@ -80,7 +80,7 @@ function FamilyRow({ f, onChanged }: { f: LedgerFamily; onChanged: () => void })
                   </>
                 )}
               </>
-            ) : <div className="text-zinc-500">No closed trades in this database yet. Paper trades appear here after the daily ledger run (00:10 UTC).</div>}
+            ) : <div className="text-zinc-500">No closed trades in this database yet. Paper trades appear here after the daily ledger run (07:10 GMT+7).</div>}
             {f.status === 'research' && (
               <button onClick={(e) => { e.stopPropagation(); void startPaper(); }} className="mt-3 rounded border border-sky-700 px-2 py-1 text-sky-300 hover:bg-sky-950">
                 Start paper trading

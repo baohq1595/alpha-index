@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { RadarCoin } from '../api/types';
-import { atr, bp, fundingPct, LABEL_CLASS, LABEL_HELP, pct0, signedPct, statusClass, statusText, usdShort, x1 } from './radarFormat';
+import { atr, bp, dayMonth, fundingPct, LABEL_CLASS, LABEL_HELP, pct0, price, runAge, signedPct, statusClass, statusText, timeDhm, usdShort, x1 } from './radarFormat';
 
 interface Props {
   instrument: string;
@@ -13,7 +13,7 @@ interface Props {
   onOpenTicket: (origin: string) => void;
 }
 
-const utc = (t: number) => `${new Date(t).toISOString().slice(5, 16).replace('T', ' ')} UTC`;
+const H = 3_600_000;
 
 function Row({ k, v, hint }: { k: string; v: string; hint?: string }) {
   return (
@@ -21,6 +21,23 @@ function Row({ k, v, hint }: { k: string; v: string; hint?: string }) {
       <span className="text-zinc-500">{k}</span>
       <span className="num font-mono text-zinc-200">{v}</span>
     </div>
+  );
+}
+
+/** Answers "is the attention new or old?": when the current run of hot hours started, the price then, since, off the high. */
+function Run({ bars, start, chg, offHigh, close }: { bars: number | null; start: number | null; chg: number | null; offHigh: number | null; close: number }) {
+  if (bars === null) return null;
+  if (bars === 0) return <Row k="Attention started" v="no run now (this hour is not hot)" />;
+  const since = close + 1 - bars * H;
+  return (
+    <>
+      <Row
+        k="Attention started"
+        v={`${runAge(bars) === 'new' ? 'this hour' : `${runAge(bars)} ago`} · ${timeDhm(since)} · at ${price(start)}`}
+        hint="the first hour of the current run of hot hours (volume 4x+ its usual for that hour; up to 3 quiet hours allowed inside), at most 10 days back"
+      />
+      <Row k="Since then · off the run's high" v={`${signedPct(chg, 1)} · ${signedPct(offHigh, 1)}`} hint="last close vs the open of the first hot hour, and vs the highest price since" />
+    </>
   );
 }
 
@@ -57,8 +74,9 @@ export function RadarFacts({ instrument, epoch, onOpenTicket }: Props) {
 
       {coin.frame && (
         <div>
-          <div className="mb-1 text-zinc-400">Last 1h close {utc(coin.frame.closeTime + 1)}</div>
-          <Row k="Volume vs same hour (20 d)" v={x1(n('rvol_tod'))} hint="this bar's quote volume / median of the same UTC hour over the previous 20 days" />
+          <div className="mb-1 text-zinc-400">Last 1h close {timeDhm(coin.frame.closeTime + 1)}</div>
+          <Run bars={n('run_bars')} start={n('run_start_open')} chg={n('run_chg_pct')} offHigh={n('run_off_high_pct')} close={coin.frame.closeTime} />
+          <Row k="Volume vs same hour (20 d)" v={x1(n('rvol_tod'))} hint="this bar's quote volume / median of the same hour of the day over the previous 20 days" />
           <Row k="Volume vs last 20 bars" v={x1(n('rvol'))} />
           <Row k="Trades vs usual" v={x1(n('trades_x'))} hint="many traders (high) or a few big prints (low, with a high trade size)" />
           <Row k="Average trade size vs usual" v={x1(n('avg_trade_x'))} />
@@ -77,11 +95,13 @@ export function RadarFacts({ instrument, epoch, onOpenTicket }: Props) {
       {p && (
         <div>
           <div className="mb-1 text-zinc-400">Rules on this coin now</div>
-          {p.chase && <div className="text-red-300">No new long until {utc(p.chase.until)} ({p.chase.label}; hard block).</div>}
-          {p.unshortable && <div className="text-red-300">Cannot be shorted: no new long until {utc(p.unshortable.until)}.</div>}
+          {p.chase && <div className="text-red-300">No new long until {timeDhm(p.chase.until)} ({p.chase.label}; hard block).</div>}
+          {p.unshortable && <div className="text-red-300">Cannot be shorted: no new long until {timeDhm(p.unshortable.until)}.</div>}
           {depthCap !== null && <div className="text-zinc-300">Size cap: notional ≤ {usdShort(depthCap)} (5% of the ±2% book).</div>}
           {p.shortStopMin && <div className="text-zinc-300">Shorts: stop at or above {p.shortStopMin} (spike high + 0.5 ATR).</div>}
-          <div className="text-zinc-500">Shorts refused while funding ≤ {(p.squeezeFunding8h * 100).toFixed(2)}%/8h.</div>
+          {n('funding_8h') !== null && n('funding_8h')! <= p.squeezeFunding8h && (
+            <div className="text-red-300">Shorts refused now: funding {fundingPct(n('funding_8h'))}/8h is at or below {fundingPct(p.squeezeFunding8h)} (shorts are crowded, squeeze risk).</div>
+          )}
           {coin.oiStopScale !== undefined && coin.oiStopScale > 1 && <div className="text-zinc-300">Open interest is building: consider a stop {coin.oiStopScale.toFixed(2)}× wider (the size shrinks to keep the risk).</div>}
         </div>
       )}
@@ -104,7 +124,7 @@ export function RadarFacts({ instrument, epoch, onOpenTicket }: Props) {
         {!coin.events?.length && <div className="text-zinc-500">None yet.</div>}
         {coin.events?.map((e) => (
           <div key={e.id} className="flex items-center gap-2 border-b border-zinc-900 py-0.5">
-            <span className="w-24 shrink-0 text-zinc-500">{utc(e.closeTime + 1).slice(0, 11)}</span>
+            <span className="w-24 shrink-0 text-zinc-500">{dayMonth(e.closeTime + 1)} {e.tf}</span>
             <span className={`rounded border px-1 text-[10px] ${LABEL_CLASS[e.label] ?? LABEL_CLASS.unusual_volume}`}>{e.labelName}</span>
             <span className="ml-auto num font-mono" title="close 1 day and 3 days after the event's close">
               +1d {signedPct(e.after1dPct, 1)} · +3d {signedPct(e.after3dPct, 1)}

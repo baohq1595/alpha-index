@@ -11,11 +11,20 @@ describe('radar formatting', () => {
   });
   it('says what a status means', () => {
     expect(statusText({ kind: 'watch' })).toBe('Watch');
-    expect(statusText({ kind: 'blocked', reason: 'chase block after Blow-off', until: Date.UTC(2026, 11, 8, 6), longsOnly: true })).toBe('Blocked (longs): chase block after Blow-off until 06:00 UTC');
+    expect(statusText({ kind: 'blocked', reason: 'chase block after Blow-off', until: Date.UTC(2026, 11, 8, 6), longsOnly: true })).toBe('Blocked (longs): chase block after Blow-off until 13:00 GMT+7');
     expect(statusText({ kind: 'candidate', familyVersion: 'attn_fade@1.0.0', familyStatus: 'paper', signalId: 's' })).toBe('Candidate · attn_fade@1.0.0 (paper)');
   });
   it('a radar ticket carries its origin to the server', () => {
     const f = { ...emptyForm(), origin: 'radar:att_0123456789ab', stop: { mode: 'price' as const, text: '1.1' }, targets: [{ mode: 'price' as const, text: '0.9' }] };
     expect(ticketBody('binance-usdm:XYZUSDT', { ...f, side: 'short' })).toMatchObject({ origin: 'radar:att_0123456789ab' });
+  });
+});
+
+describe('radar times and run age', () => {
+  it('shows GMT+7 and a short run age', async () => {
+    const { timeDhm, runAge, price } = await import('./radarFormat');
+    expect(timeDhm(Date.UTC(2026, 11, 7, 8))).toBe('07 Dec 15:00 GMT+7');
+    expect([runAge(0), runAge(1), runAge(2), runAge(17), runAge(50), runAge(null)]).toEqual(['—', 'new', 'new', '17h', '2d', '—']);
+    expect([price(0.0778123), price(48186.99)]).toEqual(['0.077812', '48187']);
   });
 });
