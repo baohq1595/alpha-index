@@ -50,7 +50,7 @@ export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
               )}
               <span className="ml-auto num font-mono text-zinc-200" title="Volume of the last 1h bar vs the median of the same hour over 20 days">{x1(r.rvolTod)}</span>
             </div>
-            <div className="mt-0.5 flex items-center gap-2 pl-6 text-[11px] text-zinc-500">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 whitespace-nowrap pl-6 text-[11px] text-zinc-500">
               <span
                 title="how long the attention has lasted (hot hours, short quiet gaps allowed) and the price change since it started"
                 className={r.runBars !== null && r.runBars > 0 && r.runBars <= 2 ? 'text-emerald-300' : r.runBars !== null && r.runBars >= 12 ? 'text-amber-300' : ''}
@@ -60,7 +60,7 @@ export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
               <span title="trades vs usual">tr {x1(r.tradesX)}</span>
               <span title="coin open interest change, 24 h">OI {signedPct(r.oiChgPct24h)}</span>
               <span title="price change of the bar">{signedPct(r.chgPct, 1)}</span>
-              <span title="market cap · 24h volume">{usdShort(r.mcapUsd)} · {usdShort(r.vol24hUsd)}</span>
+              <span title="market cap · 24h volume">{usdShort(r.mcapUsd)}·{usdShort(r.vol24hUsd)}</span>
             </div>
             <div className={`pl-6 text-[11px] ${statusClass(r.status)}`}>{statusText(r.status)}</div>
           </button>
