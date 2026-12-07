@@ -426,6 +426,23 @@ describe('exit management', () => {
     expect(closed).toBe(true);
     expect(['stop', 'trail']).toContain(s.store.trade(tradeId!)!.exitReason);
   }, 60_000);
+
+  it('maxHoldBars: exits at market at the close of the n-th bar counting the entry bar (retail_ls\'s 7-day hold)', async () => {
+    const s = setup();
+    const held = { ...trend, exitTemplate: { stop: trend.exitTemplate.stop, atrKey: 'atr20', targets: [], maxHoldBars: 3 } };
+    const { sig, next } = firstLong(s, Date.UTC(2023, 9, 1));
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const { tradeId } = await s.desk.onSignal(sig);
+    const bars = BARS.filter((x) => x.openTime >= next.openTime).slice(0, 3);
+    for (const [k, b] of bars.entries()) {
+      await s.at(b.closeTime + 1_000, b.close);
+      const acts = await manageExits({ market: s.market, store: s.store, broker: s.broker, families: [held] }, '1d', b.closeTime);
+      expect(acts.map((a) => a.action)).toEqual(k < 2 ? [] : ['time_exit']);
+    }
+    const tr = s.store.trade(tradeId!)!;
+    expect([tr.state, tr.exitReason]).toEqual(['closed', 'time']);
+    expect(tr.closedAt! - bars[2]!.closeTime).toBeLessThan(60_000);
+  }, 60_000);
 });
 
 describe('daily and weekly loss stops end to end (R1 exit)', () => {

@@ -429,6 +429,8 @@ Python (3.12, pandas, scipy) from `scripts/`, in order:
 | `17_trend_funding_filter.py` | `tables/trend_funding_filter_portfolio.csv` | 14 |
 | `18_oi.py` (`b` skips part A) | `tables/oi_spike_asregistered.csv`, `oi_information.csv`, `oi_trend_split.csv` | 14 |
 | `19_retail_contrarian.py` | `tables/retail_contrarian.csv` | 14 |
+| `20_backfill_long_short.py` | market.db `long_short_ratio` (writes the live DB; owner OK 7 Dec) | 15 |
+| `21_retail_ls_parity.py` | `tables/retail_ls_parity.csv` | 15 |
 
 Data facts quoted in section 3 can be checked with:
 
@@ -877,3 +879,58 @@ daily ATR (`tables/oi_information.csv`):
      family, so its ledger N is 1, but this report's N of 20 is the honest count.
   3. Log the two trend filters (funding top third, OI build > 5%) as shadow fields on every trend signal.
   4. Judge all three after 3 months on paper.
+
+## 15. retail_ls@1.0.0 as built, and the paper start (added 7 Dec 2026)
+
+The plan in §14.5 is now running:
+- trend@1.1.0 has been on paper since 08:28 UTC; trend@1.0.0 is paused.
+- retail_ls@1.0.0 is built and goes on paper next.
+- The shadow fields ride on every trend@1.1.0 signal.
+
+This section checks that retail_ls as built is the rule §14.4 tested.
+
+**Data.**
+- The long/short ratio is now stored in market.db: table `long_short_ratio`, migration 0006.
+- `scripts/20_backfill_long_short.py` loaded 1.10 M hourly samples for 40 coins from the archive, covering 2021-12 to
+  2026-12-06. Only the last 150 days were downloaded for the 10 perp_core coins outside the top-30 list.
+- The live sync tops it up every 5 minutes.
+- Archive and API agree:
+  - same timestamps, with zero shift; ±5 minutes is 20 times worse;
+  - median difference 0.0004, because the API rounds to 4 decimals.
+
+**Parity with the research rule** (`scripts/21_retail_ls_parity.py`, `tables/retail_ls_parity.csv`):
+- On 4,866 coin-days, the z-score from the TypeScript snapshot equals the research `gls_z` to 2e-12.
+- Every research signal day on a perp_core coin is a runner signal.
+- There are 21 extra runner signals. They fall on 1–5 Dec (past the research data) or on BTC in early October 2025,
+  where the research needed 90 days of candles first.
+
+**Backtest** (`pnpm backtest -- --family retail_ls@1.0.0 --from 2022-03-01 --to 2026-12-06`, point-in-time perp_core):
+
+| Year | Trades | Mean net R |
+|------|-------:|-----------:|
+| 2022 | 157 | −0.039 |
+| 2023 | 175 | +0.211 |
+| 2024 | 184 | +0.109 |
+| 2025 | 334 | −0.003 |
+| 2026 | 369 | +0.012 |
+| All | 1,219 | +0.045 (t 2.1) |
+
+- **The promotion gate fails:**
+  - ci_low −0.004;
+  - DSR 0.584 at n_trials 4. `designTrials` is 4 because four positioning features were looked at.
+- **What passes:** placebo, alpha (+9.7% a year, β 0.22) and 2× costs.
+- **The fade seen in §14.4 is there:** 2025–26 is flat.
+
+**A defect found on the way.** `exitTemplate.maxHoldBars` was declared but ignored by the backtest runner, the paper
+exit manager and the placebo simulator.
+- All three now exit at the close of the n-th bar, counting the entry bar.
+- Before the fix, the placebo held random entries until the stop: placebo mean −0.85 R, a meaningless pass.
+- After the fix, the placebo mean is −0.011 R, and the real mean still ranks first.
+- No earlier family used `maxHoldBars`, so no earlier result changes.
+
+**Live timing.**
+- Binance publishes each 5-minute sample 10–15 minutes after its timestamp.
+- So the scan at 00:00:15 sees 23 of the day's 24 hourly samples. The research used all 24.
+- The effect on a 90-day z-score is small, but it is not zero.
+
+**Judge after 3 months on paper:** trend@1.1.0, retail_ls@1.0.0, and the shadow filters.

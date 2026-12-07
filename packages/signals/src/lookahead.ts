@@ -4,7 +4,7 @@
 //   replay: the whole history, later bars included, is stored first.
 // A family that reads only through the snapshot and ClosedBars gives the same outcomes in both. One that reaches past
 // t (a raw store read, a cached future value) sees nothing in the live run and something in the replay, and differs.
-import type { AnalysisFrame, Candle, FundingRow, InstrumentId, Level, OiRow, StructureEvent, Tf } from '@alpha/core';
+import type { AnalysisFrame, Candle, FundingRow, InstrumentId, Level, LsRow, OiRow, StructureEvent, Tf } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import type { LevelInput } from '@alpha/snapshot';
 import { evaluateFamily, outcomeKey, type EvalSources } from './evaluate.ts';
@@ -25,6 +25,8 @@ export interface HistoryStore {
   oi?: OiRow[];
   /** funding settlements (stored INGEST_LAG_MS after the settlement) */
   funding?: FundingRow[];
+  /** long/short ratio samples (stored as they are published, at ts) */
+  longShort?: LsRow[];
 }
 
 export interface LookaheadCheckOptions {
@@ -75,6 +77,7 @@ export function storeHistory(repo: MarketRepo, h: HistoryStore, version: string)
   repo.appendEvents(h.events, version);
   if (h.oi?.length) repo.insertOi(h.oi);
   for (const r of h.funding ?? []) repo.insertFunding([r], r.fundingTime + INGEST_LAG_MS);
+  if (h.longShort?.length) repo.insertLongShort(h.longShort);
 }
 
 export function checkNoLookahead(o: LookaheadCheckOptions): LookaheadReport {
@@ -101,6 +104,7 @@ export function checkNoLookahead(o: LookaheadCheckOptions): LookaheadReport {
     ...o.history.events.map((e) => ({ at: e.finalAt + INGEST_LAG_MS, put: () => live.appendEvents([e], f.analysisVersion) })),
     ...(o.history.oi ?? []).map((r) => ({ at: r.ts, put: () => live.insertOi([r]) })),
     ...(o.history.funding ?? []).map((r) => ({ at: r.fundingTime + INGEST_LAG_MS, put: () => live.insertFunding([r], r.fundingTime + INGEST_LAG_MS) })),
+    ...(o.history.longShort ?? []).map((r) => ({ at: r.ts, put: () => live.insertLongShort([r]) })),
   ].sort((a, b) => a.at - b.at);
   let next = 0;
   const diffs: string[] = [];

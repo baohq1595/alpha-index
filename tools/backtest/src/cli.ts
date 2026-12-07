@@ -88,7 +88,7 @@ function statsFor(res: BacktestResult, family: SignalFamily<unknown>, market: Ma
     benchmark: `${res.venue}:BTCUSDT` as InstrumentId,
     ...(daily ? {
       placebo: {
-        template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14' },
+        template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14', ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}) },
         analysisVersion: family.analysisVersion, repeats: o.placebo, seed: 1,
         feeRate: taker ? Number(taker.rate) : 0.0005, slipBps: 2 + backtestExtraBps(family.universe as Universe),
       },

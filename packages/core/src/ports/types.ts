@@ -46,6 +46,12 @@ export interface OiRow {
   oiContracts: Decimal;
   oiUsd: Decimal;
 }
+/** One sample of the venue's global long/short account ratio (long accounts / short accounts) of a perp. */
+export interface LsRow {
+  instrument: InstrumentId;
+  ts: number;
+  ratio: number;
+}
 export type BookLevel = readonly [price: Decimal, qty: Decimal];
 export interface Book {
   instrument: InstrumentId;

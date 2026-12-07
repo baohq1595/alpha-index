@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   D, DAY_MS, TF_MS, toCanonical,
-  type AnalysisFrame, type Block, type Candle, type ContextBlockKind, type FundingRow, type Instrument, type InstrumentId, type OiRow,
+  type AnalysisFrame, type Block, type Candle, type ContextBlockKind, type FundingRow, type Instrument, type InstrumentId, type LsRow, type OiRow,
   type StructureEvent, type Tf, type VenueCapabilities, type VenueId,
 } from '@alpha/core';
 import { tx, type Db } from './sqlite.ts';
@@ -207,6 +207,30 @@ export class MarketRepo {
   oiAt(instrument: InstrumentId, t: number): OiRow | undefined {
     const r = this.db.prepare('SELECT * FROM open_interest WHERE instrument_id=? AND ts<=? ORDER BY ts DESC LIMIT 1').get(instrument, t) as Row | undefined;
     return r && { instrument, ts: n(r.ts), oiContracts: D(s(r.oi_contracts)), oiUsd: D(s(r.oi_usd)) };
+  }
+
+  insertLongShort(rows: LsRow[]): void {
+    const ins = this.db.prepare('INSERT OR IGNORE INTO long_short_ratio (instrument_id, ts, ratio) VALUES (?,?,?)');
+    tx(this.db, () => { for (const r of rows) ins.run(r.instrument, r.ts, r.ratio); });
+  }
+
+  /** Timestamp of the newest stored long/short sample, if any. */
+  lastLongShortTs(instrument: InstrumentId): number | undefined {
+    const r = this.db.prepare('SELECT MAX(ts) AS ts FROM long_short_ratio WHERE instrument_id=?').get(instrument) as { ts: number | null };
+    return r.ts ?? undefined;
+  }
+
+  /**
+   * Daily means of the long/short ratio for UTC days whose start is in [fromDay, t], reading samples with ts <= t:
+   * per hour the last sample, then the mean of those hourly values per day (the evaluation's definition, report §14).
+   * `day` is the day's start (UTC ms), oldest first; `last` the newest sample's ts in that day.
+   */
+  longShortDaily(instrument: InstrumentId, fromDay: number, t: number): Array<{ day: number; mean: number; hours: number; last: number }> {
+    // SQLite: with MAX(ts) in the select, the bare `ratio` comes from the row holding that maximum (the hour's last sample)
+    const rows = this.db.prepare(`SELECT h / 24 AS d, AVG(ratio) AS mean, COUNT(*) AS hours, MAX(mts) AS last FROM (
+        SELECT ts / 3600000 AS h, ratio, MAX(ts) AS mts FROM long_short_ratio WHERE instrument_id=? AND ts>=? AND ts<=? GROUP BY h
+      ) GROUP BY d ORDER BY d`).all(instrument, fromDay, t) as Array<{ d: number; mean: number; hours: number; last: number }>;
+    return rows.map((r) => ({ day: r.d * 86_400_000, mean: r.mean, hours: r.hours, last: r.last }));
   }
 
   insertDepthSample(instrument: InstrumentId, ts: number, mid: string, spreadBps: number, d1: string, d2: string): void {

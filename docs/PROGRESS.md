@@ -1770,6 +1770,36 @@ Telegram is blocked on the work laptop, so until now the alerts, cards, briefs a
   "apps/server/src/main.ts"` (S10's stop line) stops both. Stop this desk by its PID. The volatility multiplier (`VOL_MULTIPLIER_FAMILIES`) keys on the family id, so it applies to 1.1.0
   too; the evaluation found it hurts trend (not changed here).
 
+### retail_ls@1.0.0: retail positioning contrarian (evaluation follow-up, 7 Dec)
+
+- **The rule.** Long at the next open when a coin's global long/short ACCOUNT ratio is at least 1 standard deviation
+  below its 90-day mean at the daily close. 3 ATR(20) stop, no target, no trail, exit at the close of the 7th day
+  (`maxHoldBars: 7`). perp_core, long only. `designTrials` 4. Comes after trend in `ALL_FAMILIES`, so trend keeps a
+  coin both want. Evidence: [`report.md`](evaluation/family-gate-2026-12/report.md) §14.4, §15.
+- **Data stream.** Migration 0006 `long_short_ratio`; `LsRow`; optional `VenueData.longShortRatio` (Binance
+  `/futures/data/globalLongShortAccountRatio`, 5-minute samples, the venue keeps 30 days, its own 500-per-5-min
+  bucket; with start and end times the venue returns the window's NEWEST rows, so pages walk backward);
+  `MarketRepo.insertLongShort / lastLongShortTs / longShortDaily`; the deriv-sync job stores samples since the last one;
+  `HistoryStore.longShort` for the lookahead check.
+- **Backfill (owner OK to write the live market.db).** `scripts/20_backfill_long_short.py`: 1.10 M hourly samples,
+  40 coins, 2021-12 to 2026-12-06 from the archive (`data/raw/binance_metrics`). Archive and API agree on timestamps
+  and to 0.0004. All 30 perp_core coins have the 90 days the z-score needs.
+- **Decision: the z-score lives in the snapshot**, a new optional `positioning` block (day, hours, globalLs,
+  globalLsZ90d), next to `deriv.fundingPctile30d`. It is a statistic of a non-price input, not an indicator, and
+  families may not compute it. Mean of each hour's last sample per UTC day; z over the 90 days to date (sample sd);
+  null unless all 90 days have samples.
+- **maxHoldBars was declared but ignored everywhere.** Now the backtest runner, the paper exit manager (`time_exit`,
+  exit reason `time`) and the placebo simulator all exit at the close of the n-th bar counting the entry bar. Without
+  the placebo fix, random entries held to the stop (placebo mean -0.85 R).
+- **Backtest 2022-03 to 2026-12-06:** 1,219 trades, +0.045 R (t 2.1), Sharpe 0.57; gate FAIL (ci_low -0.004,
+  DSR 0.584). Per year: 2023 +0.21, 2024 +0.11, 2025 -0.00, 2026 +0.01. Parity with the research z: 4,866 coin-days
+  equal to 2e-12.
+- **Live timing.** Samples arrive 10-15 min after their timestamp, so the 00:00:15 scan sees 23 of the day's 24 hours.
+- **Status: on paper since 7 Dec 2026, 09:02 UTC** (owner decision), beside trend@1.1.0. At the 6 Dec close 8 of the
+  30 perp_core coins were at z <= -1 (DOGE -2.93 lowest); the first live scan is the 8 Dec 00:00 UTC close.
+- **Test flake (open).** `pnpm test` intermittently ends with vitest's `Timeout calling "onTaskUpdate"` after every
+  test passed (3 of 5 runs on 7 Dec). Long synchronous SQLite tests block the worker's RPC; not a test failure.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and

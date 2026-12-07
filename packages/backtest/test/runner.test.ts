@@ -98,6 +98,20 @@ describe('runBacktest on the paper broker', () => {
     expect(closedBefore(short.trades).length).toBeGreaterThan(5);
   }, 120_000);
 
+  it('maxHoldBars: exits at the close of the n-th bar counting the entry bar, at that close less slippage', async () => {
+    const held = { ...trend, version: 'trend@9.0.0', exitTemplate: { stop: trend.exitTemplate.stop, atrKey: 'atr20', targets: [], maxHoldBars: 3 } };
+    const to = Date.UTC(2023, 11, 31, 23, 59, 59, 999);
+    const res = await run(market({ cut: to }), { family: held, from: Date.UTC(2023, 0, 1), to });
+    const timed = res.trades.filter((t) => t.exitReason === 'time' && t.closedAt < to - DAY);
+    expect(timed.length).toBeGreaterThan(5);
+    for (const t of res.trades) expect(t.closedAt - t.openedAt).toBeLessThan(3 * DAY + 60_000);
+    for (const t of timed) {
+      expect(t.closedAt - (t.openedAt + 3 * DAY - 1)).toBeGreaterThanOrEqual(0);
+      const c = bar(t.instrument.endsWith('BTCUSDT') ? BTC : ETH, t.openedAt + 2 * DAY).close.toNumber();
+      expect(t.exit).toBeCloseTo(t.side === 'long' ? c * 0.9993 : c * 1.0007, 4);
+    }
+  }, 120_000);
+
   it('closes a position at the last bar of a symbol that stops trading', async () => {
     // find an ETH trade in the full run and end ETH's history in the middle of it (a short window around it)
     const eth = full.trades.find((t) => t.instrument.endsWith('ETHUSDT') && t.closedAt - t.openedAt > 10 * DAY)!;

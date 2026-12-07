@@ -1,0 +1,16 @@
+metric,value
+runner_signals,4983.0000
+signals_on_research_coins,4866.0000
+z_abs_diff_median,0.0000
+z_abs_diff_p99,0.0000
+z_abs_diff_max,0.0000
+research_signal_days_in_perp_core,4866.0000
+only_research,0.0000
+only_runner,21.0000
+trades,1219.0000
+mean_net_r_2022,-0.0390
+mean_net_r_2023,0.2110
+mean_net_r_2024,0.1090
+mean_net_r_2025,-0.0030
+mean_net_r_2026,0.0120
+mean_net_r_all,0.0446

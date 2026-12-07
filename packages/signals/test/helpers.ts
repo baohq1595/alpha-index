@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { barOpen, D, ManualClock, TF_MS, type AnalysisFrame, type Candle, type FundingRow, type InstrumentId, type OiRow, type StructureEvent, type StructureKind, type Tf } from '@alpha/core';
+import { barOpen, D, ManualClock, TF_MS, type AnalysisFrame, type Candle, type FundingRow, type InstrumentId, type LsRow, type OiRow, type StructureEvent, type StructureKind, type Tf } from '@alpha/core';
 import { openDb, SignalRepo, type MarketRepo } from '@alpha/db';
 import { AnalysisService, backfillAnalysis } from '@alpha/analysis';
 import { FakeEngine, marketRepo } from '../../analysis/test/helpers.ts';
@@ -184,10 +184,28 @@ export function syntheticDerivs(bars: Candle[]): { oi: OiRow[]; funding: Funding
  * with the daily history around them (confluence too: it reads 4h frames); the 1h OI family gets the ETH 1h recording (fake-engine frames: it reads no
  * frame value but the ATR) with synthetic open interest and funding.
  */
+/**
+ * Hourly long/short ratio samples (at hh:55) over the bars' span: a slow cycle plus hourly wobble, so the 90-day z-score
+ * crosses -1 often. Deterministic test data, not a model of the market.
+ */
+export function syntheticLongShort(bars: Candle[]): LsRow[] {
+  const inst = bars[0]!.instrument;
+  const out: LsRow[] = [];
+  for (let h = Math.floor(bars[0]!.openTime / 3_600_000); h * 3_600_000 <= bars.at(-1)!.closeTime; h++) {
+    const day = h / 24;
+    out.push({ instrument: inst, ts: h * 3_600_000 + 55 * 60_000, ratio: 1.6 + 0.4 * Math.sin(day / 9) + 0.15 * Math.sin(day * 1.7) + 0.05 * Math.sin(h * 0.9) });
+  }
+  return out;
+}
+
 export async function familyHistory(f: SignalFamily<unknown>): Promise<HistoryStore> {
   if (f.id === 'oi_spike') {
     const bars = loadBars('ETHUSDT');
     return { ...(await analysedHistory(bars, ['1h'])), ...syntheticDerivs(bars) };
+  }
+  if (f.id === 'retail_ls') {
+    const h = engineHistory('ETHUSDT', ['1d']);
+    return { ...h, longShort: syntheticLongShort(h.candles) };
   }
   if (f.timeframes.includes('4h') || f.id === 'confluence') return engineHistory('ETHUSDT', ['1d', '4h']);
   if (f.timeframes.includes('1d')) return engineHistory('ETHUSDT', ['1d']);

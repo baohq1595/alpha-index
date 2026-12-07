@@ -1,7 +1,7 @@
 import {
   AppError, createLogger, D, splitInstrumentId, systemClock, TF_MS,
   type Book, type Candle, type Clock, type FundingRow, type Instrument, type InstrumentId, type Logger,
-  type MarketEvent, type MarketTopic, type OiRow, type Tf, type Unsubscribe, type VenueData, type VenueSchedule,
+  type LsRow, type MarketEvent, type MarketTopic, type OiRow, type Tf, type Unsubscribe, type VenueData, type VenueSchedule,
 } from '@alpha/core';
 import { BINANCE_SCHEDULE, DEFAULT_WEIGHT_LIMIT, endpoints, PATHS, VENUE_ID, type BinanceKind, type StreamRoute } from './config.ts';
 import { HttpClient, type FetchFn } from './http.ts';
@@ -34,6 +34,9 @@ const KLINE_WEIGHT: Record<BinanceKind, number> = { usdm: 5, spot: 2 };
 const FUNDING_LIMIT = 1000;
 /** fundingRate and fundingInfo share 500 requests per 5 min per IP on top of request weight. */
 const FUNDING_BUCKET: EndpointBucket = { key: 'funding', limit: 500, windowMs: 300_000 };
+/** /futures/data/* share their own IP limit of 1,000 requests per 5 minutes (Binance docs); 500 leaves room. */
+const FUTURES_DATA_BUCKET: EndpointBucket = { key: 'futures-data', limit: 500, windowMs: 300_000 };
+const LS_LIMIT = 500;
 const DEFAULT_FUNDING_H = 8;
 
 /** Public market data for one Binance market (USDT-M perps or spot) behind the VenueData port. */
@@ -128,6 +131,30 @@ export class BinanceVenueData implements VenueData {
     ]);
     const contracts = D(oi.openInterest);
     return { instrument: i, ts: oi.time, oiContracts: contracts, oiUsd: contracts.mul(D(pi.markPrice)) };
+  }
+
+  /**
+   * 5-minute global long/short account ratio; the venue keeps the last 30 days. With startTime and endTime the venue
+   * returns the NEWEST `limit` rows of the window, so pages walk backward from `to`.
+   */
+  async longShortRatio(i: InstrumentId, from: number, to: number): Promise<LsRow[]> {
+    if (this.kind !== 'usdm') return [];
+    const symbol = this.symbolOf(i);
+    const start = Math.max(from, this.clock.now() - 30 * 86_400_000 + 300_000);
+    const out: LsRow[] = [];
+    let end = to;
+    while (end >= start) {
+      const rows = await this.http.get<Array<{ longShortRatio: string; timestamp: number }>>('/futures/data/globalLongShortAccountRatio',
+        { symbol, period: '5m', startTime: start, endTime: end, limit: LS_LIMIT }, { weight: 1, bucket: FUTURES_DATA_BUCKET });
+      for (const r of rows) {
+        const ratio = Number(r.longShortRatio);
+        if (r.timestamp < start || r.timestamp > end || !(ratio > 0)) continue;
+        out.push({ instrument: i, ts: r.timestamp, ratio });
+      }
+      if (rows.length < LS_LIMIT) break;
+      end = Math.min(...rows.map((r) => r.timestamp)) - 1;
+    }
+    return out.sort((a, b) => a.ts - b.ts);
   }
 
   async book(i: InstrumentId, depth: number): Promise<Book> {

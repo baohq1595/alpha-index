@@ -16,7 +16,8 @@
 //             last bar of a symbol that stops trading → exit at its close ('delisting');
 //             at the close: best close ratchets, trail = best ∓ trailMult × ATR(this close), rounded to the tick
 //             toward the market as the runner sends it; a trail through the
-//             close exits at the close ('trail'), else it becomes the stop
+//             close exits at the close ('trail'), else it becomes the stop;
+//             with maxHoldBars = n, exit at the close of the n-th bar counting the entry bar ('time')
 //   end of the window: exit at the last close ('time')
 //   costs: taker fee on both fills, funding = side × rate × mark / stop distance per settlement held
 import { D, floorToStep, type Decimal, type InstrumentId, type Tf } from '@alpha/core';
@@ -27,6 +28,8 @@ export interface PlaceboTemplate {
   stopAtrMult: number;
   trailAtrMult: number | null;
   atrKey: string;
+  /** the exit template's maxHoldBars (time exit); absent = none */
+  maxHoldBars?: number;
 }
 
 export interface PlaceboOptions {
@@ -194,6 +197,7 @@ export function simulateTrade(
     }
     const close = s.close[d]!;
     if (d === symbolLast && s.closeTime[d]! + o.tfMs <= o.to) return done(close, s.closeTime[d]!, 'delisting', s.closeTime[d]! + 1);
+    if (tpl.maxHoldBars && d - e + 1 >= tpl.maxHoldBars) return done(close, s.closeTime[d]!, 'time', s.closeTime[d]! + 1);
     if (tpl.trailAtrMult !== null) {
       const atr = s.atr[d];
       if (atr !== null && atr !== undefined) {

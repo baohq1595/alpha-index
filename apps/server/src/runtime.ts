@@ -355,6 +355,12 @@ export function createRuntime(cfg: Config, deps: {
           const openedAt = fd?.store.activeTrades(id).find((t) => tradeInstrument(t) === i)?.openedAt;
           if (fd?.paper && openedAt) for (const f of rows) if (f.fundingTime >= openedAt) fd.paper.applyFunding(i, f.rate, f.markPrice ?? marks.get(i)?.price ?? ZERO, f.fundingTime);
           freshness.record(i, 'oi', now);
+          // retail_ls@1.0.0: the global long/short account ratio since the newest stored sample (the venue keeps 30 days)
+          if (v.data.longShortRatio) {
+            const from = (market.lastLongShortTs(i) ?? now - 30 * DAY_MS) + 1;
+            await v.data.longShortRatio(i, from, now).then((ls) => market.insertLongShort(ls))
+              .catch((err) => log.warn({ instrument: i, err: (err as Error).message }, 'deriv-sync: long/short ratio'));
+          }
         }
       });
     }

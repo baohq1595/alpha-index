@@ -25,7 +25,7 @@ export interface FakeFetch {
  * Serves the recorded fixtures with the venue's query semantics (startTime/endTime/limit on open time),
  * so pagination in the adapter runs as it would live. No network.
  */
-export function fixtureFetch(kind: 'usdm' | 'spot', extra: { klines?: Record<string, unknown[][]> } = {}): FakeFetch {
+export function fixtureFetch(kind: 'usdm' | 'spot', extra: { klines?: Record<string, unknown[][]>; globalLongShortAccountRatio?: Record<string, unknown[]> } = {}): FakeFetch {
   const calls: URL[] = [];
   const fetchFn: FetchFn = async (url) => {
     const u = new URL(url);
@@ -66,6 +66,14 @@ export function fixtureFetch(kind: 'usdm' | 'spot', extra: { klines?: Record<str
       }
       case 'fundingInfo':
         return json(file('fundingInfo'));
+      case 'globalLongShortAccountRatio': {
+        const rows = (extra.globalLongShortAccountRatio?.[sym] ?? file(`globalLongShortAccountRatio-${sym}`)) as Array<{ timestamp: number }> | undefined;
+        if (!rows) return invalid();
+        const start = Number(q.get('startTime') ?? 0);
+        const end = Number(q.get('endTime') ?? Number.MAX_SAFE_INTEGER);
+        // as the venue does: the newest `limit` rows of the window, oldest first
+        return json(rows.filter((r) => r.timestamp >= start && r.timestamp <= end).slice(-Number(q.get('limit') ?? 30)));
+      }
       case 'openInterest':
       case 'premiumIndex':
         return file(`${name}-${sym}`) ? json(file(`${name}-${sym}`)) : invalid();

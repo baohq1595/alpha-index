@@ -84,6 +84,12 @@ export interface Snapshot {
   /** absent when no frame of the last closed bars has stored patterns (frames computed before WP-51) */
   candles?: Block<{ rows: CandleRow[] }>;
   deriv?: Block<{ funding8h: Decimal; fundingPctile30d: number; oiChg24hPct: number | null; basisPct: number | null }>;
+  /**
+   * Crowd positioning (retail_ls@1.0.0): the venue's global long/short account ratio, as the mean over the UTC day of t
+   * of each hour's last sample, and its z-score against the 90 days ending that day (sample standard deviation; null
+   * unless all 90 days have samples). Absent when the day of t has no sample.
+   */
+  positioning?: Block<{ day: number; hours: number; globalLs: number; globalLsZ90d: number | null }>;
   liquidity: Block<{ spreadBps: number; depth1PctUsd: Decimal; depth2PctUsd: Decimal }>;
   events: Block<EventFacts>;
   /** market-wide sentiment from the configured context sources (WP-39); absent when no source has a block at t */

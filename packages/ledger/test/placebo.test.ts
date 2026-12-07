@@ -52,6 +52,24 @@ describe('the placebo simulator', () => {
     expect(worst).toBeLessThan(0.001);
   }, 60_000);
 
+  it('replays a time-exit template (maxHoldBars, no trail) to the runner\'s exits', async () => {
+    const held = { ...trend, version: 'trend@9.0.0', exitTemplate: { stop: trend.exitTemplate.stop, atrKey: 'atr20', targets: [], maxHoldBars: 3 } };
+    const res = await runBacktest({ market: repo, trading: openDb(':memory:', 'trading'), family: held, venue: 'binance-usdm', capabilities: capabilities(), from: FROM, to: TO, asOf: Number.MAX_SAFE_INTEGER - 1 });
+    const tpl: PlaceboTemplate = { stopAtrMult: 3, trailAtrMult: null, atrKey: 'atr20', maxHoldBars: 3 };
+    expect(res.trades.filter((t) => t.exitReason === 'time').length).toBeGreaterThan(10);
+    let worst = 0;
+    for (const t of res.trades) {
+      const s = new SymbolSeries(repo, t.instrument, { tf: '1d', pathTf: '1h', analysisVersion: VERSION, atrKey: 'atr20', to: TO, asOf: Number.MAX_SAFE_INTEGER });
+      let lastBar = s.length - 1;
+      while (s.closeTime[lastBar]! > TO) lastBar--;
+      const sim = simulateTrade(s, s.indexOfClose(t.signalAt)!, t.side, tpl, { ...SIM, to: TO, lastBar })!;
+      expect(sim.exitReason).toBe(t.exitReason);
+      expect(t.closedAt - sim.exitAt).toBeLessThan(60_000);
+      worst = Math.max(worst, Math.abs(sim.netR - t.netR));
+    }
+    expect(worst).toBeLessThan(0.001);
+  }, 120_000);
+
   it('fills a stop at the first hourly bar that reached it, at its open when it gapped through', () => {
     const id = 'binance-usdm:TESTUSDT' as InstrumentId;
     const m = marketRepo(id);

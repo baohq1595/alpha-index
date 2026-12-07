@@ -95,7 +95,7 @@ function statsRow(
     trades, market: o.market, from, to: o.now, riskPct: o.riskPct, nTrials: o.signals.nTrials(familyId), benchmark,
     bootstrap: { resamples: o.bootstrapResamples ?? 2000, seed: 1 }, keepReturns: true,
     // the placebo simulator replays daily families with an ATR stop (open item: other timeframes)
-    ...(daily && fam && typeof tpl.stop === 'object' ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14' }, analysisVersion: fam.analysisVersion, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
+    ...(daily && fam && typeof tpl.stop === 'object' ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14', ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}) }, analysisVersion: fam.analysisVersion, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
   });
   const sorted = [...trades].sort((a, b) => a.closedAt - b.closedAt);
   const dailyRet = report.daily.returns ?? [];

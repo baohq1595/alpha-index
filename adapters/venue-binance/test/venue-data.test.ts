@@ -107,6 +107,26 @@ describe('funding, open interest, book', () => {
     expect(oi.oiContracts.eq(fixture('usdm-openInterest-BTCUSDT.json').openInterest)).toBe(true);
   });
 
+  it('long/short ratio: 5-minute samples in [from, to], pages of 500, the last 30 days only', async () => {
+    const raw = fixture('usdm-globalLongShortAccountRatio-BTCUSDT.json') as Array<{ longShortRatio: string; timestamp: number }>;
+    const { v, calls } = usdm(new ManualClock(raw.at(-1)!.timestamp + 60_000));
+    const rows = await v.longShortRatio(BTC, raw[2]!.timestamp, raw.at(-1)!.timestamp);
+    expect(rows).toHaveLength(raw.length - 2);
+    expect(rows[0]).toEqual({ instrument: BTC, ts: raw[2]!.timestamp, ratio: Number(raw[2]!.longShortRatio) });
+    const q = calls.at(-1)!.searchParams;
+    expect([calls.at(-1)!.pathname, q.get('period'), q.get('limit')]).toEqual(['/futures/data/globalLongShortAccountRatio', '5m', '500']);
+    // more rows than a page: pages walk backward from `to` (the venue returns a window's newest rows), oldest first
+    const many = Array.from({ length: 1200 }, (_, k) => ({ symbol: 'BTCUSDT', longAccount: '0.6', longShortRatio: String(1 + k / 10_000), shortAccount: '0.4', timestamp: 1_796_000_000_000 + k * 300_000 }));
+    const big = new BinanceVenueData({ kind: 'usdm', fetch: fixtureFetch('usdm', { globalLongShortAccountRatio: { BTCUSDT: many } }).fetch, clock: new ManualClock(many.at(-1)!.timestamp), logger: silent });
+    const all = await big.longShortRatio(BTC, many[0]!.timestamp, many.at(-1)!.timestamp);
+    expect(all.map((r) => r.ts)).toEqual(many.map((r) => r.timestamp));
+    // a start older than the venue keeps is clamped to the last 30 days
+    await v.longShortRatio(BTC, 0, raw.at(-1)!.timestamp);
+    expect(Number(calls.at(-1)!.searchParams.get('startTime'))).toBeGreaterThan(raw.at(-1)!.timestamp - 30 * 86_400_000);
+    const spot = new BinanceVenueData({ kind: 'spot', fetch: fixtureFetch('spot').fetch, clock: new ManualClock(RECORDED_AT), logger: silent });
+    expect(await spot.longShortRatio('binance-spot:BTCUSDT' as InstrumentId, 0, RECORDED_AT)).toEqual([]);
+  });
+
   it('book uses a valid depth limit and trims to the requested depth', async () => {
     const { v, calls } = usdm();
     const b = await v.book(BTC, 7);

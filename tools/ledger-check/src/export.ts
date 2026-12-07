@@ -57,7 +57,7 @@ export function exportLedger(o: ExportOptions): LedgerExport {
       versions: versions.map((v) => {
         const settings = resolveSettings(v, o, fees);
         const trades = ledgerTrades(tdb, v.id);
-        const tpl = v.definition.exitTemplate as { stop?: unknown; trail?: { atrMult: number }; atrKey?: string } | undefined;
+        const tpl = v.definition.exitTemplate as { stop?: unknown; trail?: { atrMult: number }; atrKey?: string; maxHoldBars?: number } | undefined;
         const stop = tpl && typeof tpl.stop === 'object' ? (tpl.stop as { atrMult: number }) : undefined;
         const report = familyReport({
           trades, market, from: settings.from as number, to: settings.to as number, riskPct: settings.risk_pct as number,
@@ -66,7 +66,7 @@ export function exportLedger(o: ExportOptions): LedgerExport {
           ...(stop && v.analysisVersion && (settings.placebo as number) > 0
             ? {
               placebo: {
-                template: { stopAtrMult: stop.atrMult, trailAtrMult: tpl!.trail?.atrMult ?? null, atrKey: tpl!.atrKey ?? 'atr14' },
+                template: { stopAtrMult: stop.atrMult, trailAtrMult: tpl!.trail?.atrMult ?? null, atrKey: tpl!.atrKey ?? 'atr14', ...(tpl!.maxHoldBars ? { maxHoldBars: tpl!.maxHoldBars } : {}) },
                 analysisVersion: v.analysisVersion, repeats: settings.placebo as number, seed: settings.seed as number,
                 feeRate: settings.fee_rate as number, slipBps: settings.slip_bps as number,
               },

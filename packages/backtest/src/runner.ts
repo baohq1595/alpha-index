@@ -7,6 +7,7 @@
 //   - stop: checked on the bar's range; when hit, the finer `pathTf` bars give the hour it was hit and whether the
 //     price gapped through it (fill at that bar's open) or traded through it (fill at the stop);
 //   - trail: at each close, atrMult × ATR from the best close since entry; it only tightens;
+//   - time: with exitTemplate.maxHoldBars = n, exit at the close of the n-th bar counting the entry bar;
 //   - a symbol with no bars after a bar (delisted) is closed at that bar's close.
 import {
   AppError, D, ManualClock, TF_MS, floorToStep,
@@ -81,6 +82,8 @@ interface Position {
   initialStop: Decimal;
   best: Decimal;
   trailed: boolean;
+  /** open time of the entry bar */
+  entryBar: number;
   /** funding settlements up to here are already charged */
   fundedTo: number;
 }
@@ -205,7 +208,7 @@ export async function runBacktest(o: BacktestOptions): Promise<BacktestResult> {
       await broker.idle();
       const t = store.trade(tradeId)!;
       if (t.state !== 'open') { bump(skipped, `entry_${t.state}`); continue; }
-      open.set(pd.instrument, { tradeId, instrument: pd.instrument, side: pd.side, signalAt: pd.signalAt, stop, initialStop: stop, best: entry, trailed: false, fundedTo: barOpen });
+      open.set(pd.instrument, { tradeId, instrument: pd.instrument, side: pd.side, signalAt: pd.signalAt, stop, initialStop: stop, best: entry, trailed: false, entryBar: barOpen, fundedTo: barOpen });
       meta.set(tradeId, { instrument: pd.instrument, signalAt: pd.signalAt, initialStop: stop });
     }
 
@@ -239,6 +242,13 @@ export async function runBacktest(o: BacktestOptions): Promise<BacktestResult> {
         at(close);
         setBook(p.instrument, b.close);
         await broker.closeTrade(p.tradeId, 'delisting');
+        await settle(p);
+        continue;
+      }
+      if (tpl.maxHoldBars && (close + 1 - p.entryBar) / len >= tpl.maxHoldBars) {
+        at(close);
+        await marketAt(p.instrument, b.close);
+        await broker.closeTrade(p.tradeId, 'time');
         await settle(p);
         continue;
       }

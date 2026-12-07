@@ -7,6 +7,7 @@ import { dow } from './dow.ts';
 import { htfCandle } from './htf_candle.ts';
 import { oiSpike } from './oi_spike.ts';
 import { pattern4h } from './pattern_4h.ts';
+import { retailLs } from './retail_ls.ts';
 import { trend } from './trend.ts';
 import { trendV11 } from './trend_1_1.ts';
 
@@ -17,11 +18,14 @@ export { htfCandle, type HtfCandleParams } from './htf_candle.ts';
 export { pattern4h, type Pattern4hParams } from './pattern_4h.ts';
 export { oiSpike, type OiSpikeParams } from './oi_spike.ts';
 export { confluence, type ConfluenceParams } from './confluence.ts';
+export { retailLs, type RetailLsParams } from './retail_ls.ts';
 export { dowReading, levelRejection, weekFromDays, weeklyShape, type AggCandle, type DowReading, type DowState, type WeeklyShape } from './shared.ts';
 
 export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [
   trend as SignalFamily<unknown>,
   trendV11 as SignalFamily<unknown>,
+  // after trend: one position per instrument across families, so trend keeps a coin both want
+  retailLs as SignalFamily<unknown>,
   dow as SignalFamily<unknown>,
   htfCandle as SignalFamily<unknown>,
   pattern4h as SignalFamily<unknown>,

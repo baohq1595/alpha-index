@@ -105,6 +105,8 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
   if (candleRows.length) snap.candles = { ...ab, rows: candleRows };
   const deriv = derivBlock(m, instrument, t, ages.oiMs, inst.venue);
   if (deriv) snap.deriv = deriv;
+  const positioning = positioningBlock(m, instrument, t, inst.venue);
+  if (positioning) snap.positioning = positioning;
   const sentiment = contextBlock(m, src.context, 'sentiment', MARKET_WIDE, t, (p) => SentimentBlockSchema.safeParse(p));
   if (sentiment) snap.sentiment = sentiment;
   const onchain = contextBlock(m, src.context, 'onchain', inst.canonical.toUpperCase(), t, (p) => OnchainBlockSchema.safeParse(p));
@@ -160,6 +162,32 @@ function derivBlock(m: MarketRepo, instrument: InstrumentId, t: number, maxAge: 
   return {
     asOf, src: venue, stale: !oi || t - oi.ts > maxAge,
     funding8h: cur, fundingPctile30d: Math.round((below / rows.length) * 100), oiChg24hPct: oiChg, basisPct: null,
+  };
+}
+
+const Z_DAYS = 90;
+/** a sample older than this at t marks the block stale (samples are published 5-15 minutes after their timestamp) */
+const POSITIONING_MAX_AGE_MS = 2 * 60 * 60_000;
+
+/** Statistics of a non-price input (as fundingPctile30d above), not an indicator: no candle goes in. */
+function positioningBlock(m: MarketRepo, instrument: InstrumentId, t: number, venue: string): Snapshot['positioning'] {
+  const day = Math.floor(t / DAY_MS) * DAY_MS;
+  const rows = m.longShortDaily(instrument, day - (Z_DAYS - 1) * DAY_MS, t);
+  const today = rows.at(-1);
+  if (!today || today.day !== day) return undefined;
+  let z: number | null = null;
+  if (rows.length === Z_DAYS) { // one row per day: all 90 days have samples
+    let sum = 0;
+    for (const r of rows) sum += r.mean;
+    const mean = sum / Z_DAYS;
+    let ss = 0;
+    for (const r of rows) ss += (r.mean - mean) ** 2;
+    const sd = Math.sqrt(ss / (Z_DAYS - 1));
+    if (sd > 0) z = (today.mean - mean) / sd; // not rounded: families compare it with a threshold
+  }
+  return {
+    asOf: today.last, src: venue, stale: t - today.last > POSITIONING_MAX_AGE_MS,
+    day, hours: today.hours, globalLs: round(today.mean, 4), globalLsZ90d: z,
   };
 }
 

@@ -1,8 +1,9 @@
 // Exit-template management for open paper trades: the trail. At each close of the family's timeframe the trail
 // ratchets from the best close since entry at trail.atrMult × the family's ATR, exactly as the backtest runner does,
 // so paper results stay comparable with the backtest: a tighter trail moves the stop; a trail already through the
-// close exits at market ('trail').
-import { D, type Logger, type Tf } from '@alpha/core';
+// close exits at market ('trail'). With exitTemplate.maxHoldBars = n the trade exits at market at the close of the n-th
+// bar counting the entry bar ('time'), as the runner does.
+import { barOpen, D, TF_MS, type Logger, type Tf } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { TERMINAL_ORDER_STATES, type BrokerStore, type TradeBroker } from '@alpha/broker';
 import type { SignalFamily } from '@alpha/signals';
@@ -18,7 +19,7 @@ export interface ExitManagerOptions {
 
 export interface ExitAction {
   tradeId: string;
-  action: 'move_stop' | 'close';
+  action: 'move_stop' | 'close' | 'time_exit';
   from?: string;
   to?: string;
 }
@@ -33,8 +34,17 @@ export async function manageExits(o: ExitManagerOptions, tf: Tf, t: number): Pro
     if (tr.state !== 'open' || !tr.familyVersionId || !tr.openedAt) continue;
     const fam = o.families.find((f) => f.version === tr.familyVersionId);
     const trail = fam?.exitTemplate.trail;
-    if (!fam || !trail || fam.timeframes[0] !== tf) continue;
+    const maxHold = fam?.exitTemplate.maxHoldBars;
+    if (!fam || !(trail || maxHold) || fam.timeframes[0] !== tf) continue;
     const i = tradeInstrument(tr);
+    if (maxHold && (t + 1 - barOpen(tf, tr.openedAt)) / TF_MS[tf] >= maxHold) {
+      const lastBar = o.market.candles(i, tf, t, t).at(-1);
+      if (!lastBar || lastBar.closeTime !== t) continue; // this bar has not arrived yet
+      await o.broker.closeTrade(tr.id, 'time');
+      out.push({ tradeId: tr.id, action: 'time_exit' });
+      continue;
+    }
+    if (!trail) continue;
     const bars = o.market.candles(i, tf, tr.openedAt, t);
     const last = bars.at(-1);
     if (!last || last.closeTime !== t) continue; // this bar has not arrived yet
@@ -57,6 +67,6 @@ export async function manageExits(o: ExitManagerOptions, tf: Tf, t: number): Pro
     }
   }
   await o.broker.idle();
-  if (out.length) o.log?.info({ tf, t, actions: out.length }, 'exits: trail');
+  if (out.length) o.log?.info({ tf, t, actions: out.length }, 'exits: trail and time');
   return out;
 }
