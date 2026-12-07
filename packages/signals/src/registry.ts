@@ -60,14 +60,15 @@ export function registerFamilies(repo: SignalRepo, families: readonly SignalFami
 /**
  * Allowed moves (design: Family lifecycle). Who may make them: `research→paper`, `live→paper` and `paused→live_half` are
  * owner moves; `paper→live_half` needs the promotion gate (WP-18) and the owner; moves to `paused`/`killed` come from
- * the kill rules (WP-18) or the owner. `killed` is final for that version.
+ * the kill rules (WP-18) or the owner. `killed` is final for that version. Added 7 Dec 2026 (owner, to replace a paper
+ * version by a newer one: one position per instrument across families): `paper→paused` and `paused→paper`, owner moves.
  */
 export const TRANSITIONS: Readonly<Record<FamilyStatus, readonly FamilyStatus[]>> = {
   research: ['paper'],
-  paper: ['live_half'],
+  paper: ['live_half', 'paused'],
   live_half: ['live', 'paused', 'killed'],
   live: ['paused', 'killed', 'paper'],
-  paused: ['live_half', 'killed'],
+  paused: ['live_half', 'killed', 'paper'],
   killed: [],
 };
 

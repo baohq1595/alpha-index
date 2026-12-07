@@ -64,4 +64,14 @@ describe('family lifecycle', () => {
     const audit = repo.db.prepare("SELECT detail_json FROM audit_log WHERE action='family.status' ORDER BY id").all() as Array<{ detail_json: string }>;
     expect(audit.map((a) => JSON.parse(a.detail_json).to)).toEqual(['paper', 'live_half', 'killed']);
   });
+
+  it('lets the owner pause a paper version and put it back on paper', () => {
+    const repo = signalRepo();
+    registerFamilies(repo, [breakoutFamily()], 1);
+    changeFamilyStatus(repo, 'breakout@1.0.0', 'paper', 'owner', 'start paper', 2);
+    changeFamilyStatus(repo, 'breakout@1.0.0', 'paused', 'owner', 'replaced by a newer version', 3);
+    expect(repo.version('breakout@1.0.0')!.status).toBe('paused');
+    changeFamilyStatus(repo, 'breakout@1.0.0', 'paper', 'owner', 'back on paper', 4);
+    expect(repo.version('breakout@1.0.0')!.status).toBe('paper');
+  });
 });

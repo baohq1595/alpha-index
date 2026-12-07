@@ -1758,10 +1758,16 @@ Telegram is blocked on the work laptop, so until now the alerts, cards, briefs a
   indicator in TS). The live loop runs analysis for every watched instrument before the scan, so all frames exist.
 - **Shadow fields** (logged in the signal's features, never used for the decision; for the 3-month paper review):
   `breadth200`, `funding8h`, `fundingPctile30d`, `oiChg24hPct`, `oiChg3dPct` (stored OI, sample under 1 h old).
-- **Status.** Registered at server start in `research`. Not on paper yet: the risk check allows one position per
-  instrument across families and trend@1.0.0 comes first in `ALL_FAMILIES`, so both versions on paper would leave
-  1.1.0 no trades. Owner decision pending: pause trend@1.0.0 and move trend@1.1.0 to paper. Its n_trials makes
-  trend's N = 2. The volatility multiplier (`VOL_MULTIPLIER_FAMILIES`) keys on the family id, so it applies to 1.1.0
+- **Status: on paper since 7 Dec 2026, 08:28 UTC; trend@1.0.0 paused at the same time** (owner decision). The risk
+  check allows one position per instrument across families and trend@1.0.0 comes first in `ALL_FAMILIES`, so both
+  on paper would have left 1.1.0 no trades. trend@1.0.0's open BCHUSDT short is still managed (exits look up every
+  family the code knows, whatever its status). Its n_trials makes trend's N = 2. Live breadth check: 29 of 30
+  perp_core members carry `ema200DistAtr` each day; the share above was 3-13% in 1-6 Dec, so the gate is not binding.
+- **Lifecycle change (differs from the design's table).** `paper→paused` and `paused→paper` are now allowed, owner
+  moves only (`TRANSITIONS` in `packages/signals/src/registry.ts`), so one paper version can replace another and the
+  replacement can be undone. Kill rules still act on live trades only.
+- **Restart note.** `alpha-index-radar` runs a second server (port 8791) from another checkout; `pkill -f
+  "apps/server/src/main.ts"` (S10's stop line) stops both. Stop this desk by its PID. The volatility multiplier (`VOL_MULTIPLIER_FAMILIES`) keys on the family id, so it applies to 1.1.0
   too; the evaluation found it hurts trend (not changed here).
 
 ## Performance evaluation backlog
