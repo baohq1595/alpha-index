@@ -189,6 +189,7 @@ export interface TicketBody {
   stop: TicketPrice;
   targets: TicketPrice[];
   fromSignal?: string;
+  origin?: string;
 }
 
 export interface TicketQuote {
@@ -321,4 +322,78 @@ export interface JournalResponse {
   summary: PnlSummary;
   bySource: Array<{ source: string; trades: number; netR: number; netUsd: number; wins: number }>;
   trades: JournalTrade[];
+}
+
+// ---- attention radar (/api/radar): trading data only; a suggestion comes only from a paper or promoted family ----
+export type RadarStatus =
+  | { kind: 'candidate'; familyVersion: string; familyStatus: string; signalId: string }
+  | { kind: 'blocked'; reason: string; until?: number; longsOnly: boolean }
+  | { kind: 'watch' };
+
+export interface RadarRow {
+  instrument: string;
+  closeTime: number;
+  rank: number | null;
+  label: string | null;
+  labelName: string | null;
+  event: { id: string; closeTime: number; tf: string; trigger: string } | null;
+  rvol: number | null;
+  rvolTod: number | null;
+  tradesX: number | null;
+  avgTradeX: number | null;
+  takerShare: number | null;
+  oiChgPct24h: number | null;
+  funding8h: number | null;
+  moveAtr: number | null;
+  chgPct: number | null;
+  mcapUsd: number | null;
+  vol24hUsd: number | null;
+  turnover: number | null;
+  costBps: number | null;
+  spreadBps: number | null;
+  depth2Usd: number | null;
+  shortable: boolean;
+  status: RadarStatus;
+}
+
+export interface RadarResponse {
+  enabled: boolean;
+  featuresVersion: string;
+  labelsVersion: string;
+  now: number;
+  band: { enterLo: number; enterHi: number };
+  watchRiskCapPct: number;
+  venues: Array<{ venue: string; band: number; closeTime: number | null; rows: RadarRow[] }>;
+}
+
+export interface RadarPastEvent {
+  id: string;
+  tf: string;
+  closeTime: number;
+  label: string;
+  labelName: string;
+  trigger: string;
+  facts: Record<string, number | string | boolean | null>;
+  after1dPct: number | null;
+  after3dPct: number | null;
+}
+
+export interface RadarCoin {
+  instrument: string;
+  known: boolean;
+  closeTime?: number | null;
+  frame?: { closeTime: number; finalAt: number; features: Record<string, number | null> } | null;
+  inBand?: boolean;
+  status?: RadarStatus;
+  protection?: {
+    chase: { label: string; eventId: string; until: number } | null;
+    unshortable: { eventId: string; until: number } | null;
+    depth2PctUsd: number | null;
+    depth2MaxShare: number;
+    squeezeFunding8h: number;
+    shortStopMin: string | null;
+  } | null;
+  oiStopScale?: number;
+  origin?: string;
+  events?: RadarPastEvent[];
 }

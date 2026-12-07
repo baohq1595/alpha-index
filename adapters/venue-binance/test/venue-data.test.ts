@@ -154,3 +154,32 @@ describe('funding, open interest, book', () => {
     expect(v.schedule).toEqual({ candleSyncDelayMs: 10_000, oiSyncMs: 300_000, fundingIntervalH: 8, exchangeInfoSyncMs: 900_000 });
   });
 });
+
+describe('circulating supply (radar band)', () => {
+  const served = (rows: unknown[]) => {
+    const calls: URL[] = [];
+    const fetch = async (url: string) => {
+      const u = new URL(url);
+      calls.push(u);
+      return new Response(JSON.stringify(rows), { status: 200, headers: { 'content-type': 'application/json', 'x-mbx-used-weight-1m': '1' } });
+    };
+    return { v: new BinanceVenueData({ kind: 'usdm', fetch, clock: new ManualClock(RECORDED_AT), logger: silent }), calls };
+  };
+
+  it('reads CMCCirculatingSupply from the last daily openInterestHist row', async () => {
+    const { v, calls } = served([{ symbol: 'BTCUSDT', CMCCirculatingSupply: '19900000.5', timestamp: 1_700_000_000_000 }]);
+    const s = await v.circulatingSupply(BTC);
+    expect(calls[0]!.pathname).toBe('/futures/data/openInterestHist');
+    expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({ symbol: 'BTCUSDT', period: '1d', limit: '1' });
+    expect(s).toMatchObject({ instrument: BTC, ts: 1_700_000_000_000, source: 'binance:openInterestHist' });
+    expect(s!.supply.eq('19900000.5')).toBe(true);
+  });
+
+  it('null when the field is missing, zero or the list is empty; spot has none', async () => {
+    expect(await served([{ timestamp: 1 }]).v.circulatingSupply(BTC)).toBeNull();
+    expect(await served([{ CMCCirculatingSupply: '0', timestamp: 1 }]).v.circulatingSupply(BTC)).toBeNull();
+    expect(await served([]).v.circulatingSupply(BTC)).toBeNull();
+    const spot = new BinanceVenueData({ kind: 'spot', fetch: fixtureFetch('spot').fetch, clock: new ManualClock(RECORDED_AT), logger: silent });
+    expect(await spot.circulatingSupply('binance-spot:BTCUSDT' as InstrumentId)).toBeNull();
+  });
+});

@@ -66,6 +66,21 @@ export interface CandleRow {
   names: string[];
 }
 
+/** A radar event as the snapshot shows it (docs/plans/attention-radar.md): what happened, never a direction call. */
+export interface AttentionBlock {
+  eventId: string;
+  label: string;
+  tf: string;
+  closeTime: number;
+  rvol: number | null;
+  tradesX: number | null;
+  takerShare: number | null;
+  oiChg24hPct: number | null;
+  funding8h: number | null;
+  moveAtr: number | null;
+  mcapUsd: number | null;
+}
+
 export interface Snapshot {
   instrument: InstrumentId;
   venue: VenueId;
@@ -96,6 +111,8 @@ export interface Snapshot {
   sentiment?: Block<SentimentBlock>;
   /** the coin's holder concentration and liquidity on its chain (WP-37); absent for coins with no known contract */
   onchain?: Block<OnchainBlock>;
+  /** the latest attention radar event on the coin in the last 24 h (trading data only); absent when none */
+  attention?: Block<AttentionBlock>;
   risk: RiskView;
   position?: PositionView;
   plan?: PlanView;

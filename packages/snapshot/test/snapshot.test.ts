@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { D, lastClosedBarClose, MARKET_WIDE, pctFrom, TF_MS, type Instrument, type Level, type StructureEvent, type Tf } from '@alpha/core';
-import { MarketRepo, openDb } from '@alpha/db';
+import { AttentionRepo, MarketRepo, openDb } from '@alpha/db';
 import { canonicalJson, overlay, refOf, render, renderBrief, RENDER_VERSION, resolveRef, snapshot, snapshotHash, type LevelInput, type Snapshot, type SnapshotSources } from '../src/index.ts';
 
 const sha = (x: string) => createHash('sha256').update(x).digest('hex');
@@ -150,7 +150,7 @@ const views = (s: Snapshot) => ({
 
 describe('renderer golden files', () => {
   const s = snapshot(sources(seed()), inst.id, T);
-  it('is render 9', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=9 \|/));
+  it('is render 10', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=10 \|/));
   for (const [name, text] of Object.entries(views(s))) it(name, () => golden(name, text));
 });
 
@@ -217,7 +217,7 @@ describe('overlay: what the chart draws is what the view prints', () => {
     expect(o.events.map((e) => e.kind)).toEqual(['sweep_low', 'bos_up', 'choch_down']);
     expect(o.events.map((e) => e.kind)).not.toContain('swing_low');
     expect(render(s, 'plan').text).toContain('L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches)');
-    expect(RENDER_VERSION).toBe(9);
+    expect(RENDER_VERSION).toBe(10);
   });
 });
 
@@ -325,5 +325,30 @@ describe('onchain block (WP-37)', () => {
     const s = snapshot(src(seed((m) => withOnchain(m, T - 7 * 3_600_000))), inst.id, T);
     expect(s.onchain?.stale).toBe(true);
     expect(render(s, 'plan').text).toMatch(/onchain: WARN=.*\[STALE age_s=25200\]/);
+  });
+});
+
+describe('attention block (radar, render 10)', () => {
+  const H = 3_600_000;
+  const withEvent = (closeTime: number, finalAt: number) => (m: MarketRepo) => new AttentionRepo(m.db).insertEvent({
+    id: 'att_0123456789ab', instrument: inst.id, tf: '1h', closeTime, version: 'attention@1.0.0', label: 'blow_off', trigger: 'rvol_tod_1h',
+    facts: { rvol_trigger: 7.42, trades_x: 5.1, taker_share: 0.72, oi_chg_24h_pct: 31.2, funding_8h: 0.0011, move_atr: 4.2, mcap_usd: 38e6 }, finalAt,
+  });
+
+  it('prints the latest radar event of the last 24 h in the plan and triage views', () => {
+    const close = lastClosedBarClose('1h', T) - H; // the bar before the last one closed
+    const s = snapshot(sources(seed(withEvent(close, close + 60_000))), inst.id, T);
+    expect(s.attention).toMatchObject({ label: 'blow_off', rvol: 7.42, src: 'attention@1.0.0' });
+    for (const view of ['plan', 'triage'] as const) {
+      const line = render(s, view).text.split('\n').find((l) => l.startsWith('attention:'))!;
+      expect(line).toBe('attention: blow_off 1h close 2026-12-03T07:00Z (1h ago) rvol=7.4x trades=5.1x taker_buy=0.72 oi_chg_24h=+31.2% funding_8h=+0.110% move=+4.2atr mcap=$38.0M');
+    }
+  });
+
+  it('point in time: an event not yet known at t, or older than 24 h, prints nothing', () => {
+    const close = lastClosedBarClose('1h', T);
+    expect(snapshot(sources(seed(withEvent(close, T + 1))), inst.id, T).attention).toBeUndefined();
+    expect(snapshot(sources(seed(withEvent(close - 25 * H, close - 25 * H + 60_000))), inst.id, T).attention).toBeUndefined();
+    expect(render(snapshot(sources(seed()), inst.id, T), 'plan').text).not.toContain('attention:');
   });
 });

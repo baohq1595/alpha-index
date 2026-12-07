@@ -1,5 +1,5 @@
 import { readStored, writeStored } from './storage';
-import type { CandlesResponse, CommandInfo, DeskSummary, InboxMessage, JournalResponse, FamilyStatus, Health, LedgerResponse, PlaceResult, SignalItem, SnapshotResponse, Suggestion, TestnetStatus, TicketBody, TicketQuote, Timeframe, UniverseResponse } from './types';
+import type { CandlesResponse, CommandInfo, DeskSummary, InboxMessage, JournalResponse, FamilyStatus, Health, LedgerResponse, PlaceResult, RadarCoin, RadarResponse, SignalItem, SnapshotResponse, Suggestion, TestnetStatus, TicketBody, TicketQuote, Timeframe, UniverseResponse } from './types';
 
 const TOKEN_KEY = 'alpha.token';
 
@@ -100,6 +100,9 @@ export const api = {
   commands: (signal?: AbortSignal) => apiGet<{ commands: CommandInfo[] }>('/api/commands', signal),
   command: (text: string) => apiGet<{ html: string | null }>('/api/command', undefined, { method: 'POST', body: JSON.stringify({ text }) }),
   journal: (days: number | 'all', signal?: AbortSignal) => apiGet<JournalResponse>(`/api/journal?days=${days}`, signal),
+  // the attention radar
+  radar: (signal?: AbortSignal) => apiGet<RadarResponse>('/api/radar', signal),
+  radarCoin: (instrument: string, signal?: AbortSignal) => apiGet<RadarCoin>(`/api/radar/${encodeURIComponent(instrument)}`, signal),
   /** an authenticated image (an <img> cannot send the bearer token) as an object URL; revoke it when done */
   imageUrl: async (path: string, signal?: AbortSignal): Promise<string> => {
     const res = await fetch(BASE_URL + path, { headers: authHeaders(), ...(signal ? { signal } : {}) });

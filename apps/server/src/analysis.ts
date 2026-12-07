@@ -23,5 +23,7 @@ export function talibAnalysis(market: MarketRepo, o: { cmd: string; version: str
     },
     levels: (input) => buildLevels(input),
     close: () => engine.close(),
+    // the radar's features come from the same worker process (op `attention`, radar@1.0.0)
+    engine,
   };
 }

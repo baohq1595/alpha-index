@@ -28,6 +28,8 @@ interface Props {
   /** the ticket's entry, stop and targets for the chart */
   onLines: (lines: LevelLine[]) => void;
   onPlaced: () => void;
+  /** a ticket opened from a radar row: tags the ticket with its origin (and the server caps a Watch ticket at 0.25%) */
+  radar?: { instrument: string; origin: string; nonce: number } | null;
 }
 
 const fmtUsd = (x: number | string | null | undefined) => (x === null || x === undefined || x === '' ? '—' : `$${Number(x).toLocaleString('en-US', { maximumFractionDigits: 2 })}`);
@@ -87,7 +89,7 @@ function PriceRow({
   );
 }
 
-export function TradeTicket({ instrument, levels, price, deskVenue, mode, instruments, onSwitch, onLines, onPlaced }: Props) {
+export function TradeTicket({ instrument, levels, price, deskVenue, mode, instruments, onSwitch, onLines, onPlaced, radar }: Props) {
   const [form, setForm] = useState<TicketForm>(emptyForm());
   const [quote, setQuote] = useState<TicketQuote | null>(null);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
@@ -101,13 +103,14 @@ export function TradeTicket({ instrument, levels, price, deskVenue, mode, instru
   const perp = deskVenue ? `${deskVenue}:${instrument.split(':')[1] ?? ''}` : null;
   const perpListed = perp !== null && instruments.includes(perp);
 
-  // a new symbol starts a clean ticket
+  // a new symbol starts a clean ticket; "Open ticket" on a radar row starts one tagged with the radar origin
+  const radarOrigin = radar && radar.instrument === instrument ? radar.origin : undefined;
   useEffect(() => {
-    setForm(emptyForm());
+    setForm(radarOrigin ? { ...emptyForm(), origin: radarOrigin } : emptyForm());
     setQuote(null);
     setResult(null);
     setConfirming(false);
-  }, [instrument]);
+  }, [instrument, radarOrigin, radar?.nonce]);
 
   // signals on this symbol (last 7 days)
   useEffect(() => {
@@ -260,6 +263,7 @@ export function TradeTicket({ instrument, levels, price, deskVenue, mode, instru
           <button onClick={() => setForm((s) => ({ ...s, targets: s.targets.slice(0, 1) }))} className="text-zinc-500 hover:text-zinc-300">− remove target 2</button>
         )}
         {form.fromSignal && <span className="ml-auto text-zinc-500">from signal · <button onClick={() => setForm((s) => { const { fromSignal: _, ...rest } = s; return rest; })} className="hover:text-zinc-300">clear</button></span>}
+        {form.origin && !form.fromSignal && <span className="ml-auto text-amber-400" title={`Tagged ${form.origin} for the journal. Watch-row tickets are capped at 0.25% risk.`}>from radar · 0.25% risk cap</span>}
       </div>
 
       {geo.problems.length > 0 && !(geo.problems.length === 2 && geo.problems[0] === 'set a stop' && !fieldText(form.targets[0]!, levels)) && (

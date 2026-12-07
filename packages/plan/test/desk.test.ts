@@ -25,7 +25,7 @@ const INST: Instrument = {
 /** A paper desk over the BTC daily fixture with trend in `paper`; the market is whatever `mark` says. */
 function setup(o: {
   status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean; renderer?: ChartRenderer; mode?: 'paper' | 'live';
-  venueGate?: ContextSources['venueGate']; stopFillGapPct?: number;
+  venueGate?: ContextSources['venueGate']; stopFillGapPct?: number; attention?: ContextSources['attention'];
 } = {}) {
   const market = new MarketRepo(openDb(':memory:', 'market'));
   market.upsertVenue(VENUE, 'test', {}, 0);
@@ -53,6 +53,7 @@ function setup(o: {
     ...(o.mode === 'live' ? { accountMode: () => ({ margin: 'isolated' as const, positionMode: 'one_way' as const, multiAssets: false }) } : {}),
     ...(o.venueGate ? { venueGate: o.venueGate } : {}),
     ...(o.stopFillGapPct ? { stopFillGapPct: () => o.stopFillGapPct! } : {}),
+    ...(o.attention ? { attention: o.attention } : {}),
     // the snapshot's levels, from the real levels builder over the fixture's frames and events
     ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
   };
@@ -691,8 +692,8 @@ describe('chat cards (WP-25)', () => {
 });
 
 describe('web trade ticket', () => {
-  async function ready() {
-    const s = setup({ levels: true });
+  async function ready(o: Parameters<typeof setup>[0] = {}) {
+    const s = setup({ levels: true, ...o });
     const { sig, next } = firstLong(s);
     s.signals.setStatus('trend@1.0.0', 'paused', 'test', 'no auto cards', s.clock.now());
     const px = await insideRange(s, next.open);
@@ -748,6 +749,37 @@ describe('web trade ticket', () => {
     const again = await s.desk.placeTicket(tickets(px));
     expect(again.ok).toBe(false);
     expect(again.codes).toContain('POSITION_OPEN');
+  }, 60_000);
+
+  it('a radar Watch ticket is capped at 0.25% risk through Place, and carries its origin to the card', async () => {
+    const { s, px } = await ready();
+    const t = { ...tickets(px), origin: 'radar:att_0123456789ab' };
+    const q = s.desk.previewTicket(t);
+    expect(q.riskPct).toBeCloseTo(0.25, 12); // BTC in perp_core: base 0.5%, halved by the cap
+    expect(q.multipliers).toEqual([{ name: 'radar_cap', value: 0.5 }]);
+    const r = await s.desk.placeTicket(t, q.entry);
+    expect(r.ok).toBe(true);
+    const card = s.cards.get(r.cardId!)!;
+    expect(card.detail).toMatchObject({ origin: 'radar:att_0123456789ab' });
+    expect(card.riskPct).toBeCloseTo(0.25, 12);
+    // the size placed comes from the fresh check at approval, which keeps the cap
+    const { openTradesView } = await import('../src/positions.ts');
+    const [v] = openTradesView(s.sources, s.store, s.cards);
+    expect(v!.qty).toBeCloseTo(Number(card.qty), 9);
+    // with a family signal the cap does not apply (a Candidate uses the family's exits and its normal risk)
+    expect(s.desk.previewTicket({ ...t, fromSignal: 'sig_x' }).riskPct).toBeCloseTo(0.5, 12);
+  }, 60_000);
+
+  it('ATTN_CHASE refuses a long from the normal ticket too (hard block), not a short', async () => {
+    const until = Date.UTC(2030, 0, 1);
+    const { s, px } = await ready({ attention: () => ({ chase: { label: 'Blow-off', eventId: 'att_x', until }, unshortable: null, depth2PctUsd: null, depth2MaxShare: 0.05, squeezeFunding8h: -0.001, shortStopMin: null }) });
+    const q = s.desk.previewTicket(tickets(px));
+    expect(q.verdict).toBe('rejected');
+    expect(q.rejections!.map((x) => x.code)).toContain('ATTN_CHASE');
+    const r = await s.desk.placeTicket(tickets(px), q.entry);
+    expect(r).toMatchObject({ ok: false, codes: expect.arrayContaining(['ATTN_CHASE']) });
+    const short = s.desk.previewTicket({ ...tickets(px), side: 'short', stop: { price: px.mul(1.05).toFixed(2) }, targets: [{ price: px.mul(0.9).toFixed(2) }] });
+    expect(short.rejections?.map((x) => x.code) ?? []).not.toContain('ATTN_CHASE');
   }, 60_000);
 
   it('a closed ticket trade reaches the web journal as source ticket', async () => {

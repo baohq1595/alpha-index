@@ -2,7 +2,7 @@
 import { D, TF_MS, ZERO, instrumentId, splitInstrumentId, type Decimal, type Instrument, type InstrumentId, type Level } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { backtestExtraBps, type BrokerStore, type Universe } from '@alpha/broker';
-import type { LeverageBracket, OpenPosition, RiskAccount, RiskMarket } from '@alpha/risk';
+import type { AttentionRisk, LeverageBracket, OpenPosition, RiskAccount, RiskMarket } from '@alpha/risk';
 import { eventFacts } from '@alpha/snapshot';
 
 const DAY = TF_MS['1d'];
@@ -36,6 +36,8 @@ export interface ContextSources {
   stopFillGapPct?(i: Instrument): number;
   /** WP-46: venues that gate live on their own ledger row (Hyperliquid): did the family's row there pass; undefined = no such rule */
   venueGate?(familyVersionId: string, venue: string): boolean | undefined;
+  /** attention radar protection facts for the instrument at t (null: not a radar coin); every draft reads them */
+  attention?(i: Instrument, t: number): AttentionRisk | null;
 }
 
 export const nominalBrackets = (i: Instrument): LeverageBracket[] => [{ notionalCap: Number.MAX_SAFE_INTEGER, maxLeverage: i.maxLeverage, mmr: 0.01 }];
@@ -143,6 +145,7 @@ export function marketContext(s: ContextSources, inst: Instrument, now: number):
     crowded: inst.market === 'perp' ? crowded(m, inst.id, now) : false,
     brackets: (s.brackets ?? nominalBrackets)(inst),
     stopFillGapPct: s.stopFillGapPct?.(inst) ?? 0,
+    attention: s.attention?.(inst, now) ?? null,
   };
 }
 

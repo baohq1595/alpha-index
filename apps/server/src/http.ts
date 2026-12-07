@@ -58,6 +58,8 @@ export interface ServerDeps {
     suggest(signalId: string): unknown;
     preview(t: Ticket): unknown;
     place(t: Ticket, seenEntry?: string): Promise<{ ok: boolean; message: string }>;
+    /** refresh the book sample of an instrument outside the watch list before a preview or a place (radar coins) */
+    freshen?(instrument: InstrumentId): Promise<void>;
     close(tradeId: string): Promise<{ ok: boolean; message: string }>;
   };
   /** the web inbox: every message the desk sends the owner (what Telegram shows), and the replies to its buttons */
@@ -65,6 +67,11 @@ export interface ServerDeps {
     list(limit: number, before?: number): unknown[];
     image(id: number): Uint8Array | undefined;
     press(id: number, data: string): Promise<{ ok: boolean; html: string }>;
+  };
+  /** the attention radar (docs/plans/attention-radar.md): the list at the last 1h close and one coin's facts */
+  radar?: {
+    list(): unknown;
+    coin(instrument: InstrumentId): unknown;
   };
   /** the chat commands (/status, /pnl, /pos …) run from the web as the owner */
   commands?: { list(): Array<{ name: string; description: string }>; run(text: string): Promise<{ html: string } | null> };
@@ -115,7 +122,9 @@ function ticketPrice(v: unknown, what: string): TicketPrice {
   throw new HttpError(400, 'BAD_BODY', `${what} must be { price: "123.45" } or { levelId: "L…" }`);
 }
 
-/** the ticket body: { instrument, side, stop, targets: [1 or 2], fromSignal? } */
+const RADAR_ORIGIN = /^radar:(att_[0-9a-f]{12}|[^:\s]+:[^:\s]+)$/;
+
+/** the ticket body: { instrument, side, stop, targets: [1 or 2], fromSignal?, origin? } */
 function ticketBody(body: unknown): Ticket {
   const b = (body ?? {}) as Record<string, unknown>;
   const instrument = typeof b.instrument === 'string' && /^[^:\s]+:[^:\s]+$/.test(b.instrument) ? (b.instrument as InstrumentId) : null;
@@ -123,7 +132,9 @@ function ticketBody(body: unknown): Ticket {
   if (b.side !== 'long' && b.side !== 'short') throw new HttpError(400, 'BAD_BODY', 'side must be long or short');
   if (!Array.isArray(b.targets) || b.targets.length < 1 || b.targets.length > 2) throw new HttpError(400, 'BAD_BODY', 'targets must hold 1 or 2 prices');
   const fromSignal = typeof b.fromSignal === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(b.fromSignal) ? b.fromSignal : undefined;
-  return { instrument, side: b.side, stop: ticketPrice(b.stop, 'stop'), targets: b.targets.map((t, i) => ticketPrice(t, `target ${i + 1}`)), ...(fromSignal ? { fromSignal } : {}) };
+  if (b.origin !== undefined && (typeof b.origin !== 'string' || !RADAR_ORIGIN.test(b.origin))) throw new HttpError(400, 'BAD_BODY', 'origin must be radar:<event id> or radar:<venue:SYMBOL>');
+  const origin = b.origin as string | undefined;
+  return { instrument, side: b.side, stop: ticketPrice(b.stop, 'stop'), targets: b.targets.map((t, i) => ticketPrice(t, `target ${i + 1}`)), ...(fromSignal ? { fromSignal } : {}), ...(origin ? { origin } : {}) };
 }
 
 export function createApp(d: ServerDeps): express.Express {
@@ -276,17 +287,30 @@ export function createApp(d: ServerDeps): express.Express {
     return d.desk;
   };
   app.get('/api/desk', guard, (_req, res) => { res.json(desk().summary()); });
+  // the attention radar: trading data only; it suggests a trade only through a paper or promoted family
+  const radar = () => {
+    if (!d.radar) throw new HttpError(404, 'NOT_FOUND', 'no radar in this server');
+    return d.radar;
+  };
+  app.get('/api/radar', guard, (_req, res) => { res.json(radar().list()); });
+  app.get('/api/radar/:instrument', guard, (req, res) => { res.json(radar().coin(instrumentParam(req))); });
   app.get('/api/signals/:instrument', guard, (req, res) => { res.json({ signals: desk().signals(instrumentParam(req)) }); });
   app.get('/api/ticket/suggest/:signalId', guard, (req, res) => {
     const id = String(req.params.signalId ?? '');
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpError(400, 'BAD_SIGNAL', 'bad signal id');
     res.json(desk().suggest(id));
   });
-  app.post('/api/ticket/preview', guard, (req, res) => { res.json(desk().preview(ticketBody(req.body))); });
+  app.post('/api/ticket/preview', guard, async (req, res) => {
+    const t = ticketBody(req.body);
+    await desk().freshen?.(t.instrument);
+    res.json(desk().preview(t));
+  });
   app.post('/api/ticket', guard, async (req, res) => {
     const seen = (req.body as { seenEntry?: unknown } | undefined)?.seenEntry;
     if (seen !== undefined && (typeof seen !== 'string' || !PRICE.test(seen))) throw new HttpError(400, 'BAD_BODY', 'seenEntry must be a price string');
-    const r = await desk().place(ticketBody(req.body), seen as string | undefined);
+    const t = ticketBody(req.body);
+    await desk().freshen?.(t.instrument);
+    const r = await desk().place(t, seen as string | undefined);
     res.status(r.ok ? 200 : 409).json(r);
   });
   app.post('/api/trades/:id/close', guard, async (req, res) => {

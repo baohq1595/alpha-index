@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { readStored, writeStored } from '../api/storage';
-import { TIMEFRAMES, type DeskSummary, type Health, type InboxMessage, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
+import { TIMEFRAMES, type DeskSummary, type Health, type InboxMessage, type RadarResponse, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
 import { labelGap, TF_MS, toChartBar, toEventMarkers, toLevelLines, toPatternMarkers } from '../chart/bars';
 import { CHART_LIB, ChartView, type ChartTick } from '../chart/ChartView';
 import type { ChartBar, LevelLine } from '../chart/types';
@@ -17,11 +17,14 @@ import { InboxView } from './InboxView';
 import { JournalView } from './JournalView';
 import { OpenTrades } from './OpenTrades';
 import { TradeTicket } from './TradeTicket';
+import { RadarPanel } from './RadarPanel';
+import { RadarFacts } from './RadarFacts';
 
 const HISTORY_BARS = 500;
 const HEALTH_POLL_MS = 10_000;
 const SNAPSHOT_POLL_MS = 60_000;
 const DESK_POLL_MS = 5_000;
+const RADAR_POLL_MS = 60_000;
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
@@ -59,7 +62,16 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   const [epoch, setEpoch] = useState(0); // bumped on stream re-hello: refetch to fill the gap
   const [now, setNow] = useState(() => Date.now());
   const [page, setPage] = useState<'desk' | 'inbox' | 'journal' | 'ledger' | 'testnet'>('desk');
-  const [side, setSide] = useState<'trade' | 'levels'>(() => (readStored('alpha.aside') === 'levels' ? 'levels' : 'trade'));
+  const [side, setSide] = useState<'trade' | 'levels' | 'radar'>(() => {
+    const s = readStored('alpha.aside');
+    return s === 'levels' || s === 'radar' ? s : 'trade';
+  });
+  // the attention radar: a left panel on the chart page; a row loads its chart and the "Why" facts on the right
+  const [radar, setRadar] = useState<RadarResponse | null>(null);
+  const [radarErr, setRadarErr] = useState<string | null>(null);
+  const [radarOpen, setRadarOpen] = useState(() => readStored('alpha.radar') !== 'closed');
+  const [radarEpoch, setRadarEpoch] = useState(0);
+  const [radarTicket, setRadarTicket] = useState<{ instrument: string; origin: string; nonce: number } | null>(null);
   // the trading desk: open trades and the venue it trades; `none` when the server runs without one
   const [deskSum, setDeskSum] = useState<DeskSummary | 'none' | null>(null);
   const [deskEpoch, setDeskEpoch] = useState(0);
@@ -72,6 +84,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   useEffect(() => writeStored('alpha.tf', tf), [tf]);
   useEffect(() => writeStored('alpha.aside', side), [side]);
   useEffect(() => writeStored('alpha.chat', chatOpen ? 'open' : 'closed'), [chatOpen]);
+  useEffect(() => writeStored('alpha.radar', radarOpen ? 'open' : 'closed'), [radarOpen]);
 
   // the web inbox: every message the desk sends the owner (what Telegram shows); new ones arrive over the stream
   const [inbox, setInbox] = useState<InboxMessage[]>([]);
@@ -147,6 +160,20 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
     [deskEpoch],
   );
 
+  usePoll(
+    async (signal) => {
+      try {
+        setRadar(await api.radar(signal));
+        setRadarErr(null);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) setRadar(null);
+        else if (!isAbort(e)) setRadarErr(`radar: ${errMsg(e)}`);
+      }
+    },
+    RADAR_POLL_MS,
+    [radarEpoch],
+  );
+
   // Candles for the chart
   usePoll(
     async (signal) => {
@@ -204,6 +231,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
     },
     inbox: (m) => addInbox([m]),
     inboxAnswer: (a) => onInboxAnswer(a.id, a.html),
+    radar: () => setRadarEpoch((e) => e + 1),
   });
 
   const levelItems = useMemo(() => snap?.levels.items ?? [], [snap]);
@@ -223,6 +251,12 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
     return [...toLevelLines(overlay?.levels ?? [], gap), ...tradeLines, ...ticketLines];
   }, [overlay, gap, desk, instrument, ticketLines]);
   const allInstruments = useMemo(() => universe.flatMap((u) => u.members.map((m) => m.instrument)), [universe]);
+  // radar coins are not in the watch universe: list them in the picker too (and the one on screen, whatever it is)
+  const radarInstruments = useMemo(() => {
+    const inUniverse = new Set(allInstruments);
+    const rows = (radar?.venues ?? []).flatMap((v) => v.rows.map((r) => r.instrument));
+    return [...new Set([...rows, ...(instrument ? [instrument] : [])])].filter((i) => !inUniverse.has(i));
+  }, [radar, allInstruments, instrument]);
   const livePrice = lastPrice !== null ? Number(lastPrice) : snap?.pxRef ? Number(snap.pxRef) : null;
   const markers = useMemo(
     () => [...toEventMarkers(overlay?.events ?? [], TF_MS[tf]), ...toPatternMarkers(overlay?.candles ?? [], TF_MS[tf], bars)].sort((a, b) => a.time - b.time),
@@ -257,6 +291,11 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
               ))}
             </optgroup>
           ))}
+          {radarInstruments.length > 0 && (
+            <optgroup label="radar">
+              {radarInstruments.map((i) => <option key={`radar/${i}`} value={i}>{i}</option>)}
+            </optgroup>
+          )}
         </select>
         <div className="flex overflow-hidden rounded border border-zinc-700">
           {TIMEFRAMES.map((t) => (
@@ -283,6 +322,23 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       {page === 'ledger' && <main className="min-h-0 flex-1"><LedgerView /></main>}
       {page === 'testnet' && <main className="min-h-0 flex-1"><TestnetView /></main>}
       <main className={`min-h-0 flex-1 ${page === 'desk' ? 'flex' : 'hidden'}`}>
+        {radar !== null || radarErr ? (
+          radarOpen ? (
+            <aside className="w-[19rem] shrink-0 border-r border-zinc-800">
+              <RadarPanel
+                data={radar}
+                error={radarErr}
+                selected={instrument}
+                onHide={() => setRadarOpen(false)}
+                onSelect={(r) => { setInstrument(r.instrument); setTf('1h'); setSide('radar'); }}
+              />
+            </aside>
+          ) : (
+            <button onClick={() => setRadarOpen(true)} title="Show the radar" className="w-6 shrink-0 border-r border-zinc-800 text-xs text-zinc-400 hover:bg-zinc-900 [writing-mode:vertical-rl]">
+              Radar ▸
+            </button>
+          )
+        ) : null}
         <section className="relative min-w-0 flex-1">
           {instrument ? (
             <ChartView instrument={instrument} tfMs={TF_MS[tf]} bars={bars} levels={levels} markers={markers} tick={tick} />
@@ -293,9 +349,9 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
         </section>
         <aside className="flex w-[26rem] shrink-0 flex-col border-l border-zinc-800">
           <div className="flex border-b border-zinc-800 text-sm">
-            {(['trade', 'levels'] as const).map((p) => (
+            {(['trade', 'levels', 'radar'] as const).map((p) => (
               <button key={p} onClick={() => setSide(p)} className={`flex-1 py-1.5 ${p === side ? 'border-b-2 border-sky-500 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'}`}>
-                {p === 'trade' ? `Trade${desk?.trades.length ? ` (${desk.trades.length} open)` : ''}` : 'Key price levels'}
+                {p === 'trade' ? `Trade${desk?.trades.length ? ` (${desk.trades.length} open)` : ''}` : p === 'levels' ? 'Key price levels' : 'Radar'}
               </button>
             ))}
           </div>
@@ -312,9 +368,16 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
                   onSwitch={setInstrument}
                   onLines={onTicketLines}
                   onPlaced={() => setDeskEpoch((e) => e + 1)}
+                  radar={radarTicket}
                 />
                 <OpenTrades summary={desk} onSelect={setInstrument} onChanged={() => setDeskEpoch((e) => e + 1)} />
               </>
+            ) : side === 'radar' ? (
+              <RadarFacts
+                instrument={instrument}
+                epoch={radarEpoch}
+                onOpenTicket={(origin) => { setRadarTicket({ instrument, origin, nonce: Date.now() }); setSide('trade'); }}
+              />
             ) : (
               <LevelsTable
                 levels={levelItems}

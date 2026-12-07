@@ -38,6 +38,9 @@ export const ConfigSchema = z
     // Alpha watch (WP-35, F11): token-list poll every minute, alerts on new listings, graduations to spot or perp and
     // removals. Alerts only: no execution venue may be an Alpha market.
     ALPHA_WATCH: bool,
+    // Attention radar (docs/plans/attention-radar.md): the small-cap band of USDT-M perps, its hourly bars, OI,
+    // funding and depth, the worker's attention features and events. It never trades; default on.
+    RADAR: bool,
     ANALYSIS_VERSION: z.string().regex(/^analysis@\d+\.\d+\.\d+$/).default('analysis@1.0.0'),
     ANALYSIS_WORKER_CMD: z.string().default('uv run --frozen --project apps/analysis-worker worker'),
     LLM_MODEL_MAP: z.string().default('config/llm.models.json'),

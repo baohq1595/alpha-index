@@ -1,0 +1,53 @@
+// Plain-words formatting for the radar: numbers as the owner reads them, and the label colours.
+import type { RadarStatus } from '../api/types';
+
+export const x1 = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}×`);
+export const pct0 = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
+export const signedPct = (v: number | null | undefined, dp = 0) => (v === null || v === undefined ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(dp)}%`);
+export const fundingPct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(3)}%`);
+export const atr = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)} ATR`);
+export const bp = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v)} bp`);
+
+/** $38.2M, $950k, $12k */
+export function usdShort(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e3) return `$${Math.round(v / 1e3)}k`;
+  return `$${Math.round(v)}`;
+}
+
+export const symbolOf = (instrument: string) => instrument.split(':')[1] ?? instrument;
+
+export const LABEL_CLASS: Record<string, string> = {
+  blow_off: 'bg-red-900/60 text-red-200 border-red-800',
+  pump_risk: 'bg-fuchsia-900/60 text-fuchsia-200 border-fuchsia-800',
+  flush: 'bg-sky-900/60 text-sky-200 border-sky-800',
+  breakout: 'bg-emerald-900/60 text-emerald-200 border-emerald-800',
+  quiet_build: 'bg-amber-900/50 text-amber-200 border-amber-800',
+  new_listing: 'bg-violet-900/60 text-violet-200 border-violet-800',
+  unusual_volume: 'bg-zinc-800 text-zinc-300 border-zinc-700',
+};
+
+/** What each label means, for the tooltip (a label describes what happened; it is not a direction call). */
+export const LABEL_HELP: Record<string, string> = {
+  blow_off: 'Big up move on aggressive buying, open interest up, and hot funding or a long upper wick: a late crowd. Do not chase.',
+  pump_risk: 'Big prints without more traders, or a spike on a coin nobody can short: thin and possibly manipulated. No buying.',
+  flush: 'Open interest down 8% or more in 24 h with the price down: forced sellers out.',
+  breakout: 'Close beyond the 20-bar range on heavy volume with many more traders and open interest up.',
+  quiet_build: 'Open interest up 15% or more in 24 h while the price barely moves: positions loading.',
+  new_listing: 'Listed under 30 days and trading far more than its size. Hot new listings tend to fade.',
+  unusual_volume: 'Volume far above usual for this hour, without one of the patterns above.',
+};
+
+const hhmm = (t: number) => new Date(t).toISOString().slice(11, 16);
+
+export function statusText(s: RadarStatus | undefined): string {
+  if (!s) return '—';
+  if (s.kind === 'candidate') return `Candidate · ${s.familyVersion} (${s.familyStatus})`;
+  if (s.kind === 'blocked') return `Blocked${s.longsOnly ? ' (longs)' : ''}: ${s.reason}${s.until ? ` until ${hhmm(s.until)} UTC` : ''}`;
+  return 'Watch';
+}
+
+export const statusClass = (s: RadarStatus | undefined) =>
+  !s ? 'text-zinc-500' : s.kind === 'candidate' ? 'text-emerald-300' : s.kind === 'blocked' ? 'text-red-300' : 'text-zinc-400';

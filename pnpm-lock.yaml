@@ -239,6 +239,9 @@ importers:
       '@alpha/plan':
         specifier: workspace:*
         version: link:../../packages/plan
+      '@alpha/radar':
+        specifier: workspace:*
+        version: link:../../packages/radar
       '@alpha/risk':
         specifier: workspace:*
         version: link:../../packages/risk

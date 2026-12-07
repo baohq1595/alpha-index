@@ -2,10 +2,10 @@ import {
   D, DAY_MS, lastClosedBarClose, MARKET_WIDE, OnchainBlockSchema, SentimentBlockSchema, TF_MS,
   type AnalysisFrame, type Block, type ContextBlockKind, type ContextSource, type Decimal, type InstrumentId, type Level, type StructureEvent, type Tf,
 } from '@alpha/core';
-import type { MarketRepo } from '@alpha/db';
+import { AttentionRepo, type MarketRepo } from '@alpha/db';
 import { canonicalJson, sha256 } from './canonical.ts';
 import { shownPatterns } from './patterns.ts';
-import { MTF_TFS, type CandleRow, type EventFacts, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
+import { MTF_TFS, type AttentionBlock, type CandleRow, type EventFacts, type MtfRow, type PlanView, type PositionView, type RiskView, type Snapshot } from './types.ts';
 
 export interface LevelInput {
   instrument: InstrumentId;
@@ -111,10 +111,24 @@ export function snapshot(src: SnapshotSources, instrument: InstrumentId, t: numb
   if (sentiment) snap.sentiment = sentiment;
   const onchain = contextBlock(m, src.context, 'onchain', inst.canonical.toUpperCase(), t, (p) => OnchainBlockSchema.safeParse(p));
   if (onchain) snap.onchain = onchain;
+  const att = attentionBlock(m, instrument, t);
+  if (att) snap.attention = att;
   const pos = src.position?.(instrument, t);
   if (pos?.position) snap.position = pos.position;
   if (pos?.plan) snap.plan = pos.plan;
   return snap;
+}
+
+/** The latest radar event on the instrument known at t, from the last 24 h (attention_events, market.db 0006). */
+function attentionBlock(m: MarketRepo, instrument: InstrumentId, t: number): Block<AttentionBlock> | undefined {
+  const e = new AttentionRepo(m.db).events({ from: t - DAY_MS, to: t, instrument, limit: 1 })[0];
+  if (!e) return undefined;
+  const n = (k: string) => (typeof e.facts[k] === 'number' ? (e.facts[k] as number) : null);
+  return {
+    asOf: e.finalAt, src: e.version, stale: false,
+    eventId: e.id, label: e.label, tf: e.tf, closeTime: e.closeTime, rvol: n('rvol_trigger'), tradesX: n('trades_x'), takerShare: n('taker_share'),
+    oiChg24hPct: n('oi_chg_24h_pct'), funding8h: n('funding_8h'), moveAtr: n('move_atr'), mcapUsd: n('mcap_usd'),
+  };
 }
 
 /** sha256 of the canonical JSON: the same inputs always give the same hash. */

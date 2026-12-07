@@ -69,7 +69,7 @@ describe('produceBrief', () => {
     const bad = res('XYZUSDT is up 9.9% today.');
     const row = await produceBrief({ llm: llmWith([bad, bad]), repo: briefs, slot: 'pm', rendered, t: DAY0, now: DAY0, title: 't', notify: async (m) => void sent.push(m) });
     expect(row).toMatchObject({ source: 'template', text: BRIEF, llmCallId: null });
-    expect(sent[0]!.html).toContain('<i>(template)</i>\n<pre>## BRIEF | render_v=9');
+    expect(sent[0]!.html).toContain('<i>(template)</i>\n<pre>## BRIEF | render_v=10');
   });
 
   it('a length finish is the template', async () => {

@@ -69,7 +69,17 @@ export interface Ticket {
   stop: TicketPrice;
   targets: TicketPrice[];
   fromSignal?: string;
+  /**
+   * Where the idea came from, kept on the card for the journal: `radar:<event id>` (or `radar:<instrument>` for a row
+   * without an event) for a manual ticket opened from a radar Watch row. Such a ticket is capped at the radar's
+   * Watch risk (0.25%, owner decision 7 Dec) unless it starts from a family signal.
+   */
+  origin?: string;
 }
+
+/** risk cap for a manual ticket from a radar Watch row (owner decision 7 Dec 2026; raising it is the owner's call) */
+export const RADAR_WATCH_RISK_CAP_PCT = 0.25;
+const radarCap = (t: Ticket) => (t.origin?.startsWith('radar:') && !t.fromSignal ? { pct: RADAR_WATCH_RISK_CAP_PCT, reason: `radar watch (${t.origin})` } : undefined);
 
 /** What the ticket would trade right now, with the risk engine's size and verdict. Nothing is stored. */
 export interface TicketQuote {
@@ -294,7 +304,8 @@ export class PlanDesk {
   private ticketCheck(t: Ticket, now: number) {
     const d = this.ticketDraft(t, now);
     if ('error' in d) return d;
-    const input = this.riskInput({ instrument: d.inst, side: t.side, entry: d.entry, stop: d.stop, targets: d.targets, broker: this.brokerKind, draftedBy: 'owner', medianHoldHours: TICKET_HOLD_HOURS, family: null }, d.inst, now);
+    const cap = radarCap(t);
+    const input = this.riskInput({ instrument: d.inst, side: t.side, entry: d.entry, stop: d.stop, targets: d.targets, broker: this.brokerKind, draftedBy: 'owner', medianHoldHours: TICKET_HOLD_HOURS, family: null, ...(cap ? { riskCap: cap } : {}) }, d.inst, now);
     return { ...d, input, result: checkDraft(input) };
   }
 
@@ -349,7 +360,7 @@ export class PlanDesk {
       nonce: randomBytes(5).toString('hex'), status: result.verdict === 'ok' ? 'pending' : 'rejected',
       detail: {
         rejections, multipliers: c.multipliers ?? [], heatPct: c.heatPct ?? null, stopDistPct: c.stopDistPct ?? null, notional: c.notional?.toFixed() ?? null,
-        mid: k.entry.toFixed(), tf: k.tf ?? '1h', source: 'web_ticket', ...(t.fromSignal ? { fromSignal: t.fromSignal } : {}),
+        mid: k.entry.toFixed(), tf: k.tf ?? '1h', source: 'web_ticket', ...(t.fromSignal ? { fromSignal: t.fromSignal } : {}), ...(t.origin ? { origin: t.origin } : {}),
         events: eventFacts(this.o.sources.market, inst, now),
       },
     };
@@ -478,10 +489,14 @@ export class PlanDesk {
     // re-run the risk check on fresh data: today's entry, the card's stop and targets
     const fam = card.familyVersionId ? this.family(card.familyVersionId) : undefined;
     const ver = card.familyVersionId ? this.o.signals.version(card.familyVersionId) : undefined;
+    // a radar Watch ticket keeps its cap through the fresh check (the size placed is the fresh card's)
+    const origin = typeof card.detail.origin === 'string' ? card.detail.origin : undefined;
+    const cap = radarCap({ origin, fromSignal: typeof card.detail.fromSignal === 'string' ? card.detail.fromSignal : undefined } as Ticket);
     const fresh = checkDraft(this.riskInput({
       instrument: inst, side: card.side, entry: mid, stop: D(card.stopPrice), targets: card.targetPrices.map((t) => D(t)),
       family: fam && ver ? { id: fam.id, versionId: fam.version, status: ver.status, volMultiplier: VOL_MULTIPLIER_FAMILIES.has(fam.id) } : null,
       broker: this.brokerKind, draftedBy: card.draftedBy === 'rule' ? 'rule' : 'owner', medianHoldHours: fam ? this.hold(fam) : 240,
+      ...(cap ? { riskCap: cap } : {}),
     }, inst, now));
     if (fresh.verdict !== 'ok') return refuse(`fresh risk check: ${fresh.rejections.map((r) => r.code).join(', ')}`, { rejections: fresh.rejections });
     const tradeId = await this.execute(card, fresh.card, channel, 'approve', now);

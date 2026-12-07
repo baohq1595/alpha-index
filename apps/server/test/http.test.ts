@@ -23,6 +23,7 @@ let hub: SseHub;
 const clock = new ManualClock(T);
 const panicSeen: string[] = [];
 const ticketSeen: Array<{ t: unknown; seen?: string }> = [];
+const freshened: string[] = [];
 const INBOX_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
 const visionSeen: Array<{ instrument: string; mime: string; bytes: number }> = [];
@@ -59,7 +60,9 @@ beforeAll(async () => {
       preview: (t) => ({ verdict: 'ok', echo: t }),
       place: async (t, seen) => { ticketSeen.push({ t, ...(seen ? { seen } : {}) }); return seen === '1' ? { ok: false, message: 'DRIFT' } : { ok: true, message: 'Executed' }; },
       close: async (id) => ({ ok: id === 'trd1', message: id }),
+      freshen: async (i) => void freshened.push(i),
     },
+    radar: { list: () => ({ enabled: true, venues: [] }), coin: (i) => ({ instrument: i, known: true }) },
     inbox: {
       list: (limit, before) => [{ id: 2, limit, before: before ?? null }],
       image: (id) => (id === 2 ? INBOX_PNG : undefined),
@@ -123,7 +126,7 @@ describe('internal API', () => {
 
   it('GET /api/snapshot renders the plan view', async () => {
     const b = await (await get(`/api/snapshot/${encodeURIComponent(inst.id)}?view=plan`)).json();
-    expect(b.rendered).toMatch(/^## SNAPSHOT v1:BTCUSDT perp \| render_v=9/);
+    expect(b.rendered).toMatch(/^## SNAPSHOT v1:BTCUSDT perp \| render_v=10/);
     expect(b.overlay).toEqual({ levels: [], events: [], candles: [] });
     expect(b.refs).toEqual({});
     expect(b.snapshot.pxRef).toBe('102.5');
@@ -264,6 +267,21 @@ describe('trade ticket API', () => {
       { ...ok, side: 'up' }, { ...ok, instrument: 'BTC' }, { ...ok, stop: { price: '-1' } }, { ...ok, stop: { price: '1e5' } },
       { ...ok, targets: [] }, { ...ok, targets: [ok.stop, ok.stop, ok.stop] }, { ...ok, stop: { levelId: 'X1' } },
     ]) expect((await post('/api/ticket/preview', bad)).status).toBe(400);
+  });
+
+  it('a radar origin passes through; a malformed one is refused; the book is refreshed before preview and place', async () => {
+    const r = await post('/api/ticket/preview', { ...ok, origin: 'radar:att_0123456789ab' });
+    expect(((await r.json()) as Json).echo).toEqual({ ...ok, origin: 'radar:att_0123456789ab' });
+    expect((await post('/api/ticket/preview', { ...ok, origin: 'radar:v1:XYZUSDT' })).status).toBe(200);
+    for (const origin of ['radar:', 'manual', 'radar:att_xyz', 7]) expect((await post('/api/ticket/preview', { ...ok, origin })).status).toBe(400);
+    expect(freshened.at(-1)).toBe('v1:BTCUSDT');
+  });
+
+  it('serves the radar list and one coin', async () => {
+    const get = (p: string) => fetch(base + p, { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect(await (await get('/api/radar')).json()).toEqual({ enabled: true, venues: [] });
+    expect(await (await get('/api/radar/v1%3AXYZUSDT')).json()).toEqual({ instrument: 'v1:XYZUSDT', known: true });
+    expect((await fetch(base + '/api/radar')).status).toBe(401);
   });
 
   it('place answers 200 when executed and 409 when refused; seenEntry passes through', async () => {

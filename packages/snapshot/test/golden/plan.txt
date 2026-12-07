@@ -1,4 +1,4 @@
-## SNAPSHOT v1:XYZUSDT perp | render_v=9 | analysis=1.0.0 | as_of=2026-12-03T08:15:04Z | age_s=4 | src=v1.mark
+## SNAPSHOT v1:XYZUSDT perp | render_v=10 | analysis=1.0.0 | as_of=2026-12-03T08:15:04Z | age_s=4 | src=v1.mark
 px_ref=0.0012345 ; all prices below are % from px_ref, + = above; computed by the analysis engine, do not recompute
 mtf (rows oldest->newest timeframe; chg%,rsi14,ema20_dist_atr,adx14,atr%,atr_pctile,vol_x_avg,structure) [as_of 08:14:59Z]
 tf,chg,rsi,ema20,adx,atr,atr_p,vol,struct

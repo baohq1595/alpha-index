@@ -1800,6 +1800,40 @@ Telegram is blocked on the work laptop, so until now the alerts, cards, briefs a
 - **Test flake (open).** `pnpm test` intermittently ends with vitest's `Timeout calling "onTaskUpdate"` after every
   test passed (3 of 5 runs on 7 Dec). Long synchronous SQLite tests block the worker's RPC; not a test failure.
 
+### Attention radar (owner request, 7 Dec)
+
+Plan: [`docs/plans/attention-radar.md`](plans/attention-radar.md). Built on branch `radar`: AR-0 to AR-4, AR-6, AR-7.
+AR-5 (live-only collectors), AR-8 (event study) and AR-9 (radar families) are not built.
+
+- **AR-0 census** (`tools/radar-census/census.py`, `docs/research/attention-2026-12/census.md`): 373 USDT-M perps in
+  the $5M-$100M band, 254 pass every floor; 52 spot pairs pass; 267 Alpha tokens in band. Binance's spot list supply
+  matches the perp `CMCCirculatingSupply` for 342 of 352 coins. 8 CJK perp symbols were skipped by the script.
+- **AR-1 data:** `candles.trades` (kline trade count), market 0006: `market_caps`, `attention_frames`,
+  `attention_events` (append-only, `final_at`). Supply comes from `openInterestHist` (`VenueData.circulatingSupply`,
+  its own 1,000-per-5-min bucket); market cap = supply x mark price.
+- **AR-2 features:** worker op `attention`, version **`radar@1.0.0`**. **Deviation:** the plan said bump the worker to
+  `analysis@1.1.0`; a separate op and version keeps every stored `analysis@1.0.0` frame valid. RVOL, same-hour RVOL,
+  trade-count and average-trade ratios, taker share, move in ATR (ATR of the previous bar), Donchian position, wicks.
+- **AR-3/AR-4 job and labels** (`packages/radar`): band once per UTC day with the $4M/$120M hysteresis; every 1h and
+  1d close the job fetches candles, OI, funding and depth for each member (4 at a time) and stores a frame; an event
+  when RVOL is >= 4 (1h same-hour) or >= 3 (1d). Labels in priority order: pump_risk, flush, blow_off, breakout,
+  quiet_build, new_listing, unusual_volume (`attention@1.0.0`). OI change needs 24h of the job's own samples.
+  Liquidations are not collected (AR-5), so Flush treats them as unknown.
+- **AR-7 risk:** `ATTN_CHASE` (24h hard block on longs after blow_off or pump_risk, every ticket source),
+  `ATTN_UNSHORTABLE`, `ATTN_DEPTH_CAP` (5% of +-2% depth), `ATTN_SQUEEZE` (funding <= -0.10%/8h on a short),
+  `ATTN_SHORT_STOP` (stop above spike high + 0.5 ATR); `radar_cap` multiplier for the 0.25% Watch cap.
+- **AR-6 web and API:** left Radar panel (collapsible) with a row per event in band, label, RVOL, move, market cap
+  and status (Watch, Candidate, Blocked); a Radar side tab with "Why it's on the radar", the rules in force, past
+  events with 1d and 3d after-moves, and Open ticket. A ticket opened from a Watch row carries `origin
+  radar:<event id>` and is capped at 0.25% risk, also on Approve. `GET /api/radar`, `GET /api/radar/:instrument`.
+  Before preview and place the server takes a fresh book sample for a coin outside the watch list.
+- **Snapshot:** render 10 adds one attention line (latest event in 24h) to the plan and triage views.
+- **Limits of this build:** USDT-M perps only (spot-only and Alpha rows wait); Candidate needs a radar family, so
+  every row is Watch or Blocked for now; the OI stop scale is shown on the ticket facts, not enforced; charts for
+  radar coins use 1h, the only intraday bars stored. Config `RADAR=false` turns the job off.
+- **Checked:** worker pytest (22), radar job and rules, risk every-code table, desk Watch cap and chase block,
+  HTTP origin and radar routes, adapter supply, web format tests; full `pnpm check`.
+
 ## Performance evaluation backlog
 
 The build session implements only. Questions about whether a family makes money net of costs are tracked here and
@@ -1921,6 +1955,10 @@ Work to pick up, roughly in order of importance.
     from the testnet book. Fine for exercising the flows; a testnet desk run says nothing about fills or slippage.
 
 ## Next work
+
+**Attention radar (7 Dec 2026):** branch `radar`, plan [`docs/plans/attention-radar.md`](plans/attention-radar.md).
+Built: AR-0 to AR-4, AR-6, AR-7. Next: the owner checks it on a scratch server, then merge; AR-5 collectors
+(liquidations, Alpha list), AR-8 event study (separate session), AR-9 families only after AR-8.
 
 **R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data), WP-43
 (execution on a fake exchange, testnet suite ready), WP-44 (60 s reconcile, address budget) and WP-45 (a paper desk

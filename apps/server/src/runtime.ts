@@ -4,11 +4,14 @@ import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type CommandReply, type InboundCommand, type MarketEvent, type Notifier, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
+  type AnalysisEngine, type Instrument, barOpen,
 } from '@alpha/core';
-import { AuditRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type FamilyStatus } from '@alpha/db';
+import { AttentionRepo, AuditRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
+import { LABEL_NAMES, oiStopScale, RADAR_CONFIG, RadarJob, RadarView, smallCapUniverse, type AttentionLabel } from '@alpha/radar';
+import type { AttentionRisk } from '@alpha/risk';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { alphaAlert, CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, runAlphaWatch, type FeedKind } from '@alpha/marketdata';
-import { overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
+import { eventFacts, overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
@@ -47,6 +50,10 @@ const NOTIFIER_RETRY_MAX_MS = 15 * 60_000;
 const CONTEXT_TICK_MS = 60_000;
 /** the Alpha token list is CDN-cached for 60 s (S4): polling faster gains nothing */
 const ALPHA_WATCH_MS = 60_000;
+/** the radar checks for a new 1h / 1d close every minute; the first check waits for mark prices (the band needs them) */
+const RADAR_TICK_MS = 60_000;
+/** a depth sample older than this does not feed the radar's depth cap */
+const RADAR_DEPTH_MAX_AGE_MS = 10 * 60_000;
 const RECONCILE_MS = 30_000; // design: reconciliation every 30 s (live)
 const TIME_SYNC_MS = 10 * 60_000; // S9
 const HL_BUDGET_POLL_MS = 5 * 60_000; // WP-44/46: the Hyperliquid address budget, read every 5 minutes
@@ -57,6 +64,8 @@ export interface AnalysisHook {
   onBarClose(instrument: InstrumentId, tf: Tf, t: number): Promise<void>;
   levels(input: LevelInput): Level[];
   close(): Promise<void>;
+  /** the engine itself, for the attention radar's features (absent: no radar) */
+  engine?: AnalysisEngine;
 }
 export const noAnalysis: AnalysisHook = { healthy: () => false, onBarClose: async () => {}, levels: () => [], close: async () => {} };
 
@@ -129,6 +138,24 @@ export function createRuntime(cfg: Config, deps: {
   const families = deps.families ?? ALL_FAMILIES;
   registerFamilies(signals, families, clock.now());
   const analysis = deps.analysis?.(market) ?? noAnalysis;
+  // the attention radar (docs/plans/attention-radar.md): its own band, bars and job over market.db; it never trades
+  const attentionRepo = new AttentionRepo(market.db);
+  const radarView = new RadarView(attentionRepo);
+  const radarEngine = analysis.engine?.attention ? analysis.engine : undefined;
+  const radarJob = cfg.RADAR && radarEngine ? new RadarJob({
+    market, repo: attentionRepo, engine: radarEngine, clock, logger: log,
+    priceOf: (i) => marks.get(i)?.price.toNumber() ?? null,
+    listing: (inst, t) => {
+      const e = eventFacts(market, inst, t);
+      return { listingAgeDays: e.listingAgeDays, delistNotice: e.delistNotice };
+    },
+    sampleDepth: async (v, i) => {
+      const book = await v.book(i, DEPTH_SAMPLE_LEVELS);
+      const s = depthStats(book);
+      if (s) market.insertDepthSample(i, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
+    },
+    feeRate: (venue, t) => trading.feeRate(venue, 'taker', t)?.rate.toNumber() ?? 0.0005,
+  }) : undefined;
   // context sources from CONTEXT_SOURCES (WP-39): the sync job stores their blocks, every snapshot reads them
   // WP-37: on-chain sources find a coin's contract through the Alpha token list the Alpha watch keeps
   const context = deps.context ?? contextSources(cfg, { clock, log, tokenOf: tokenResolver(() => market.alphaTokens()) });
@@ -464,6 +491,7 @@ export function createRuntime(cfg: Config, deps: {
         return (sig ? deskFor(sig.instrument as InstrumentId) : d).plan.suggestFromSignal(signalId);
       },
       preview: (t: Parameters<PlanDesk['previewTicket']>[0]) => deskFor(t.instrument as InstrumentId).plan.previewTicket(t),
+      freshen: (i: InstrumentId) => freshenBook(i),
       place: (t: Parameters<PlanDesk['placeTicket']>[0], seen?: string) => deskFor(t.instrument as InstrumentId).plan.placeTicket(t, seen),
       close: async (tradeId: string) => {
         const t = d.store.activeTrades().find((x) => x.id === tradeId);
@@ -476,6 +504,138 @@ export function createRuntime(cfg: Config, deps: {
         return { ok: after?.state === 'closed', message: `Trade ${tradeId} is ${after?.state ?? 'unknown'}.` };
       },
     };
+  }
+
+  /** Radar protection facts for any instrument (null: not a radar coin). The depth cap reads a fresh sample only. */
+  function attentionRisk(inst: Instrument, now: number): AttentionRisk | null {
+    const depth = market.depthAt(inst.id, now);
+    const depth2PctUsd = depth && now - depth.ts <= RADAR_DEPTH_MAX_AGE_MS ? Number(depth.depth2PctUsd) : null;
+    return radarView.protection(inst.id, now, { shortable: inst.market === 'perp', depth2PctUsd });
+  }
+
+  const radarDone = new Map<string, number>();
+  const radarBandDay = new Map<string, number>();
+  let radarBusy = false;
+  /**
+   * Every minute: the daily band (first run of a UTC day), then any 1h or 1d close not processed yet. First build:
+   * Binance USDT-M perps only (spot-only and Alpha rows are a follow-up). Its own busy flag: a slow radar run never
+   * holds up the desk's loop (bars, signals, exits, guardian).
+   */
+  async function radarTick(): Promise<void> {
+    if (!radarJob || radarBusy) return;
+    radarBusy = true;
+    try {
+      for (const [id, v] of venues) {
+        if (VENUE_KINDS[id] !== 'usdm') continue;
+        const now = clock.now();
+        const day = barOpen('1d', now);
+        if ((radarBandDay.get(id) ?? -Infinity) < day) {
+          await job(`radar-band:${id}`, async () => {
+            const r = await radarJob.refreshBand(v.data);
+            log.info({ venue: id, ...r }, 'radar band');
+            if (!r.members) throw new Error(`empty band (${r.caps} caps, ${r.failed} failed)`);
+          });
+          radarBandDay.set(id, day);
+        }
+        for (const tf of ['1h', '1d'] as const) {
+          const close = lastClosedBarClose(tf, clock.now() - v.data.schedule.candleSyncDelayMs);
+          const key = `${id}|${tf}`;
+          if ((radarDone.get(key) ?? -Infinity) >= close) continue;
+          radarDone.set(key, close); // also on failure: the next try is the next close, not a retry storm
+          await job(`radar:${id}:${tf}`, async () => {
+            const r = await radarJob.onClose(v.data, tf, close);
+            log.info({ venue: id, tf, closeTime: close, members: r.members, frames: r.frames, events: r.newEvents.length, failed: r.failed.length }, 'radar close');
+            if (r.frames || r.newEvents.length) hub.emit('radar', { venue: id, tf, closeTime: close, events: r.newEvents.length });
+            radarAlerts(r.newEvents);
+            if (r.members && r.failed.length > r.members / 2) throw new Error(`${r.failed.length} of ${r.members} members failed (first: ${r.failed[0]!.step} ${r.failed[0]!.error})`);
+          });
+        }
+      }
+    } finally {
+      radarBusy = false;
+    }
+  }
+
+  /**
+   * Radar alerts (plan section 3): only for a coin the owner holds that gets a Blow-off, Flush or Pump-risk label.
+   * Watch rows send nothing. A new Candidate comes as the family's own card, so the radar adds no second message.
+   */
+  function radarAlerts(evs: AttentionEventRow[]): void {
+    const held = new Set((primary()?.store.activeTrades() ?? []).map((t) => tradeInstrument(t)));
+    for (const e of evs) {
+      if (!held.has(e.instrument) || !['blow_off', 'flush', 'pump_risk'].includes(e.label)) continue;
+      const f = e.facts;
+      const x = (k: string, dp = 1) => (typeof f[k] === 'number' ? (f[k] as number).toFixed(dp) : '?');
+      void alerts?.push({
+        html: `<b>Radar</b>: ${LABEL_NAMES[e.label as AttentionLabel] ?? e.label} on ${escapeHtml(e.instrument)}, which you hold. Volume ${x('rvol_trigger')}× usual, trades ${x('trades_x')}×, taker buy ${x('taker_share', 2)}, coin OI ${x('oi_chg_24h_pct')}% in 24 h.`,
+        severity: 'info', key: `radar:${e.id}`, audience: 'owner',
+      });
+    }
+  }
+
+  /** a paper or promoted family's signal on the instrument since `since`: the radar's Candidate status */
+  function radarCandidate(i: InstrumentId, since: number): { familyVersion: string; familyStatus: string; signalId: string } | null {
+    const s = signals.signals({ from: since, to: clock.now(), limit: 2000 }).find((x) => x.instrument === i && ['paper', 'live_half', 'live'].includes(signals.version(x.familyVersionId)?.status ?? ''));
+    return s ? { familyVersion: s.familyVersionId, familyStatus: signals.version(s.familyVersionId)!.status, signalId: s.id } : null;
+  }
+
+  /** /api/radar and /api/radar/:instrument */
+  function radarApi() {
+    const delisting = (i: InstrumentId) => {
+      const inst = market.instrument(i);
+      return inst ? eventFacts(market, inst, clock.now()).delistNotice : false;
+    };
+    return {
+      list: () => {
+        const now = clock.now();
+        const venuesOn = [...venues.keys()].filter((id) => VENUE_KINDS[id] === 'usdm');
+        const lists = venuesOn.map((venue) => ({ venue, band: market.universeAt(smallCapUniverse(venue), now).length, ...radarView.list(now, { venue, candidate: radarCandidate, delisting }) }));
+        return {
+          enabled: !!radarJob, featuresVersion: 'radar@1.0.0', labelsVersion: 'attention@1.0.0', now,
+          band: { enterLo: RADAR_CONFIG.band.enterLo, enterHi: RADAR_CONFIG.band.enterHi }, watchRiskCapPct: RADAR_CONFIG.protection.watchRiskCapPct,
+          venues: lists,
+        };
+      },
+      coin: (i: InstrumentId) => {
+        const now = clock.now();
+        const inst = market.instrument(i);
+        if (!inst) return { instrument: i, known: false };
+        const close = attentionRepo.lastFrameClose('1h', 'radar@1.0.0', now);
+        const frame = close !== null ? attentionRepo.frame(i, '1h', close, 'radar@1.0.0') : undefined;
+        // past events and what happened after (close +1d and +3d from the stored 1h bars)
+        const closeAt = (t: number) => market.candles(i, '1h', t, t, now)[0]?.close.toNumber() ?? null;
+        const past = attentionRepo.events({ from: now - 90 * DAY_MS, to: now, instrument: i, limit: 50 }).map((e) => {
+          const c0 = closeAt(e.closeTime);
+          const after = (d: number) => {
+            const c = e.closeTime + d * DAY_MS <= now ? closeAt(e.closeTime + d * DAY_MS) : null;
+            return c0 && c ? (c / c0 - 1) * 100 : null;
+          };
+          return { id: e.id, tf: e.tf, closeTime: e.closeTime, label: e.label, labelName: LABEL_NAMES[e.label as AttentionLabel] ?? e.label, trigger: e.trigger, facts: e.facts, after1dPct: after(1), after3dPct: after(3) };
+        });
+        const prot = attentionRisk(inst, now);
+        const oiChg = frame && typeof frame.features.oi_chg_24h_pct === 'number' ? frame.features.oi_chg_24h_pct : null;
+        return {
+          instrument: i, known: true, closeTime: close, frame: frame ? { closeTime: frame.closeTime, finalAt: frame.finalAt, features: frame.features } : null,
+          inBand: market.universeAt(smallCapUniverse(inst.venue), now).includes(i),
+          status: radarView.status(i, now, inst.market === 'perp', { candidate: radarCandidate, delisting }),
+          protection: prot && { ...prot, shortStopMin: prot.shortStopMin?.toFixed() ?? null },
+          oiStopScale: oiStopScale(oiChg), origin: past[0] ? `radar:${past[0].id}` : `radar:${i}`, events: past,
+        };
+      },
+    };
+  }
+
+  /** Before a ticket on a coin outside every watch list (a radar coin): take a fresh book sample if the last is old. */
+  async function freshenBook(i: InstrumentId): Promise<void> {
+    const venue = splitInstrumentId(i).venue;
+    const v = venues.get(venue);
+    if (!v || v.watch.includes(i)) return;
+    const now = clock.now();
+    const d = market.depthAt(i, now);
+    if (d && now - d.ts < 60_000) return;
+    const book = await v.data.book(i, DEPTH_SAMPLE_LEVELS);
+    const s = depthStats(book);
+    if (s) market.insertDepthSample(i, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
   }
 
   /**
@@ -526,6 +686,8 @@ export function createRuntime(cfg: Config, deps: {
       // WP-46: live on Hyperliquid needs the family's Hyperliquid ledger row to pass the promotion gate
       venueGate: (versionId, venue) => (VENUE_KINDS[venue] === 'hyperliquid' ? ledger.latest(versionId, venue)[0]?.gatePass ?? false : undefined),
       staleFeeds: (i, now) => freshness.staleFeeds(now).filter((s) => s.instrument === i).map((s) => s.feed),
+      // attention radar protection (ATTN_CHASE and friends) for every draft on this desk
+      attention: (inst, now) => attentionRisk(inst, now),
       // level exits read the same levels the snapshot (and so the render and the chart) shows
       levels: (i, t) => snapshot(snapshotSources, i, t).levels.items,
     };
@@ -959,6 +1121,7 @@ export function createRuntime(cfg: Config, deps: {
       timers.push(setInterval(() => void briefTick(), 60_000));
       void auditTick();
       timers.push(setInterval(() => void auditTick(), 60_000));
+      if (radarJob) timers.push(setInterval(() => void radarTick(), RADAR_TICK_MS));
       if (context.length) {
         log.info({ sources: context.map((c) => c.id) }, 'context sources');
         void contextTick();
@@ -999,6 +1162,7 @@ export function createRuntime(cfg: Config, deps: {
           },
         },
         ...(deps.repoRoot ? { testnet: testnetRunner({ repoRoot: deps.repoRoot, log, now: () => clock.now() }) } : {}),
+        radar: radarApi(),
         ...(first ? {
           panic: (actor: string) => panic({ sources: first.sources, store: first.store, broker: allBrokers, now: () => clock.now() }, actor),
           desk: ticketDesk(first),

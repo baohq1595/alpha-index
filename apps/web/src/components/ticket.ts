@@ -12,6 +12,8 @@ export interface TicketForm {
   targets: PriceField[];
   /** the signal this ticket started from */
   fromSignal?: string;
+  /** a ticket opened from a radar Watch row: `radar:<event id>` (journal tag; the server caps its risk at 0.25%) */
+  origin?: string;
 }
 
 export const emptyForm = (side: 'long' | 'short' = 'long'): TicketForm => ({ side, stop: { mode: 'price', text: '' }, targets: [{ mode: 'price', text: '' }] });
@@ -43,7 +45,7 @@ export function ticketBody(instrument: string, f: TicketForm): TicketBody | null
   const stop = toTicketPrice(f.stop);
   const targets = f.targets.map(toTicketPrice);
   if (!stop || !targets.length || targets.some((t) => !t)) return null;
-  return { instrument, side: f.side, stop, targets: targets as TicketPrice[], ...(f.fromSignal ? { fromSignal: f.fromSignal } : {}) };
+  return { instrument, side: f.side, stop, targets: targets as TicketPrice[], ...(f.fromSignal ? { fromSignal: f.fromSignal } : {}), ...(f.origin ? { origin: f.origin } : {}) };
 }
 
 export interface Geometry {
@@ -120,6 +122,11 @@ export const REJECT_WORDS: Record<string, string> = {
   LOSS_LIMIT_WEEKLY: 'The weekly loss limit is reached.',
   TURNOVER_CAP: 'Too many new live entries today.',
   ACCOUNT_MODE: 'The futures account mode is wrong (needs isolated, one-way).',
+  ATTN_CHASE: 'Radar chase block: a Blow-off or Pump-risk label in the last 24 h. No new longs until it ends.',
+  ATTN_UNSHORTABLE: 'Radar: a spike on a coin that cannot be shorted. No new longs for 24 h.',
+  ATTN_DEPTH_CAP: 'Too big for this coin\'s book: over 5% of the ±2% depth.',
+  ATTN_SQUEEZE: 'Squeeze guard: shorts already pay heavy funding. No new short.',
+  ATTN_SHORT_STOP: 'Squeeze guard: put the stop above the spike high plus half an ATR.',
 };
 
 /** the server's `CODE: detail` errors in plain words */

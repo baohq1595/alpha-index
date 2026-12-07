@@ -20,8 +20,10 @@ import type { Block, CandleRow, MtfRow, Snapshot, View } from './types.ts';
  * last closed bar per timeframe (the analysis version's shown list); no line when no frame has stored patterns.
  * 9 (WP-37): an `onchain:` line (holder concentration, liquidity per source, warnings) in the plan and triage views,
  * after the events line; no line for a coin with no on-chain block (every perp-only coin).
+ * 10 (attention radar): an `attention:` line after the on-chain line in the plan and triage views, with the latest
+ * radar event of the last 24 h (label and trading facts); no line for a coin without one.
  */
-export const RENDER_VERSION = 9;
+export const RENDER_VERSION = 10;
 export const PLAN_LEVELS = 8;
 const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
 
@@ -176,6 +178,16 @@ function onchainLines(s: Snapshot): string[] {
   return [`onchain: ${warn}top10_adj=${share(b.top10AdjPct)} top_holder=${share(b.topHolderAdjPct)} top10_raw=${share(b.top10RawPct)} (${b.excludedHolders}/10 left out) holders=${b.holderCount ?? 'n/a'} liq ${liq} ${stamp(s, b)}`];
 }
 
+/** The latest radar event: a label is what happened (not a direction call), then the trading facts behind it. */
+function attentionLines(s: Snapshot): string[] {
+  const a = s.attention;
+  if (!a) return [];
+  const x = (v: number | null, dp: number, suffix = '') => (v === null ? 'n/a' : `${v.toFixed(dp)}${suffix}`);
+  const sg = (v: number | null, dp: number, suffix = '') => (v === null ? 'n/a' : `${v >= 0 ? '+' : ''}${v.toFixed(dp)}${suffix}`);
+  const ago = Math.max(0, Math.round((s.t - a.closeTime) / 3_600_000));
+  return [`attention: ${a.label} ${a.tf} close ${iso(a.closeTime + 1).slice(0, 16)}Z (${ago}h ago) rvol=${x(a.rvol, 1, 'x')} trades=${x(a.tradesX, 1, 'x')} taker_buy=${x(a.takerShare, 2)} oi_chg_24h=${sg(a.oiChg24hPct, 1, '%')} funding_8h=${sg(a.funding8h === null ? null : a.funding8h * 100, 3, '%')} move=${sg(a.moveAtr, 1, 'atr')} mcap=${a.mcapUsd === null ? 'n/a' : money(D(a.mcapUsd))}`];
+}
+
 function riskText(r: Snapshot['risk']): string {
   const ne = r.newEntry === 'ALLOWED' ? 'ALLOWED' : `BLOCKED(${r.newEntry.blocked.join(',')})`;
   return `state=${r.state} heat=${r.heatPct.toFixed(1)}%/${r.heatCapPct.toFixed(1)}% new_entry=${ne}`;
@@ -200,7 +212,7 @@ function planLines(s: Snapshot): string[] {
     ...header(s), ...mtfLines(s),
     levelsLine(s, o.levels),
     structureLine(s, o.events), ...candleLines(s, o.candles),
-    ...derivLines(s), liqLine(s), eventsLine(s), ...onchainLines(s), sentimentLine(s.t, s.sentiment), `risk_engine: ${riskText(s.risk)}`,
+    ...derivLines(s), liqLine(s), eventsLine(s), ...onchainLines(s), ...attentionLines(s), sentimentLine(s.t, s.sentiment), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
 }
@@ -211,7 +223,7 @@ function triageLines(s: Snapshot): string[] {
   return [
     ...header(s), ...mtfLines(s),
     levelsLine(s, o.levels), structureLine(s, o.events), ...candleLines(s, o.candles),
-    ...derivLines(s), liqLine(s), eventsLine(s), ...onchainLines(s), `risk_engine: ${riskText(s.risk)}`,
+    ...derivLines(s), liqLine(s), eventsLine(s), ...onchainLines(s), ...attentionLines(s), `risk_engine: ${riskText(s.risk)}`,
     ...decisive(s),
   ];
 }

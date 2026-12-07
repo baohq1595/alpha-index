@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { statusText, usdShort, x1, fundingPct, signedPct } from './radarFormat';
+import { emptyForm, ticketBody } from './ticket';
+
+describe('radar formatting', () => {
+  it('prints money, ratios and funding the way the list shows them', () => {
+    expect([usdShort(38_200_000), usdShort(950_000), usdShort(2.1e9), usdShort(null)]).toEqual(['$38.2M', '$950k', '$2.1B', '—']);
+    expect([x1(7.42), x1(null)]).toEqual(['7.4×', '—']);
+    expect(fundingPct(0.0011)).toBe('+0.110%');
+    expect(signedPct(-8.25, 1)).toBe('-8.3%');
+  });
+  it('says what a status means', () => {
+    expect(statusText({ kind: 'watch' })).toBe('Watch');
+    expect(statusText({ kind: 'blocked', reason: 'chase block after Blow-off', until: Date.UTC(2026, 11, 8, 6), longsOnly: true })).toBe('Blocked (longs): chase block after Blow-off until 06:00 UTC');
+    expect(statusText({ kind: 'candidate', familyVersion: 'attn_fade@1.0.0', familyStatus: 'paper', signalId: 's' })).toBe('Candidate · attn_fade@1.0.0 (paper)');
+  });
+  it('a radar ticket carries its origin to the server', () => {
+    const f = { ...emptyForm(), origin: 'radar:att_0123456789ab', stop: { mode: 'price' as const, text: '1.1' }, targets: [{ mode: 'price' as const, text: '0.9' }] };
+    expect(ticketBody('binance-usdm:XYZUSDT', { ...f, side: 'short' })).toMatchObject({ origin: 'radar:att_0123456789ab' });
+  });
+});

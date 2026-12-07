@@ -1,4 +1,4 @@
-## BRIEF | render_v=9 | as_of=2026-12-03T08:15:04Z
+## BRIEF | render_v=10 | as_of=2026-12-03T08:15:04Z
 risk_engine: state=ACTIVE heat=1.8%/3.0% new_entry=BLOCKED(listing_age<30d) | open_trades=1 | equity=$10000
 sentiment: fear_greed=6 (extreme_fear) [as_of 2026-12-03T00:00Z]
 watch (sym,px_ref,chg_1d,chg_4h,struct_1d/4h,atr_1d,funding_8h,flags)

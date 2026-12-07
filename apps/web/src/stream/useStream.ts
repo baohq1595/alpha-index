@@ -11,6 +11,8 @@ export interface StreamHandlers {
   inbox?: (data: InboxMessage) => void;
   /** the reply to an inbox button pressed on the web */
   inboxAnswer?: (data: { id: number; html: string }) => void;
+  /** the radar processed a close (new frames or events) */
+  radar?: (data: { venue: string; tf: string; closeTime: number; events: number }) => void;
 }
 
 /** Keeps /stream connected while `enabled`; dispatches events by name to the latest handlers. */
@@ -24,7 +26,7 @@ export function useStream(enabled: boolean, handlers: StreamHandlers): StreamSta
     const dispatch = (ev: SseEvent) => {
       const h = ref.current;
       const fn = ev.event === 'price' ? h.price : ev.event === 'status' ? h.status : ev.event === 'hello' ? h.hello
-        : ev.event === 'inbox' ? h.inbox : ev.event === 'inbox-answer' ? h.inboxAnswer : undefined;
+        : ev.event === 'inbox' ? h.inbox : ev.event === 'inbox-answer' ? h.inboxAnswer : ev.event === 'radar' ? h.radar : undefined;
       if (!fn) return;
       (fn as (d: unknown) => void)(JSON.parse(ev.data));
     };
