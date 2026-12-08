@@ -98,3 +98,39 @@ Left, on purpose (not imports of test code):
   `apps/server/src/*` (the server package exports only its index). Worth its own item if wanted.
 
 Tests: the whole suite runs through the new names (`pnpm check`: 113 files, 1,052 tests passed).
+
+## 3. Vela chart: level lines off-screen (open item 7)
+
+What changed
+
+- `apps/web/src/chart/scale.ts` (new): `scaleHint(levels, bars, opts)` picks the price span the scale keeps in view
+  besides the candles; `widenAutoscale` merges it into a lightweight-charts autoscale result; `sameSpan`.
+- `apps/web/src/chart/types.ts`: `LevelLine.plan?` marks a plan's own line. Set by `toLevelLines` for overlay levels
+  of kind `entry` / `stop` / `target` (`bars.ts`), and on the open trade's lines (`Desk.tsx`) and the ticket's lines
+  (`TradeTicket.tsx`).
+- `apps/web/src/chart/velaAdapter.ts`: Vela's `hline` drawings never widen the scale, so a custom drawing type
+  `alpha.scale-hint` (registered once with `defineDrawing`: no toolbar entry, paints nothing, `autoscale: true`,
+  `timeExtent: 'all'`) is placed with two points at the span's min and max and locked. It is redrawn with the levels,
+  on a refresh, and on live ticks only when the span changes (the nearest levels change as the price moves).
+- `apps/web/src/chart/lightweightAdapter.ts`: the candle series' `autoscaleInfoProvider` widens the candles' range
+  to the same span (the adapter now keeps its own copy of the bars and the levels).
+
+Rules (decided here; the item suggested "nearest N levels or a % band")
+
+- Reference price: the newest bar's close.
+- Plan lines always count, unless further than 50% from the price (a mistyped target must not flatten the chart).
+- Other levels: the nearest 2 above and the nearest 2 below the price, and only within `reach` (1) times the recent
+  candles' high-low range beyond them (the last 150 bars, as `labelGap`). So the window grows to at most about three
+  times the candles' height, on any timeframe; a % band would be too wide on 15m and too tight on 1d.
+- Autoscale only: once the owner drags the price axis (manual scale), both libraries leave the scale alone.
+
+Checked in a browser: a temporary harness page (not committed) drew both adapters on synthetic bars (candles 97.6 to
+102.4, a plan target at 110, levels at 104, 95 and 130). Both scales showed 94 to 110 with the target and the two
+near levels on screen and the far level (130) left out; without the plan line, 95 to 104.
+
+Tests: `apps/web/src/chart/scale.test.ts` (9: nearest per side, reach, plan lines and their band, plan lines do not
+use the nearest slots, nulls, lookback, `toLevelLines` plan flag, `widenAutoscale`, `sameSpan`). Web: 8 files, 49
+tests. No change to `vitest.config*`.
+
+Left: the numbers (2 levels a side, reach 1, plan band 50%) are defaults in `scaleHint`'s options; tune by eye on
+the desk if they feel tight or loose. The open trade's entry is drawn as a plan line too (it is the trade's own level).

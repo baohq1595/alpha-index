@@ -244,9 +244,9 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   const levels = useMemo(() => {
     const open = desk?.trades.filter((t) => t.instrument === instrument) ?? [];
     const tradeLines: LevelLine[] = open.flatMap((t) => [
-      ...(t.entry !== null ? [{ id: `${t.id}-en`, price: t.entry, label: `Open ${t.side} entry`, color: '#a1a1aa' }] : []),
-      ...(t.stop !== null ? [{ id: `${t.id}-sl`, price: t.stop, label: 'Open stop', color: '#ef4444' }] : []),
-      ...t.targets.map((x, i) => ({ id: `${t.id}-tp${i + 1}`, price: x, label: `Open TP${i + 1}`, color: '#10b981' })),
+      ...(t.entry !== null ? [{ id: `${t.id}-en`, price: t.entry, label: `Open ${t.side} entry`, color: '#a1a1aa', plan: true }] : []),
+      ...(t.stop !== null ? [{ id: `${t.id}-sl`, price: t.stop, label: 'Open stop', color: '#ef4444', plan: true }] : []),
+      ...t.targets.map((x, i) => ({ id: `${t.id}-tp${i + 1}`, price: x, label: `Open TP${i + 1}`, color: '#10b981', plan: true })),
     ]);
     return [...toLevelLines(overlay?.levels ?? [], gap), ...tradeLines, ...ticketLines];
   }, [overlay, gap, desk, instrument, ticketLines]);
