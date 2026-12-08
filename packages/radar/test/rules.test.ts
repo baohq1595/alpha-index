@@ -14,11 +14,11 @@ export const facts = (o: Partial<RadarFacts> = {}, f: Partial<AttentionFeatures>
 });
 
 describe('band', () => {
-  it('enters at [5M, 100M), leaves below 4M or above 120M', () => {
-    const caps = new Map<string, number | null>([['a', 4.5e6], ['b', 5e6], ['c', 99e6], ['d', 100e6], ['e', 110e6], ['f', 3.9e6], ['g', null]]);
-    expect(nextBand(new Set(), caps)).toEqual(['b', 'c']);
-    // members on the edge stay: a at 4.5M, e at 110M; f fell under 4M; g has no cap today
-    expect(nextBand(new Set(['a', 'e', 'f', 'g']), caps)).toEqual(['a', 'b', 'c', 'e']);
+  it('holds only coins from 10M up to 1B: enters at [10M, 1B), and a member leaves once it is outside', () => {
+    const caps = new Map<string, number | null>([['a', 9.9e6], ['b', 10e6], ['c', 999e6], ['d', 1e9], ['e', 1.1e9], ['f', 50e6], ['g', null]]);
+    expect(nextBand(new Set(), caps)).toEqual(['b', 'c', 'f']);
+    // no margin: a fell under 10M and e rose over 1B, so both leave; g has no cap today
+    expect(nextBand(new Set(['a', 'e', 'f', 'g']), caps)).toEqual(['b', 'c', 'f']);
   });
   it('never holds stablecoins or leveraged tokens', () => {
     expect(['USDC', 'FDUSD', 'BTCUP', 'ETHDOWN'].map((a) => excludedAsset(a))).toEqual([true, true, true, true]);

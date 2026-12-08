@@ -16,7 +16,7 @@ const inst = (sym: string): Instrument => ({
   id: `${VENUE}:${sym}USDT` as InstrumentId, venue: VENUE, venueSymbol: `${sym}USDT`, market: 'perp', canonical: sym, base: sym, quote: 'USDT', settle: 'USDT',
   status: 'trading', tickSize: D('0.0001'), stepSize: D('1'), minNotional: D('5'), maxLeverage: 20, onboardAt: T0 - 400 * DAY,
 });
-const COINS = { AAA: 40e6, BBB: 90e6, BIG: 900e6, USDC: 50e6, TINY: 1e6 } as const;
+const COINS = { AAA: 40e6, BBB: 90e6, BIG: 2e9, USDC: 50e6, TINY: 1e6 } as const;
 
 /** A fake USDT-M venue: flat 1h bars with ~$100k quote volume; AAA's last bar spikes 8x with 8x trades and buyers. */
 class FakeVenue implements VenueData {

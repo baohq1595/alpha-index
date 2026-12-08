@@ -2,7 +2,8 @@
 
 Prepared 7 Dec 2026, revised the same day after the owner's scope:
 
-- **Universe: small caps only.** Market cap ≥ $5M and < $100M. That is far outside the top 30.
+- **Universe: altcoins with a market cap ≥ $10M and < $1B** (owner decision 8 Dec 2026; the first build used ≥ $5M and
+  < $100M). That leaves out the large caps.
 - **Inputs: trading data only.** Exchange data (volume, trades, taker flow, open interest, funding, liquidations,
   order book, supply). No social media, search or "trending" lists.
 
@@ -52,9 +53,10 @@ So:
   - Spot-only coins: Binance's product list carries circulating supply, but it is an unofficial endpoint and
     unverified, so it needs a check.
 - **Band with hysteresis**, refreshed daily, stored as point-in-time rows in `universe_members` (`small_cap@<venue>`):
-  - enter at ≥ $5M and < $100M;
-  - leave below $4M or above $120M, so coins on the edge don't flicker in and out.
-- Top coins are excluded automatically, because nothing in the top 30 is under $100M.
+  - enter at ≥ $10M and < $1B;
+  - leave below $10M or above $1B: no margin, by owner decision 8 Dec 2026, so the band holds only coins in that range.
+    (The first build entered at $5M–$100M and left below $4M or above $120M.)
+- Large caps are excluded automatically, because they are over $1B.
 - **First build step (AR-0) counts how many perps, spot pairs and Alpha tokens fall in the band.** I can't say yet
   whether that is 50 or 300.
 

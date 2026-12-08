@@ -16,8 +16,11 @@ export const LABEL_NAMES: Record<AttentionLabel, string> = {
 
 export const RADAR_CONFIG = {
   band: {
-    /** enter at >= enterLo and < enterHi; a member leaves below leaveLo or above leaveHi (hysteresis) */
-    enterLo: 5e6, enterHi: 100e6, leaveLo: 4e6, leaveHi: 120e6,
+    /**
+     * enter at >= enterLo and < enterHi; a member leaves below leaveLo or above leaveHi. Owner decision 8 Dec 2026: only
+     * coins between $10M and $1B, no hysteresis margin (was $5M-$100M, leave below $4M or above $120M).
+     */
+    enterLo: 10e6, enterHi: 1e9, leaveLo: 10e6, leaveHi: 1e9,
     /** a market cap older than this is not used */
     capMaxAgeMs: 3 * 86_400_000,
   },

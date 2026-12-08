@@ -20,7 +20,7 @@ export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
       <div className="flex items-center gap-2 border-b border-zinc-800 px-2 py-1.5 text-sm">
         <b className="text-zinc-200">Radar</b>
         <span className="text-xs text-zinc-500" title="Market cap from Binance's own circulating supply x price. Trading data only, no social media.">
-          small caps {usdShort(data?.band.enterLo)}–{usdShort(data?.band.enterHi)}
+          market cap {usdShort(data?.band.enterLo)}–{usdShort(data?.band.enterHi)}
           {v ? ` · ${v.band} in band` : ''}
           {v?.closeTime ? ` · close ${timeHm(v.closeTime + 1)}` : ''}
         </span>
