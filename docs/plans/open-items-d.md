@@ -220,3 +220,19 @@ gap. After the fix, under load average 147, the longest gap in the whole suite w
 `afterAll` appends it with the file name to a text file.
 
 Five consecutive `pnpm check` runs: see the end of this file.
+
+## Five consecutive `pnpm check` runs (item 5 proof)
+
+On the final tree (`bf0213d`, all five items), 8 Dec 2026, back to back, with other agents' suites running on the
+same machine (load average from `sysctl vm.loadavg`, 5-minute value at the end of each run):
+
+| Run | Exit | Time | Load | Tests | `onTaskUpdate` timeouts |
+|---|---|---|---|---|---|
+| 1 | 0 | 73 s | 16 | 994 passed (112 files) | 0 |
+| 2 | 0 | 107 s | 73 | 994 passed | 0 |
+| 3 | 0 | 79 s | 38 | 994 passed | 0 |
+| 4 | 0 | 75 s | 26 | 994 passed | 0 |
+| 5 | 0 | 109 s | 60 | 994 passed | 0 |
+
+Each run is typecheck, lint and the full vitest suite. The fix is judged on the cause (the longest event-loop hold
+went from 60.7 s to 1.9 s, item 5); these runs show it holds under load.
