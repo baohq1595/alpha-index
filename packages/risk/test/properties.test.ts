@@ -116,7 +116,9 @@ describe('risk engine properties', () => {
     // every code but the ones tied to fixed fixture parts (stale feeds, unlocks, brackets, live account mode, turnover, venue gate)
     const fixed = new Set(['FAMILY_VENUE_GATE', 'STALE_FEED', 'EVENT_UNLOCK', 'LEV_NO_BRACKET', 'ACCOUNT_MODE', 'TURNOVER_CAP', 'POSITION_OPEN',
       // radar rules: the generator draws no radar facts; packages/risk/test/attention.test.ts covers them
-      'ATTN_CHASE', 'ATTN_UNSHORTABLE', 'ATTN_DEPTH_CAP', 'ATTN_SQUEEZE', 'ATTN_SHORT_STOP']);
+      'ATTN_CHASE', 'ATTN_UNSHORTABLE', 'ATTN_DEPTH_CAP', 'ATTN_SQUEEZE', 'ATTN_SHORT_STOP',
+      // spot rules: the generator draws perps only; check.test.ts covers them
+      'SPOT_LONG_ONLY', 'SPOT_CASH']);
     for (const code of REJECT_CODES.filter((x) => !fixed.has(x))) {
       expect(seen.get(code) ?? 0, code).toBeGreaterThan(10);
     }

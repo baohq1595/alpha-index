@@ -68,6 +68,9 @@ export function checkDraft(i: RiskInput): RiskResult {
     if (!long && at.shortStopMin && d.stop.lt(at.shortStopMin)) fail('ATTN_SHORT_STOP', `stop ${d.stop} is inside the spike: put it at or above ${at.shortStopMin} (spike high + 0.5 ATR)`);
   }
 
+  // 3c. spot (WP-34): long only; the desk never sells coins it did not buy
+  if (!perp && !long) fail('SPOT_LONG_ONLY', `${inst.venueSymbol} is a spot market: long only`);
+
   // 4. freshness
   if (m.staleFeeds.length) fail('STALE_FEED', `stale: ${m.staleFeeds.join(', ')}`);
   // one position per instrument (the backtest's rule; adding to a position is not a planned entry)
@@ -137,6 +140,8 @@ export function checkDraft(i: RiskInput): RiskResult {
       if (riskPct > 0) fail('SIZE_ZERO', `size floors to 0 at ${riskPct.toFixed(3)}% risk`); // a zero multiplier gave its own reason
     }
     else if (notional.lt(inst.minNotional)) fail('SIZE_BELOW_MIN_NOTIONAL', `notional ${notional.toFixed(2)} < minimum ${inst.minNotional}`);
+    // spot has no leverage: the buy is paid in full from what open positions leave free
+    if (!perp && qty.gt(0) && notional.gt(a.availableMargin)) fail('SPOT_CASH', `spot notional ${notional.toFixed(2)} > free cash ${a.availableMargin.toFixed(2)} (paid in full, no leverage)`);
 
     // 8. liquidity: the side we take
     if (!m.depth1Pct) fail('LIQ_NO_BOOK', 'no book depth within 1% of mid');

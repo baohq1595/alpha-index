@@ -83,6 +83,17 @@ export class BinanceVenueData implements VenueData {
     });
   }
 
+  /**
+   * The open time of the instrument's first daily candle on the venue, or null when it has none. Spot exchangeInfo
+   * carries no onboard date, so the listing-age check would refuse every spot long; the server records this as the
+   * listing instead (the same rule as Hyperliquid, R5). One kline call (weight 2 on spot).
+   */
+  async listedAt(i: InstrumentId): Promise<number | null> {
+    const symbol = this.symbolOf(i);
+    const rows = await this.http.get<RawKline[]>(PATHS[this.kind].klines, { symbol, interval: '1d', startTime: 0, limit: 1 }, { weight: KLINE_WEIGHT[this.kind] });
+    return rows.length ? Number(rows[0]![0]) : null;
+  }
+
   async candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]> {
     const symbol = this.symbolOf(i);
     const now = this.clock.now();

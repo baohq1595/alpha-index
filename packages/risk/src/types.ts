@@ -36,6 +36,8 @@ export const REJECT_CODES = [
   'ATTN_DEPTH_CAP', // notional above 5% of the ±2% book depth on a radar coin
   'ATTN_SQUEEZE', // new short while funding is already at or below -0.10%/8h on a radar coin
   'ATTN_SHORT_STOP', // short stop below the recent spike high + 0.5 ATR
+  'SPOT_LONG_ONLY', // a short on a spot instrument: spot buys coins and sells them, it never borrows (WP-34)
+  'SPOT_CASH', // spot pays the notional in full: more than the free cash (no leverage on spot)
 ] as const;
 export type RejectCode = (typeof REJECT_CODES)[number];
 

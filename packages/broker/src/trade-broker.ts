@@ -175,6 +175,8 @@ export class TradeBroker {
     const qty = floorToStep(card.qty, inst.stepSize);
     if (qty.lte(0)) throw new AppError('QTY_BELOW_STEP', `qty ${card.qty.toFixed()} below step ${inst.stepSize.toFixed()}`);
     if (card.riskAmount.lte(0)) throw new AppError('BAD_RISK_AMOUNT', 'riskAmount must be > 0');
+    // spot is long only (WP-34): a short entry would sell coins the desk never bought (the owner's own)
+    if (inst.market === 'spot' && card.side === 'short') throw new AppError('SPOT_LONG_ONLY', `${inst.id} is a spot market: long only`);
     const long = card.side === 'long';
     if (long ? card.stopPrice.gte(card.entryPrice) : card.stopPrice.lte(card.entryPrice)) throw new AppError('STOP_WRONG_SIDE', 'stop is on the wrong side of entry');
     if (card.targetPrices.length > 2) throw new AppError('TOO_MANY_TARGETS', 'at most two targets (tp1, tp2)');

@@ -9,6 +9,10 @@ export const BTC: Instrument = {
 export const ALT: Instrument = {
   ...BTC, id: 'binance-usdm:SOLUSDT' as InstrumentId, venueSymbol: 'SOLUSDT', canonical: 'SOL', base: 'SOL', tickSize: D('0.01'), stepSize: D('1'), maxLeverage: 50,
 };
+/** a spot market (WP-34): long only, no leverage */
+export const SPOT_BTC: Instrument = {
+  ...BTC, id: 'binance-spot:BTCUSDT' as InstrumentId, venue: 'binance-spot', market: 'spot', stepSize: D('0.00001'), maxLeverage: 1,
+};
 
 export const draft = (over: Partial<RiskDraft> = {}): RiskDraft => ({
   instrument: BTC, side: 'long', entry: D(100_000), stop: D(97_000), targets: [],

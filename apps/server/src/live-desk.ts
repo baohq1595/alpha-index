@@ -1,8 +1,8 @@
 import { join } from 'node:path';
-import type { Clock, Config, InstrumentId, Logger } from '@alpha/core';
+import type { Clock, Config, Instrument, InstrumentId, Logger } from '@alpha/core';
 import type { TradingRepo } from '@alpha/db';
 import type { BrokerStore } from '@alpha/broker';
-import { BinanceUsdmExecution, endpoints, RateLimiter, SignedClient, VENUE_ID, type BannedEvent, type BinanceKind, type FetchFn } from '@alpha/adapter-venue-binance';
+import { BinanceSpotExecution, BinanceUsdmExecution, endpoints, RateLimiter, SignedClient, VENUE_ID, type BannedEvent, type BinanceKind, type FetchFn, type SpotUserStreamOptions } from '@alpha/adapter-venue-binance';
 import { agentWallet, HyperliquidExecution, type HyperliquidExecutionOptions } from '@alpha/adapter-venue-hyperliquid';
 import { hyperliquidGuard, liveGuard, type ApiRestrictions, type LiveGuardResult } from './live-guard.ts';
 
@@ -58,15 +58,47 @@ export function liveExecution(cfg: Config, o: {
   const execution = new BinanceUsdmExecution({
     client, clock: o.clock, logger: o.log, venue: o.venue,
     // regular-order query and cancel need the symbol: the broker store has it for every order we sent
-    orderInstrument: (cid) => {
-      const row = o.store.orderByClientId(cid);
-      const t = row && o.store.trade(row.tradeId);
-      return t ? (t.symbol.includes(':') ? t.symbol : `${o.venue}:${t.symbol}`) as InstrumentId : undefined;
-    },
+    orderInstrument: (cid) => storeInstrument(o.store, o.venue, cid),
     stream: { wsBase: ep.private },
     onStreamStatus: o.onStreamStatus,
   });
   return { execution, client };
+}
+
+/**
+ * The Binance spot execution for MODE=live (WP-34, open item 26; the demo when BINANCE_TESTNET): its own limiter (a 418
+ * ban halts trading through `onBanned`), the signed client with the trade key, and the user stream as the WebSocket API
+ * subscription. Instruments are read from the market DB at each call, so a coin listed after startup is known.
+ */
+export function spotLiveExecution(cfg: Config, o: {
+  venue: string; clock: Clock; log: Logger; store: BrokerStore;
+  instruments(): Instrument[];
+  onBanned(e: BannedEvent): void;
+  onStreamStatus(connected: boolean, reason: string): void;
+  fetch?: FetchFn;
+  /** tests: the WebSocket API transport */
+  wsFactory?: SpotUserStreamOptions['wsFactory'];
+}): { execution: BinanceSpotExecution; client: SignedClient } {
+  const ep = endpoints('spot', cfg.BINANCE_TESTNET);
+  const limiter = new RateLimiter({ venue: o.venue, clock: o.clock, weightLimit: 6000, logger: o.log, onBanned: o.onBanned });
+  const client = new SignedClient({
+    venue: o.venue, baseUrl: ep.rest, timePath: '/api/v3/time', apiKey: cfg.BINANCE_TRADE_KEY!, secret: cfg.BINANCE_TRADE_SECRET!, limiter, logger: o.log,
+    ...(o.fetch ? { fetch: o.fetch } : {}),
+  });
+  const execution = new BinanceSpotExecution({
+    client, clock: o.clock, logger: o.log, venue: o.venue, instruments: o.instruments,
+    orderInstrument: (cid) => storeInstrument(o.store, o.venue, cid),
+    stream: { wsApi: ep.wsApi!, ...(o.wsFactory ? { wsFactory: o.wsFactory } : {}) },
+    onStreamStatus: o.onStreamStatus,
+  });
+  return { execution, client };
+}
+
+/** the instrument of an order we sent, from the broker store (queries and cancels after a restart need the symbol) */
+function storeInstrument(store: BrokerStore, venue: string, clientId: string): InstrumentId | undefined {
+  const row = store.orderByClientId(clientId);
+  const t = row && store.trade(row.tradeId);
+  return t ? (t.symbol.includes(':') ? t.symbol : `${venue}:${t.symbol}`) as InstrumentId : undefined;
 }
 
 /**
