@@ -149,6 +149,37 @@ close until the next one, `at=now` and the 400). The web client still calls `?vi
 
 **Left.** PROGRESS open item 8 can be closed. The design's API table (`design.md`) lists the route without `at`.
 
+## Item 4: runbooks
+
+**Changed.** New `docs/runbooks/` with an index (`README.md`: common commands, trading states, where alerts and logs
+are) and 12 runbooks:
+
+- from the R3 exit list: `restart.md`, `stuck-order.md`, `stale-stream.md`, `exchange-outage.md`,
+  `key-rotation.md`, `panic.md`;
+- from the design's list: `server-down-open-positions.md`, `binance-api-change.md`, `unknown-position.md`,
+  `llm-outage.md`;
+- `restore-from-backup.md` (item 1's `pnpm backup` commands, off-machine decrypt, schema rule, what a restored live
+  DB does not know);
+- `clock-skew.md` (item 2's alert points at the time sync; added because the alert needs a procedure).
+
+**How they were written.** Every command, endpoint, alert, job name, log message, env key and table was taken from
+the code: the command router (`/status`, `/pos`, `/pnl`, `/halt`, `/resume`, `/panic`), `http.ts` (`/api/health`,
+`/api/command`, `/api/panic`, `/api/trades/:id/close`, `/api/testnet/run`), the reconciler and broker alert codes
+(`RECON_*`, `EXTERNAL_POSITION`, `ORDER_UNKNOWN`, `STOP_DEAD`, `STOP_CANCELLED_OUTSIDE`, `CLOSE_REJECTED`), the
+runtime's alerts and job names, the live guard's failure texts, the freshness limits, `config/llm.models.json`,
+`pnpm testnet-suite` / `tools/testnet-nightly/run.sh` / `pnpm ledger-check` / `pnpm backfill` as PROGRESS runs
+them, and the start/stop lines from PROGRESS "How to run". The systemd form (`alpha-desk`) is named only as the deploy
+plan's unit, once installed.
+
+**Gap found while writing.** A position closed by hand in the exchange app (an order the desk did not place) leaves
+the trade open in the DB with no position on the venue: `RECON_MISMATCH size:<instrument>`, a halt after 5 minutes,
+and `/resume` refused, with no command to settle the trade. The runbooks say to close through the desk whenever it
+runs and describe the gap (`server-down-open-positions.md`). A fix (for example an owner command that settles a trade
+as closed outside, from the venue's fills) is not in this branch.
+
+**Left.** The runbooks assume the start line from PROGRESS (`data/logs/server-local.log`); when the VPS unit lands,
+the restart steps switch to `systemctl` and `journalctl -u alpha-desk`.
+
 ## Item 5: flaky `pnpm test` (`Timeout calling "onTaskUpdate"`)
 
 **Cause.** A vitest worker talks to the main process over an RPC (birpc) whose calls time out after 60 s
