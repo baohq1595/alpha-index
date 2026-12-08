@@ -86,10 +86,23 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
     for (const i of o.instruments ?? []) this.instruments.set(i.id, i);
   }
 
+  /**
+   * Instruments listed (or changed) after startup, from the exchange-info sync: new ones become tradable, a changed
+   * status replaces the old row (a halted coin refuses new entries). Other venues' instruments are ignored.
+   */
+  addInstruments(list: Instrument[]): void {
+    for (const i of list) if (i.venue === this.venue) this.instruments.set(i.id, i);
+  }
+
   // ---- VenueExecution ----
 
   async prepare(i: Instrument, leverage: number, margin: 'isolated' | 'cross'): Promise<void> {
     if (i.venue !== this.venue) throw new AppError('VENUE_MISMATCH', `${i.id} is not on ${this.venue}`);
+    if (i.market === 'spot') {
+      // spot has no leverage or margin mode (as on the venue): only the instrument is registered
+      this.instruments.set(i.id, i);
+      return;
+    }
     if (!this.capabilities.marginModes.includes(margin)) throw new AppError('MARGIN_MODE_UNSUPPORTED', `${margin} margin not supported`);
     if (!(leverage >= 1 && leverage <= i.maxLeverage)) throw new AppError('LEVERAGE_OUT_OF_RANGE', `leverage ${leverage} outside 1..${i.maxLeverage}`);
     this.instruments.set(i.id, i);
@@ -307,6 +320,8 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
     }
     if (!this.o.fees.feeRate(this.venue, 'taker', now) || !this.o.fees.feeRate(this.venue, 'maker', now)) return 'NO_FEE_SCHEDULE';
     if (it.reduceOnly && !it.closePosition && this.opposingQty(it.instrument, it.side).lte(0)) return 'REDUCE_ONLY_NO_POSITION';
+    // spot (WP-34): a sell sells coins held, never borrowed ones (the venue's -2010 "insufficient balance")
+    if (this.spotSell(r) && this.opposingQty(it.instrument, it.side).lte(0)) return 'BALANCE_INSUFFICIENT';
     const rests = it.type === 'stop_market' || (it.type === 'limit' && it.tif !== 'IOC');
     if (rests && [...this.orders.values()].filter(isOpen).length >= c.maxOpenOrders) return 'MAX_OPEN_ORDERS';
     return undefined;
@@ -339,11 +354,19 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
     return q.lt(0) ? q.abs() : ZERO;
   }
 
-  /** Remaining quantity, clipped to the position for reduce-only and closePosition orders. */
+  /**
+   * A sell on a spot instrument. Spot is long only: what it sells is the coins bought, so it is clipped to the
+   * holding like a reduce-only order, and it ends when the holding is gone (as the venue ends an OCO's other leg).
+   */
+  private spotSell(r: Rec): boolean {
+    return r.intent.side === 'sell' && this.instruments.get(r.intent.instrument)?.market === 'spot';
+  }
+
+  /** Remaining quantity, clipped to the position for reduce-only and closePosition orders (and spot sells). */
   private executableQty(r: Rec): Decimal {
     if (r.intent.closePosition) return this.opposingQty(r.intent.instrument, r.intent.side);
     const remaining = r.intent.qty!.minus(r.state.filledQty);
-    if (!r.intent.reduceOnly) return remaining;
+    if (!r.intent.reduceOnly && !this.spotSell(r)) return remaining;
     const opp = this.opposingQty(r.intent.instrument, r.intent.side);
     return remaining.lt(opp) ? remaining : opp;
   }
@@ -415,7 +438,7 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
     if (p.qty.isZero()) {
       // Flat: reduce-only and closePosition orders have nothing left to reduce.
       for (const o of this.orders.values()) {
-        if (o !== r && isOpen(o) && o.intent.instrument === inst.id && (o.intent.reduceOnly || o.intent.closePosition)) this.finish(o, 'expired', 'POSITION_CLOSED');
+        if (o !== r && isOpen(o) && o.intent.instrument === inst.id && (o.intent.reduceOnly || o.intent.closePosition || this.spotSell(o))) this.finish(o, 'expired', 'POSITION_CLOSED');
       }
       if (isOpen(r)) this.finish(r, 'expired', 'POSITION_CLOSED');
     }

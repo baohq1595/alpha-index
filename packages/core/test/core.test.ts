@@ -1,7 +1,7 @@
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
-  ConfigError, D, ManualClock, barClose, barOpen, createLogger, floorToStep, idPrefix, lastClosedBarClose,
+  ConfigError, D, ManualClock, barClose, barOpen, createLogger, floorToStep, idPrefix, isBinanceVenue, lastClosedBarClose,
   loadConfig, newId, registerSecrets, roundToTick, secretValues, toCanonical,
 } from '../src/index.ts';
 
@@ -89,6 +89,20 @@ describe('config', () => {
     const c = loadConfig({ ...live, HYPERLIQUID_ACCOUNT_ADDRESS: `0x${'1'.repeat(40)}`, HYPERLIQUID_AGENT_KEY: key });
     expect(secretValues(c)).toContain(key);
     expect(loadConfig({ ...base, HYPERLIQUID_AGENT_KEY: '' }).HYPERLIQUID_AGENT_KEY).toBeUndefined();
+  });
+  it('live: the Binance keys are needed only with a Binance execution venue (open item 30)', () => {
+    const hl = { HYPERLIQUID_ACCOUNT_ADDRESS: `0x${'1'.repeat(40)}`, HYPERLIQUID_AGENT_KEY: `0x${'ab'.repeat(32)}` };
+    const live = { ...base, MODE: 'live', LIVE_CONFIRM: 'I_UNDERSTAND', VENUES: 'binance-usdm,binance-spot,hyperliquid', ...hl };
+    // Hyperliquid only: no Binance key asked for, though Binance market data is still loaded
+    expect(loadConfig({ ...live, EXECUTION_VENUES: 'hyperliquid' }).BINANCE_TRADE_KEY).toBeUndefined();
+    // any Binance market that executes (USDT-M or spot) needs all four
+    for (const ex of ['binance-usdm', 'binance-spot', 'hyperliquid,binance-spot']) {
+      expect(() => loadConfig({ ...live, EXECUTION_VENUES: ex })).toThrow(/BINANCE_TRADE_KEY[^]*BINANCE_TRADE_SECRET[^]*BINANCE_READ_KEY[^]*BINANCE_READ_SECRET/);
+    }
+    const keys = { BINANCE_TRADE_KEY: 'k'.repeat(16), BINANCE_TRADE_SECRET: 's'.repeat(16), BINANCE_READ_KEY: 'r'.repeat(16), BINANCE_READ_SECRET: 't'.repeat(16) };
+    expect(loadConfig({ ...live, ...keys, EXECUTION_VENUES: 'binance-spot' }).EXECUTION_VENUES).toEqual(['binance-spot']);
+    expect(isBinanceVenue('binance-spot')).toBe(true);
+    expect(isBinanceVenue('hyperliquid')).toBe(false);
   });
 });
 

@@ -79,10 +79,14 @@ export const ConfigSchema = z
     };
     if (c.MODE === 'live') {
       if (c.LIVE_CONFIRM !== 'I_UNDERSTAND') ctx.addIssue({ code: 'custom', path: ['LIVE_CONFIRM'], message: 'MODE=live requires LIVE_CONFIRM=I_UNDERSTAND' });
-      need('BINANCE_TRADE_KEY', 'when MODE=live');
-      need('BINANCE_TRADE_SECRET', 'when MODE=live');
-      need('BINANCE_READ_KEY', 'when MODE=live');
-      need('BINANCE_READ_SECRET', 'when MODE=live');
+      // the Binance keys only when a Binance market executes: a Hyperliquid-only live desk needs none (open item 30)
+      if (c.EXECUTION_VENUES.some(isBinanceVenue)) {
+        const why = 'when MODE=live with a Binance execution venue';
+        need('BINANCE_TRADE_KEY', why);
+        need('BINANCE_TRADE_SECRET', why);
+        need('BINANCE_READ_KEY', why);
+        need('BINANCE_READ_SECRET', why);
+      }
     }
     if (c.NOTIFIERS.includes('telegram')) {
       need('TELEGRAM_BOT_TOKEN', 'when NOTIFIERS includes telegram');
@@ -101,6 +105,11 @@ export const ConfigSchema = z
   });
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+/** A venue id of a Binance market (USDT-M, spot): the Binance keys and the Binance live guard apply to it. */
+export function isBinanceVenue(venue: string): boolean {
+  return venue.startsWith('binance-');
+}
 
 /** Build the config from env. Any invalid or missing required value stops startup. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {

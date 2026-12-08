@@ -51,6 +51,19 @@ describe('exchangeInfo mapping', () => {
   });
 });
 
+describe('listing date from the first daily candle (spot has no onboard date)', () => {
+  it('one 1d kline from time 0: its open time; none when the venue has no candle', async () => {
+    const f = fixtureFetch('spot', { klines: { 'ETHUSDT-1d': [[1502928000000, '301', '312', '298', '302', '1', 1503014399999, '300', 10, '0.5', '150', '0']] } });
+    const v = new BinanceVenueData({ kind: 'spot', fetch: f.fetch, clock: new ManualClock(RECORDED_AT), logger: silent });
+    expect(await v.listedAt('binance-spot:ETHUSDT' as InstrumentId)).toBe(1502928000000);
+    const q = f.calls.at(-1)!.searchParams;
+    expect([f.calls.at(-1)!.pathname, q.get('interval'), q.get('startTime'), q.get('limit')]).toEqual(['/api/v3/klines', '1d', '0', '1']);
+    const none = fixtureFetch('spot', { klines: { 'NEWUSDT-1d': [] } });
+    const w = new BinanceVenueData({ kind: 'spot', fetch: none.fetch, clock: new ManualClock(RECORDED_AT), logger: silent });
+    expect(await w.listedAt('binance-spot:NEWUSDT' as InstrumentId)).toBeNull();
+  });
+});
+
 describe('candles', () => {
   const rows = fixture<number[][]>('usdm-klines-BTCUSDT-1h.json');
   const first = rows[0]![0]!;

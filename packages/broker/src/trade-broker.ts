@@ -83,6 +83,10 @@ export class TradeBroker {
   private readonly midByClientId = new Map<string, Decimal>();
   /** stop client id → when the price was first seen through its trigger (order-list venues, see gappedStop) */
   private readonly crossedAt = new Map<string, number>();
+  /** order-list venues: the open trade's working stop-limit per instrument, for the price-stream gap check (onPrice) */
+  private readonly guarded = new Map<InstrumentId, { tradeId: string; side: Side; limit: Decimal }>();
+  /** trades whose gap close is queued: one per trade, however many prices arrive meanwhile */
+  private readonly gapQueued = new Set<string>();
   private readonly pending = new Set<string>();
   private flushQueued = false;
   private tail: Promise<unknown> = Promise.resolve();
@@ -104,6 +108,20 @@ export class TradeBroker {
 
   close(): void {
     this.unsubscribe();
+  }
+
+  /**
+   * Instruments listed (or changed) after startup, from the exchange-info sync (open item 12): the broker can trade a
+   * coin listed since the process started. Returns how many it did not know. Other venues' instruments are ignored.
+   */
+  addInstruments(list: Instrument[]): number {
+    let added = 0;
+    for (const i of list) {
+      if (i.venue !== this.venue) continue;
+      if (!this.instruments.has(i.id)) added++;
+      this.instruments.set(i.id, i);
+    }
+    return added;
   }
 
   /** Resolves when every queued step (including syncs scheduled by venue events) has run. */
@@ -180,6 +198,22 @@ export class TradeBroker {
     return this.serial(() => this.doBackfillFunding(from));
   }
 
+  /**
+   * A price from the market stream (spot: the last trade). Order-list venues only (open item 27): an open trade whose
+   * stop-limit is still working while the price is beyond its limit price cannot be filled by it (the stop gapped):
+   * cancel it and sell at market at once (STOP_GAPPED), instead of waiting for the next sync and `stopFillMs`.
+   * Cheap on every tick: an in-memory lookup, refreshed after each broker step.
+   */
+  onPrice(instrument: InstrumentId, price: Decimal): void {
+    const g = this.guarded.get(instrument);
+    if (!g || this.gapQueued.has(g.tradeId)) return;
+    if (g.side === 'long' ? !price.lt(g.limit) : !price.gt(g.limit)) return;
+    this.gapQueued.add(g.tradeId);
+    void this.serial(() => this.doGapClose(g.tradeId, price))
+      .catch((err: unknown) => this.alert('SYNC_FAILED', { tradeId: g.tradeId, error: (err as Error).message }))
+      .finally(() => this.gapQueued.delete(g.tradeId));
+  }
+
   /** Pull orders and fills for one trade from the venue and advance its state. */
   sync(tradeId: string): Promise<void> {
     return this.serial(() => this.doSync(tradeId));
@@ -193,6 +227,8 @@ export class TradeBroker {
     const qty = floorToStep(card.qty, inst.stepSize);
     if (qty.lte(0)) throw new AppError('QTY_BELOW_STEP', `qty ${card.qty.toFixed()} below step ${inst.stepSize.toFixed()}`);
     if (card.riskAmount.lte(0)) throw new AppError('BAD_RISK_AMOUNT', 'riskAmount must be > 0');
+    // spot is long only (WP-34): a short entry would sell coins the desk never bought (the owner's own)
+    if (inst.market === 'spot' && card.side === 'short') throw new AppError('SPOT_LONG_ONLY', `${inst.id} is a spot market: long only`);
     const long = card.side === 'long';
     if (long ? card.stopPrice.gte(card.entryPrice) : card.stopPrice.lte(card.entryPrice)) throw new AppError('STOP_WRONG_SIDE', 'stop is on the wrong side of entry');
     if (card.targetPrices.length > 2) throw new AppError('TOO_MANY_TARGETS', 'at most two targets (tp1, tp2)');
@@ -328,6 +364,34 @@ export class TradeBroker {
     if (q) this.store.applyOrderState(q, this.clock.now());
     if (q && q.state !== 'working') return;
     await this.emergency(t, stop.clientId, 'STOP_GAPPED');
+  }
+
+  /** The price-stream gap close (onPrice): the stop is checked on the venue first; one that started filling is left to act. */
+  private async doGapClose(tradeId: string, price: Decimal): Promise<void> {
+    const t = this.store.trade(tradeId);
+    const stop = this.store.orders(tradeId).filter((o) => o.role === 'sl').at(-1);
+    if (!t || t.state !== 'open' || !stop || isTerminal(stop.state)) return;
+    const q = await this.x.query(stop.clientId);
+    if (q) this.store.applyOrderState(q, this.clock.now());
+    if (q && q.state !== 'working') {
+      await this.doSync(tradeId);
+      return;
+    }
+    this.store.audit('broker', 'stop.gapped', { tradeId, price: price.toFixed(), limit: stop.price?.toFixed() ?? null }, this.clock.now());
+    await this.emergency(t, stop.clientId, 'STOP_GAPPED');
+    await this.doSync(tradeId);
+  }
+
+  /** Rebuild the onPrice lookup: each open trade's working stop-limit (order-list venues; the limit is known once read back). */
+  private refreshGuards(): void {
+    this.guarded.clear();
+    if (!this.atomic) return;
+    for (const t of this.store.activeTrades(this.venue)) {
+      if (t.state !== 'open') continue;
+      const stop = this.store.orders(t.id).filter((o) => o.role === 'sl').at(-1);
+      const inst = this.instruments.get(t.symbol.includes(':') ? (t.symbol as InstrumentId) : instrumentId(this.venue, t.symbol));
+      if (inst && stop && !isTerminal(stop.state) && stop.price) this.guarded.set(inst.id, { tradeId: t.id, side: t.side, limit: stop.price });
+    }
   }
 
   /**
@@ -791,7 +855,14 @@ export class TradeBroker {
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(fn, fn);
+    const step = async (): Promise<T> => {
+      try {
+        return await fn();
+      } finally {
+        this.refreshGuards();
+      }
+    };
+    const run = this.tail.then(step, step);
     this.tail = run.catch(() => undefined);
     return run;
   }

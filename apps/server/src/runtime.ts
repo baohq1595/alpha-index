@@ -16,8 +16,8 @@ import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
 import { accountNumbers, journalView, openTradesView, deskCommands, parseCardButton, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
-import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
-import { AddressBudgetWatch, HL_RECONCILE_MS, HyperliquidVenueData, hyperliquidCapabilities } from '@alpha/adapter-venue-hyperliquid';
+import { BinanceAlphaData, BinanceVenueData, type BinanceKind } from '@alpha/adapter-venue-binance';
+import { AddressBudgetWatch, HL_RECONCILE_MS, HyperliquidVenueData } from '@alpha/adapter-venue-hyperliquid';
 import { createTelegramNotifier } from '@alpha/adapter-notify-telegram';
 import { CanvasChartRenderer } from '@alpha/adapter-chart-canvas';
 import { ContextSync } from '@alpha/context';
@@ -28,7 +28,8 @@ import { chatTools } from './chat.ts';
 import { briefHtml, dueSlot, newsInputs, produceBrief, readChart, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type ImageMime, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { testnetRunner } from './testnet-runs.ts';
-import { hyperliquidLive, liveExecution, runHyperliquidGuard, runLiveGuard } from './live-desk.ts';
+import { hyperliquidLive, liveExecution, runHyperliquidGuard, runLiveGuard, spotLiveExecution } from './live-desk.ts';
+import { deskVenues, isPerpKind, paperCapabilities, syncDeskInstruments, tradable, VENUE_KINDS, type VenueKind } from './desks.ts';
 import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
 import { parseCommandText, webCommand, WebInbox } from './inbox.ts';
@@ -81,15 +82,10 @@ export function chartRenderer(name: Config['CHART_RENDERER']): ChartRenderer | u
   return name === 'canvas' ? new CanvasChartRenderer() : undefined;
 }
 
-/** Venue ids from config map to adapter kinds here, in the composition root only. */
-type VenueKind = BinanceKind | 'hyperliquid';
-const VENUE_KINDS: Record<string, VenueKind> = { 'binance-usdm': 'usdm', 'binance-spot': 'spot', hyperliquid: 'hyperliquid' };
-/** venues whose instruments are perps (funding, open interest, the paper desk) */
-const isPerpKind = (k: VenueKind | undefined): boolean => k === 'usdm' || k === 'hyperliquid';
-
-/** A live execution venue as the desk sees it (Binance USDT-M or Hyperliquid). */
+/** A live execution venue as the desk sees it (Binance USDT-M, Binance spot or Hyperliquid). */
 interface LiveVenue {
-  execution: VenueExecution & { accountMode(): { margin: 'isolated' | 'cross'; positionMode: 'one_way' | 'hedge'; multiAssets: boolean } | null };
+  /** perps report their account mode (the risk check's ACCOUNT_MODE); spot has none */
+  execution: VenueExecution & { accountMode?(): { margin: 'isolated' | 'cross'; positionMode: 'one_way' | 'hedge'; multiAssets: boolean } | null };
   testnet: boolean;
   reconcileMs: number;
   /** periodic venue upkeep */
@@ -101,7 +97,7 @@ interface LiveVenue {
 }
 
 interface Desk {
-  venue: string; plan: PlanDesk; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources;
+  venue: string; kind: VenueKind; plan: PlanDesk; broker: TradeBroker; store: BrokerStore; guardian: Guardian; annotator: GuardianAnnotator; sources: ContextSources;
   /** paper only: the simulated venue the mark price and funding feed */
   paper?: PaperExecution;
   /** live only (R3): the reconciliation pass (startup, every 30 s, after a user-stream reconnect) */
@@ -211,7 +207,8 @@ export function createRuntime(cfg: Config, deps: {
       });
     // Scan snapshots take no live mark price: a signal's snapshot is rebuilt identically in replays and backtests.
     const scanner = new SignalScanner({ sources: { market, levels: (i) => analysis.levels(i), risk: () => riskView(), context }, signals, families, venues: [id], clock, logger: log });
-    const listedAt = data instanceof HyperliquidVenueData ? (i: InstrumentId) => data.listedAt(i) : undefined;
+    // venues without listing times (Hyperliquid, Binance spot): the first daily candle stands for the listing
+    const listedAt = data instanceof HyperliquidVenueData || kind === 'spot' ? (i: InstrumentId) => data.listedAt(i) : undefined;
     venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), scanner, watch: [], lastEventAt: null, connected: false, ...(listedAt ? { listedAt } : {}) });
   }
 
@@ -231,6 +228,12 @@ export function createRuntime(cfg: Config, deps: {
     market.upsertVenue(id, VENUE_KINDS[id] === 'hyperliquid' ? 'hyperliquid' : 'binance', {}, clock.now());
     const { added, statusChanged } = market.upsertInstruments(items, clock.now());
     if (added.length || statusChanged.length) log.info({ venue: id, added: added.length, statusChanged: statusChanged.length }, 'instruments updated');
+    // a running desk gets coins listed since startup (and status changes) without a restart (open item 12)
+    const desk = desks.get(id);
+    if (desk && (added.length || statusChanged.length)) {
+      const n = syncDeskInstruments(desk, items);
+      if (n) log.info({ venue: id, added: n }, 'desk instruments added');
+    }
     // the listing calendar the event-risk checks read (WP-15): listing dates and delisting notices
     const listings = recordListingEvents(market, { instruments: items, changed: statusChanged, now: clock.now(), source: `${id}.exchangeInfo` });
     if (listings.added) log.info({ venue: id, added: listings.added, delistNotices: listings.newDelistNotices.length }, 'listing events');
@@ -250,17 +253,18 @@ export function createRuntime(cfg: Config, deps: {
    * on the venue), so the listing-age check can pass; until then the check refuses longs (listing date unknown).
    */
   async function listingDates(id: string, v: VenueRt): Promise<void> {
-    const of = v.listedAt;
-    if (!of) return;
     let added = 0;
-    for (const i of v.watch) {
-      if (market.listingEvents(i, Number.MAX_SAFE_INTEGER).some((e) => e.event === 'listed')) continue;
-      const at = await of(i);
-      if (at === null) continue;
-      market.addListing(i, 'listed', at, `${id}.firstCandle`);
-      added++;
-    }
+    for (const i of v.watch) if (await listingDate(id, v, i)) added++;
     if (added) log.info({ venue: id, added }, 'listing dates from first candles');
+  }
+
+  /** One instrument's listing date from its first daily candle, when the venue has no listing time and none is stored. */
+  async function listingDate(id: string, v: VenueRt, i: InstrumentId): Promise<boolean> {
+    if (!v.listedAt || market.listingEvents(i, Number.MAX_SAFE_INTEGER).some((e) => e.event === 'listed')) return false;
+    const at = await v.listedAt(i);
+    if (at === null) return false;
+    market.addListing(i, 'listed', at, `${id}.firstCandle`);
+    return true;
   }
 
   /**
@@ -317,9 +321,16 @@ export function createRuntime(cfg: Config, deps: {
     if (e.kind !== 'markPrice' || v.watch.includes(e.instrument)) freshness.ingest(e);
     if (e.kind === 'markPrice') {
       marks.set(e.instrument, { price: e.price, ts: e.ts });
-      // paper stops trigger on the mark, as the venue's MARK_PRICE working type does
-      const paperDesk = desks.get(id)?.paper;
-      if (paperDesk) void paperDesk.onMarkPrice(e.instrument, e.price).catch((err) => log.warn({ err: (err as Error).message }, 'paper: mark price'));
+      // paper stops trigger on the mark, as the venue's MARK_PRICE working type does; spot has no mark: its stream
+      // price is the last trade (miniTicker), which triggers spot's last-price stops and fills resting limits it crosses
+      const d = desks.get(id);
+      const paperDesk = d?.paper;
+      if (paperDesk) {
+        const fed = d.kind === 'spot' ? paperDesk.onTrade(e.instrument, e.price) : paperDesk.onMarkPrice(e.instrument, e.price);
+        void fed.catch((err) => log.warn({ err: (err as Error).message }, 'paper: market price'));
+      }
+      // order-list venues (live spot): a stop-limit the price gapped through is closed at market at once (open item 27)
+      d?.broker.onPrice(e.instrument, e.price);
       if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
     } else if (e.kind === 'kline' && e.closed) {
       v.sync.ingest(e);
@@ -629,11 +640,15 @@ export function createRuntime(cfg: Config, deps: {
     };
   }
 
-  /** Before a ticket on a coin outside every watch list (a radar coin): take a fresh book sample if the last is old. */
+  /**
+   * Before a ticket on a coin outside every watch list (a radar coin, a spot coin): its listing date if the venue
+   * publishes none (spot), and a fresh book sample if the last is old.
+   */
   async function freshenBook(i: InstrumentId): Promise<void> {
     const venue = splitInstrumentId(i).venue;
     const v = venues.get(venue);
     if (!v || v.watch.includes(i)) return;
+    if (market.instrument(i)) await listingDate(venue, v, i);
     const now = clock.now();
     const d = market.depthAt(i, now);
     if (d && now - d.ts < 60_000) return;
@@ -641,29 +656,28 @@ export function createRuntime(cfg: Config, deps: {
   }
 
   /**
-   * The desks (WP-16, R5): paper families' signals become cards that execute on a venue's broker; /plan cards wait for
-   * Approve. Paper: one desk per perp venue in VENUES (perps are what the families trade), each on its own paper
-   * venue with that venue's fees, funding interval and order types. Live (R3): Binance USDT-M when it is an execution
-   * venue. All desks share one trading DB. Instruments listed later reach a broker on the next restart.
+   * The desks (WP-16, R5, open item 26): paper families' signals become cards that execute on a venue's broker; /plan
+   * cards wait for Approve. Paper: one desk per perp and spot venue in VENUES, each on its own paper venue with that
+   * venue's fees, funding interval and order types (spot: long only, no funding). Live: one desk per execution venue
+   * (Binance USDT-M, Binance spot, Hyperliquid), each with its reconciler. Perp desks first. All desks share one
+   * trading DB, so equity, heat and the loss limits count every desk.
    */
   async function startDesks(): Promise<void> {
     const store = new BrokerStore(trading.db);
     // MODE=live: the live guard runs once, before any desk (confirm, live.db, the owner's risk_config, the Binance keys)
     if (cfg.MODE === 'live') guardOrStop('live guard', await runLiveGuard(cfg, { trading, clock, log }));
-    for (const id of cfg.VENUES) {
-      const kind = VENUE_KINDS[id];
+    for (const { venue: id, kind } of deskVenues(cfg)) {
       const v = venues.get(id);
-      if (!v || !isPerpKind(kind)) continue;
-      // live mode trades only the execution venues; a non-execution venue gets no desk (paper trades never go into live.db)
-      if (cfg.MODE === 'live' && (!cfg.EXECUTION_VENUES.includes(id) || (kind !== 'usdm' && kind !== 'hyperliquid'))) continue;
-      await startDesk(id, kind!, v, store);
+      if (v) await startDesk(id, kind, v, store);
     }
   }
 
   async function startDesk(id: string, kind: VenueKind, v: VenueRt, store: BrokerStore): Promise<void> {
-    const instruments = market.instruments(id).filter((i) => i.status === 'trading');
-    const live = cfg.MODE === 'live' ? await (kind === 'hyperliquid' ? startHyperliquidLive(id, store) : startLive(id, store)) : undefined;
-    const capabilities = kind === 'hyperliquid' ? hyperliquidCapabilities : binanceVenueCapabilities.usdm;
+    const instruments = tradable(market.instruments(id));
+    const live = cfg.MODE === 'live'
+      ? await (kind === 'hyperliquid' ? startHyperliquidLive(id, store) : kind === 'spot' ? startSpotLive(id, store) : startLive(id, store))
+      : undefined;
+    const capabilities = paperCapabilities(kind);
     const paper = live ? undefined : new PaperExecution({ venue: id, capabilities, instruments, fees: trading, clock, books: v.data });
     // venues without market orders: entries and closes go as IOC limits at a protective price from the mark
     const referencePrice = live?.referencePrice ?? (async (i: InstrumentId): Promise<Decimal> => {
@@ -682,7 +696,7 @@ export function createRuntime(cfg: Config, deps: {
     const sources: ContextSources = {
       market, trading, store, mark: (i) => marks.get(i),
       // live: the venue's account mode for the risk engine's ACCOUNT_MODE check
-      ...(live ? { accountMode: () => live.execution.accountMode() } : {}),
+      ...(live ? { accountMode: () => live.execution.accountMode?.() ?? null } : {}),
       // WP-46: size for a stop that fills past its trigger (Hyperliquid 10%), on paper as in live
       stopFillGapPct: () => capabilities.stopFillGapPct ?? 0,
       // WP-46: live on Hyperliquid needs the family's Hyperliquid ledger row to pass the promotion gate
@@ -726,11 +740,13 @@ export function createRuntime(cfg: Config, deps: {
         };
       },
     });
-    const desk: Desk = { venue: id, plan, broker, store, guardian, annotator, sources, ...(paper ? { paper } : {}) };
+    const desk: Desk = { venue: id, kind, plan, broker, store, guardian, annotator, sources, ...(paper ? { paper } : {}) };
     desks.set(id, desk);
     if (live) {
       const rec = new Reconciler({
         broker, execution: live.execution, store, clock, instrumentOf: (s) => market.instrument(`${id}:${s}` as InstrumentId)?.id,
+        // spot reports coin balances, which include the owner's own coins: nothing is adopted (WP-34)
+        holdings: kind === 'spot' ? 'balance' : 'position',
         mismatchHaltMs: trading.riskConfig().config.reconMismatchHaltMs, onAlert: brokerAlert,
         onHalt: (reason, detail) => {
           const t = new RiskStateStore(trading).apply({ kind: 'recon_mismatch', unresolvedMs: Number(detail.sinceMs ?? 0) }, 'reconciler', clock.now(), trading.riskConfig().config, `${reason}: ${String(detail.key ?? '')}`);
@@ -782,6 +798,32 @@ export function createRuntime(cfg: Config, deps: {
       upkeep: { name: 'time-sync', everyMs: TIME_SYNC_MS, run: async () => { await out.client.syncTime(); await out.execution.refreshAccountMode(); } },
     };
     out.onReconnect = () => live.onReconnect?.();
+    return live;
+  }
+
+  /**
+   * MODE=live on Binance spot (WP-34, open item 26): the execution signed with the trade key, its user stream on the
+   * WebSocket API. Reconciliation every 30 s on balances (`holdings: 'balance'`); the clock offset every 10 minutes.
+   */
+  async function startSpotLive(id: string, store: BrokerStore): Promise<LiveVenue> {
+    let wasDown = false;
+    const out = spotLiveExecution(cfg, {
+      venue: id, clock, log, store, instruments: () => tradable(market.instruments(id)),
+      onBanned: (e) => {
+        new RiskStateStore(trading).apply({ kind: 'ban_418' }, 'limiter', clock.now(), trading.riskConfig().config);
+        void alerts?.push({ html: `<b>IP banned</b> by ${id} until ${new Date(e.until).toISOString()}: trading HALTED`, severity: 'high', key: `ban418:${id}`, audience: 'owner' });
+      },
+      onStreamStatus: (connected) => {
+        if (!connected) { wasDown = true; return; }
+        if (wasDown) { wasDown = false; live.onReconnect?.(); } // the stream starts with the broker, after `live` exists
+      },
+    });
+    await out.client.syncTime();
+    log.info({ venue: id, testnet: cfg.BINANCE_TESTNET, offsetMs: out.client.offsetMs }, 'live execution ready');
+    const live: LiveVenue = {
+      execution: out.execution, testnet: cfg.BINANCE_TESTNET, reconcileMs: RECONCILE_MS,
+      upkeep: { name: `time-sync:${id}`, everyMs: TIME_SYNC_MS, run: async () => { await out.client.syncTime(); } },
+    };
     return live;
   }
 

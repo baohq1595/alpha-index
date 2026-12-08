@@ -5,16 +5,23 @@ export interface ApiRestrictions {
   ipRestrict: boolean;
   enableWithdrawals: boolean;
   enableFutures: boolean;
+  enableSpotAndMarginTrading?: boolean;
   enableReading?: boolean;
 }
+
+/** A Binance market the desk can execute on. */
+export type BinanceMarket = 'usdm' | 'spot';
 
 export interface LiveGuardInput {
   liveConfirm: string | undefined;
   testnet: boolean;
   /** the trading DB file; live must use its own (live.db), never the paper DB */
   tradingDbPath: string;
-  /** REST base the execution adapter will call */
-  restBase: string;
+  /**
+   * REST base each Binance execution market's adapter will call. Empty: no Binance market executes (a
+   * Hyperliquid-only desk), so the Binance keys, hosts and key restrictions are not checked (open item 30).
+   */
+  restBases: Partial<Record<BinanceMarket, string>>;
   /** latest risk_config row: who set it and the starting capital in it */
   riskConfig: { version: number; changedBy: string; startingEquityUsd: string };
   keys: { trade: boolean; read: boolean };
@@ -24,30 +31,35 @@ export interface LiveGuardInput {
 
 export interface LiveGuardResult { ok: boolean; failures: string[]; warnings: string[] }
 
-const LIVE_HOSTS = ['fapi.binance.com'];
-const TESTNET_HOSTS = ['demo-fapi.binance.com', 'testnet.binancefuture.com'];
+const LIVE_HOSTS: Record<BinanceMarket, string[]> = { usdm: ['fapi.binance.com'], spot: ['api.binance.com'] };
+const TESTNET_HOSTS: Record<BinanceMarket, string[]> = { usdm: ['demo-fapi.binance.com', 'testnet.binancefuture.com'], spot: ['demo-api.binance.com'] };
 
 /**
  * The live guard (WP-33): every check runs and every failure is reported, then MODE=live refuses to start if any
- * failed. Nothing here is skippable by config; testnet only skips the key-restriction call, with a warning.
+ * failed. Nothing here is skippable by config; testnet only skips the key-restriction call, with a warning. The
+ * Binance checks (keys, hosts, restrictions) run only for the Binance markets that execute.
  */
 export async function liveGuard(i: LiveGuardInput): Promise<LiveGuardResult> {
   const failures: string[] = [];
   const warnings: string[] = [];
+  const markets = (Object.keys(i.restBases) as BinanceMarket[]).filter((m) => i.restBases[m] !== undefined);
   if (i.liveConfirm !== 'I_UNDERSTAND') failures.push('LIVE_CONFIRM must be I_UNDERSTAND');
-  if (!i.keys.trade) failures.push('BINANCE_TRADE_KEY and BINANCE_TRADE_SECRET are required');
+  if (markets.length && !i.keys.trade) failures.push('BINANCE_TRADE_KEY and BINANCE_TRADE_SECRET are required');
   if (basename(i.tradingDbPath) !== 'live.db') failures.push(`live must use its own trading DB (live.db), not ${basename(i.tradingDbPath)}`);
   if (i.riskConfig.changedBy === 'seed') failures.push(`risk_config v${i.riskConfig.version} is the seeded default; the owner must set the starting capital (a new risk_config version)`);
   if (!(Number(i.riskConfig.startingEquityUsd) > 0)) failures.push('risk_config.startingEquityUsd must be above 0');
-  let host = '';
-  try {
-    host = new URL(i.restBase).host;
-  } catch {
-    failures.push(`bad REST base ${i.restBase}`);
-  }
-  if (host) {
-    const want = i.testnet ? TESTNET_HOSTS : LIVE_HOSTS;
-    if (!want.includes(host)) failures.push(`BINANCE_TESTNET=${i.testnet} but the execution host is ${host} (expected ${want.join(' or ')})`);
+  if (!markets.length) return { ok: failures.length === 0, failures, warnings };
+  for (const m of markets) {
+    let host = '';
+    try {
+      host = new URL(i.restBases[m]!).host;
+    } catch {
+      failures.push(`bad REST base ${i.restBases[m]}`);
+    }
+    if (host) {
+      const want = (i.testnet ? TESTNET_HOSTS : LIVE_HOSTS)[m];
+      if (!want.includes(host)) failures.push(`BINANCE_TESTNET=${i.testnet} but the ${m} execution host is ${host} (expected ${want.join(' or ')})`);
+    }
   }
   if (i.testnet) {
     warnings.push('testnet: API key restrictions not checked (the endpoint exists on production only)');
@@ -58,7 +70,8 @@ export async function liveGuard(i: LiveGuardInput): Promise<LiveGuardResult> {
       const f: string[] = [];
       if (r.enableWithdrawals) f.push('trade key can withdraw: turn withdrawals off');
       if (!r.ipRestrict) f.push('trade key has no IP allow-list: restrict it to the desk IP');
-      if (!r.enableFutures) f.push('trade key cannot trade futures');
+      if (markets.includes('usdm') && !r.enableFutures) f.push('trade key cannot trade futures');
+      if (markets.includes('spot') && !r.enableSpotAndMarginTrading) f.push('trade key cannot trade spot');
       return f;
     });
     if (i.keys.read) await check('read key', i.restrictions.read, (r) => (r.enableWithdrawals ? ['read key can withdraw: turn withdrawals off'] : []));

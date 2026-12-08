@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { D } from '@alpha/core';
 import { DEFAULT_RISK_CONFIG } from '@alpha/db';
 import { checkDraft, chooseLeverage, REJECT_CODES, validateRiskConfig, type RejectCode, type RiskResult } from '../src/index.ts';
-import { ALT, input } from './helpers.ts';
+import { ALT, input, SPOT_BTC } from './helpers.ts';
 
 const codes = (r: RiskResult) => (r.verdict === 'rejected' ? r.rejections.map((x) => x.code) : []);
 
@@ -80,6 +80,8 @@ describe('checkDraft', () => {
     ['ATTN_DEPTH_CAP', { market: { attention: { ...noAttn, depth2PctUsd: 10_000 } } }],
     ['ATTN_SQUEEZE', { draft: { side: 'short', stop: D(103_000), medianHoldHours: 8 }, market: { fundingRate8h: -0.0015, attention: noAttn } }],
     ['ATTN_SHORT_STOP', { draft: { side: 'short', stop: D(103_000) }, market: { attention: { ...noAttn, shortStopMin: D(105_000) } } }],
+    ['SPOT_LONG_ONLY', { draft: { instrument: SPOT_BTC, side: 'short', stop: D(103_000) }, market: { fundingRate8h: 0 } }],
+    ['SPOT_CASH', { draft: { instrument: SPOT_BTC }, account: { availableMargin: D(1_000) } }],
   ];
   it.each(cases)('rejects with %s', (code, o) => {
     const r = checkDraft(input(o));
@@ -89,6 +91,15 @@ describe('checkDraft', () => {
   });
   it('has a case for every code', () => {
     expect(new Set(cases.map((c) => c[0]))).toEqual(new Set(REJECT_CODES));
+  });
+
+  it('spot (WP-34): a long is sized with no leverage and paid in full; a short is refused', () => {
+    const r = checkDraft(input({ draft: { instrument: SPOT_BTC }, market: { fundingRate8h: 0 } }));
+    if (r.verdict !== 'ok') throw new Error(JSON.stringify(r.rejections));
+    expect([r.card.leverage, r.card.liqDistPct, r.card.qty.toFixed()]).toEqual([null, null, '0.01666']);
+    // free cash just covers the notional (0.01666 × 100,000 = 1,666): accepted; a dollar less is not
+    expect(checkDraft(input({ draft: { instrument: SPOT_BTC }, account: { availableMargin: D(1_666) } })).verdict).toBe('ok');
+    expect(codes(checkDraft(input({ draft: { instrument: SPOT_BTC }, account: { availableMargin: D(1_665) } })))).toEqual(['SPOT_CASH']);
   });
 
   it('lets the owner draft a card on a family whatever its status', () => {
