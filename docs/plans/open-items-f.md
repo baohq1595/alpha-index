@@ -1,0 +1,71 @@
+# Open items, batch F (branch `oi-f`): handover
+
+Three items from `docs/PROGRESS.md` "Open items and known issues": 6 (shared-file clean-ups), 9 (cross-package test
+imports) and 7 (Vela chart levels off-screen). One commit per item on `oi-f`. `docs/PROGRESS.md` is not edited here;
+the coordinator folds these notes in at merge.
+
+## 1. Shared-file clean-ups (open item 6)
+
+### `Instrument.delistAt` from the delivery date
+
+The field itself was already filled by the Binance USDT-M mapper (`deliveryDate`, WP-15); what was left is using it.
+A `delisted` listing event is now recorded at the delivery date when the venue gave one that is already past, else at
+the last traded bar (as before), else now.
+
+- `packages/marketdata/src/listings.ts`: `delistedAt(instrument, now)` (exported); `recordListingEvents` prefers it
+  over `lastTraded` for a status change to `delisted`.
+- `tools/backfill/src/backfill.ts`: the backfill's own `delisted` record uses it too. The funding cut-off reads the
+  `delisted` event, so funding now stops at the delivery time.
+- The archive's instruments (perps delisted before mid-2022) have no delivery date and keep the last-traded-bar rule.
+
+### `MarketRepo` helpers; `tools/backfill` has no raw SQL left
+
+`packages/db/src/market-repo.ts`: `countCandles`, `lastTradedClose` (closeTime of the last bar with volume, finest
+timeframe), `lastFundingTime`, `resetUniverseFrom` (now in one transaction), plus two the item did not list but the
+backfill CLIs needed to drop their last SQL: `universeHistory(universe)` (every member ever, first `valid_from`) and
+`frameCloseTimes(instrument, tf, version, from)`. Callers: `tools/backfill/src/{backfill,gaps,cli,analysis-cli}.ts`.
+
+### `AnalysisEngine.spec()` on the port
+
+- `packages/core/src/ports/analysis.ts`: `spec(): Promise<unknown>` is required.
+- `packages/analysis/src/service.ts`: the `spec` option is gone; `init()` stores `engine.spec()`. The four callers
+  that passed `spec: () => engine.spec()` drop it (`apps/server/src/analysis.ts`, `tools/backfill/src/analysis-cli.ts`,
+  `tools/render-cost/src/cli.ts`, `tools/ta-fixtures/make_history.ts`).
+- Fakes: `FakeEngine` (`{ engine: 'fake', swing: 3 }`), `LeakyEngine` (delegates), the literals in
+  `packages/analysis/test/service.test.ts` and `packages/radar/test/job.test.ts`.
+- `tools/contract-tests/src/analysis-engine.ts`: new case, spec and versions are stable JSON (runs on the real worker).
+
+Decision: a fake engine without a spec used to get `{ version, window }` written for it; now every engine answers
+for its own spec. The real worker's spec was already the one stored, so production rows do not change.
+
+### Package dependencies
+
+- `adapters/analysis-talib-py`: devDependencies `@alpha/analysis`, `@alpha/db`; `nofuture.test.ts` and
+  `patterns.test.ts` import them by name (the analysis test helpers move to `@alpha/analysis/testing` in item 9).
+- `adapters/notify-telegram`: dependency `@alpha/notify`; `scripts/smoke.ts` imports it by name.
+
+### Trade levels on the trades table
+
+- `packages/db/migrations/trading/0008_trade_levels.sql`: `initial_stop`, `stop_price`, `target_prices_json` (JSON
+  array of decimal strings). Existing rows are filled from their `trade.open` audit row (stop of record = the card's
+  stop, which is what the broker read before; moved stops already sit in the stop orders, which the broker reads
+  first). Rows without an audit row stay NULL.
+- `packages/broker/src/store.ts`: `TradeRow.initialStop / stopPrice / targetPrices`, `NewTrade.stopPrice /
+  targetPrices`, `setTradeStop()`.
+- `packages/broker/src/trade-broker.ts`: open and adopt write the levels; a stop move writes `stop_price` only once
+  the venue confirmed it (modify ack working, atomic list confirmed, or new stop confirmed before the old is
+  cancelled); a failed move keeps the old value. `cardOf` is now `levelsOf`: trade row first, the audit row only for
+  a NULL column (old rows).
+
+Decisions: `stop_price` is the stop of record, so after a move `levelsOf` returns the moved stop. That only matters in
+`reprotect`'s fallback (no stop order with a trigger price), where the moved stop is the right one. `initial_stop` is
+kept because the card's stop is the R basis and a move overwrites `stop_price`.
+
+Tests: `packages/db/test/db.test.ts` (0008 on a 0007 copy: filled from the audit row, NULL without one; the six repo
+helpers), `packages/broker/test/trade-broker.test.ts` (levels at open, after a place-then-cancel move and an in-place
+modify; a row with NULL levels protects from the audit card), `packages/marketdata/test/listings.test.ts` (delivery
+date wins; without one, last traded bar, else now), `tools/backfill/test/backfill.test.ts` (`delisted` at the delivery
+date inside the last traded day; funding stops there), `packages/analysis/test/service.test.ts` (stored spec).
+
+Left: nothing for item 6. The instruments table still has no `delist_at` column (the notice lives in `listings`;
+nothing reads the field back from the repo), so `MarketRepo.instrument()` returns no `delistAt`.

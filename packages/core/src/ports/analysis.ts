@@ -71,6 +71,8 @@ export interface AnalysisEngine {
   /** Radar features (an engine without them leaves this out; the radar then does not run). */
   attention?(req: AttentionRequest): Promise<AttentionResult>;
   versions(): Promise<Record<string, string>>;
+  /** The frozen parameter spec of the analysis version, stored once in analysis_versions.spec_json. */
+  spec(): Promise<unknown>;
   close(): Promise<void>;
 }
 

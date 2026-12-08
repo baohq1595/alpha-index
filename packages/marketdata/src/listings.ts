@@ -4,7 +4,8 @@
 // - delist_notice: a scheduled delisting (Binance USDT-M sets deliveryDate when it announces one). event_at is the
 //   scheduled delist time and announced_at the first sync that saw it, so a point-in-time read at t only sees notices
 //   known by then;
-// - delisted: the instrument has stopped trading; at its last traded bar when known.
+// - delisted: the instrument has stopped trading; at the venue's delivery date when it has one (exact), else at the
+//   last traded bar when the candles show it, else now.
 // Events are idempotent (one row per instrument, event and time), so re-running a sync adds nothing.
 import type { Instrument, InstrumentId } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
@@ -49,7 +50,12 @@ export function recordListingEvents(repo: MarketRepo, s: ListingSync): ListingSy
       // delisting without a scheduled time: the notice is known now
       if (add(c.id, 'delist_notice', s.now, s.now)) newDelistNotices.push({ id: c.id, delistAt: s.now });
     }
-    if (c.to === 'delisted' && !has(c.id, 'delisted')) add(c.id, 'delisted', s.lastTraded?.(c.id) ?? i?.delistAt ?? s.now);
+    if (c.to === 'delisted' && !has(c.id, 'delisted')) add(c.id, 'delisted', delistedAt(i, s.now) ?? s.lastTraded?.(c.id) ?? s.now);
   }
   return { added, newDelistNotices };
+}
+
+/** The delivery date of an instrument that has stopped trading, when the venue gave one that is already past. */
+export function delistedAt(i: Pick<Instrument, 'delistAt'> | undefined, now: number): number | null {
+  return i?.delistAt !== undefined && i.delistAt <= now ? i.delistAt : null;
 }

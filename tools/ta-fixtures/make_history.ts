@@ -34,7 +34,7 @@ for (const c of candles) repo.insertCandles([c], c.closeTime + 10_000);
 
 const engine = new TalibPyEngine();
 try {
-  const svc = new AnalysisService({ repo, engine, clock: new ManualClock(Number.MAX_SAFE_INTEGER - 1), spec: () => engine.spec() });
+  const svc = new AnalysisService({ repo, engine, clock: new ManualClock(Number.MAX_SAFE_INTEGER - 1) });
   const t0 = Date.now();
   await backfillAnalysis(svc, repo, inst, tf, candles[0]!.closeTime, candles.at(-1)!.closeTime, (p) => {
     if (p.done % 200 === 0) console.log(`${symbol} ${tf}: ${p.done}/${p.total}`);

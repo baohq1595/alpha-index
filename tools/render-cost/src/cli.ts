@@ -85,7 +85,7 @@ async function main(): Promise<void> {
   const workers = Math.max(1, Number(values.workers) || 4);
   const command = process.env.ANALYSIS_WORKER_CMD?.split(/\s+/).filter(Boolean) ?? DEFAULT_COMMAND;
   const engines = Array.from({ length: workers }, () => new TalibPyEngine({ command }));
-  const services = engines.map((engine) => new AnalysisService({ repo, engine, clock: systemClock, version: VERSION, spec: () => engine.spec() }));
+  const services = engines.map((engine) => new AnalysisService({ repo, engine, clock: systemClock, version: VERSION }));
   const free = [...services];
   const jobs = ids.flatMap((id) => TFS.map((tf) => ({ id, tf, closes: repo.lastCandles(id, tf, runBars, now).map((c) => c.closeTime) })));
   const t0 = Date.now();

@@ -4,5 +4,6 @@
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@alpha/core": "workspace:*", "@alpha/contract-tests": "workspace:*" }
+  "dependencies": { "@alpha/core": "workspace:*", "@alpha/contract-tests": "workspace:*" },
+  "devDependencies": { "@alpha/analysis": "workspace:*", "@alpha/db": "workspace:*" }
 }

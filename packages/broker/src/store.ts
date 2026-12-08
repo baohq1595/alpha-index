@@ -39,6 +39,10 @@ export interface TradeRow {
   maeR: number | null;
   mfeR: number | null;
   followedPlan: boolean | null;
+  /** levels (trading 0008): the card's stop at open, the stop of record (moved by confirmed stop moves), the card's targets; null on rows the migration could not fill */
+  initialStop: Decimal | null;
+  stopPrice: Decimal | null;
+  targetPrices: Decimal[] | null;
 }
 
 export interface JournalFields { delayCostR: number; maeR: number | null; mfeR: number | null; followedPlan: boolean | null }
@@ -90,6 +94,9 @@ export interface NewTrade {
   side: Side;
   state: TradeState;
   riskAmount: Decimal;
+  /** the card's stop and targets; the stop is also the first stop of record */
+  stopPrice?: Decimal | undefined;
+  targetPrices?: readonly Decimal[] | undefined;
 }
 
 type Row = Record<string, unknown>;
@@ -106,6 +113,8 @@ function tradeRow(r: Row): TradeRow {
     fundingTotal: dec(r.funding_total), netPnl: dec(r.net_pnl), grossR: (r.gross_r as number) ?? null, netR: (r.net_r as number) ?? null,
     delayCostR: (r.delay_cost_r as number) ?? null, maeR: (r.mae_r as number) ?? null, mfeR: (r.mfe_r as number) ?? null,
     followedPlan: r.followed_plan === null || r.followed_plan === undefined ? null : r.followed_plan === 1,
+    initialStop: dec(r.initial_stop), stopPrice: dec(r.stop_price),
+    targetPrices: r.target_prices_json == null ? null : (JSON.parse(r.target_prices_json as string) as Array<string | number>).map((p) => D(p)),
   };
 }
 
@@ -127,8 +136,10 @@ export class BrokerStore {
   /** A new trade and its first order intent, in one transaction. Returns the order row id. */
   insertTradeWithOrder(t: NewTrade, intent: OrderIntent, now: number): string {
     return tx(this.db, () => {
-      this.db.prepare(`INSERT INTO trades (id, card_id, family_version_id, symbol, venue, side, state, risk_amount) VALUES (?,?,?,?,?,?,?,?)`)
-        .run(t.id, t.cardId ?? null, t.familyVersionId ?? null, t.symbol, t.venue, t.side, t.state, toCanonical(t.riskAmount));
+      this.db.prepare(`INSERT INTO trades (id, card_id, family_version_id, symbol, venue, side, state, risk_amount, initial_stop, stop_price, target_prices_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(t.id, t.cardId ?? null, t.familyVersionId ?? null, t.symbol, t.venue, t.side, t.state, toCanonical(t.riskAmount),
+          str(t.stopPrice), str(t.stopPrice), t.targetPrices ? JSON.stringify(t.targetPrices.map((p) => toCanonical(p))) : null);
       return this.insertOrder(t.id, intent, now);
     });
   }
@@ -157,6 +168,11 @@ export class BrokerStore {
   setTradeState(id: string, state: TradeState, patch: { openedAt?: number; exitReason?: ExitReason; closedAt?: number } = {}): void {
     this.db.prepare('UPDATE trades SET state=?, opened_at=COALESCE(?, opened_at), exit_reason=COALESCE(?, exit_reason), closed_at=COALESCE(?, closed_at) WHERE id=?')
       .run(state, patch.openedAt ?? null, patch.exitReason ?? null, patch.closedAt ?? null, id);
+  }
+
+  /** The stop of record after a stop move the venue confirmed. */
+  setTradeStop(id: string, stopPrice: Decimal): void {
+    this.db.prepare('UPDATE trades SET stop_price=? WHERE id=?').run(toCanonical(stopPrice), id);
   }
 
   trade(id: string): TradeRow | undefined {

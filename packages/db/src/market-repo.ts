@@ -183,6 +183,22 @@ export class MarketRepo {
     return r.f == null ? null : { first: r.f, last: n(r.l), count: r.c };
   }
 
+  /** Distinct bars with openTime in [fromOpen, toOpen] (corrections count once). */
+  countCandles(instrument: InstrumentId, tf: Tf, fromOpen: number, toOpen: number): number {
+    return n((this.db.prepare('SELECT count(DISTINCT open_time) c FROM candles WHERE instrument_id=? AND tf=? AND open_time BETWEEN ? AND ?')
+      .get(instrument, tf, fromOpen, toOpen) as Row).c);
+  }
+
+  /**
+   * closeTime of the last bar with volume, on the finest timeframe stored (a daily bar closes at midnight after a
+   * morning delist, so the smallest of the per-timeframe maxima bounds the delist time best); null without traded bars.
+   */
+  lastTradedClose(instrument: InstrumentId): number | null {
+    const r = this.db.prepare(`SELECT min(m) m FROM (SELECT max(close_time) m FROM candles WHERE instrument_id=? AND volume != '0' GROUP BY tf)`)
+      .get(instrument) as { m: number | null };
+    return r.m ?? null;
+  }
+
   insertFunding(rows: FundingRow[], ingestedAt: number): void {
     const ins = this.db.prepare(`INSERT OR IGNORE INTO funding_rates (instrument_id, funding_time, rate, mark_price, interval_h, ingested_at)
       VALUES (?,?,?,?,?,?)`);
@@ -190,6 +206,11 @@ export class MarketRepo {
       for (const f of rows)
         ins.run(f.instrument, f.fundingTime, toCanonical(f.rate), f.markPrice ? toCanonical(f.markPrice) : null, f.intervalH, ingestedAt);
     });
+  }
+
+  /** The last stored funding time, or null when none is stored. */
+  lastFundingTime(instrument: InstrumentId): number | null {
+    return (this.db.prepare('SELECT max(funding_time) m FROM funding_rates WHERE instrument_id=?').get(instrument) as { m: number | null }).m ?? null;
   }
 
   funding(instrument: InstrumentId, from: number, to: number): FundingRow[] {
@@ -332,6 +353,23 @@ export class MarketRepo {
     });
   }
 
+  /**
+   * Forget membership from t on: rows that start at or after t go, rows closed at or after t reopen. Universes are
+   * derived data, so a rebuild resets the window and recomputes it.
+   */
+  resetUniverseFrom(universe: string, t: number): void {
+    tx(this.db, () => {
+      this.db.prepare('DELETE FROM universe_members WHERE universe=? AND valid_from>=?').run(universe, t);
+      this.db.prepare('UPDATE universe_members SET valid_to=NULL WHERE universe=? AND valid_to>=?').run(universe, t);
+    });
+  }
+
+  /** Every instrument that was ever a member, with the start of its first membership, by id. */
+  universeHistory(universe: string): Array<{ instrument: InstrumentId; firstFrom: number }> {
+    return (this.db.prepare('SELECT instrument_id, min(valid_from) first FROM universe_members WHERE universe=? GROUP BY instrument_id ORDER BY instrument_id')
+      .all(universe) as Row[]).map((r) => ({ instrument: s(r.instrument_id) as InstrumentId, firstFrom: n(r.first) }));
+  }
+
   /** Point-in-time universe: members valid at t, including ones later delisted. */
   universeAt(universe: string, t: number): InstrumentId[] {
     return (this.db.prepare(`SELECT instrument_id FROM universe_members WHERE universe=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY instrument_id`)
@@ -392,6 +430,12 @@ export class MarketRepo {
     const rows = this.db.prepare(`SELECT close_time, patterns_json FROM ta_frames WHERE instrument_id=? AND tf=? AND version=? AND close_time<=?
         ORDER BY close_time DESC LIMIT ?`).all(instrument, tf, version, t, limit) as Row[];
     return rows.map((r) => ({ closeTime: n(r.close_time), patterns: r.patterns_json === null ? null : (JSON.parse(s(r.patterns_json)) as string[]) }));
+  }
+
+  /** closeTimes of the stored frames with closeTime >= from (the analysis backfill skips them). */
+  frameCloseTimes(instrument: InstrumentId, tf: Tf, version: string, from: number): number[] {
+    return (this.db.prepare('SELECT close_time FROM ta_frames WHERE instrument_id=? AND tf=? AND version=? AND close_time>=? ORDER BY close_time')
+      .all(instrument, tf, version, from) as Row[]).map((r) => n(r.close_time));
   }
 
   /** The latest frame with closeTime <= t. */

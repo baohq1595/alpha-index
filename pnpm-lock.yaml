@@ -50,6 +50,13 @@ importers:
       '@alpha/core':
         specifier: workspace:*
         version: link:../../packages/core
+    devDependencies:
+      '@alpha/analysis':
+        specifier: workspace:*
+        version: link:../../packages/analysis
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../../packages/db
 
   adapters/chart-canvas:
     dependencies:
@@ -126,6 +133,9 @@ importers:
       '@alpha/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@alpha/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       grammy:
         specifier: ^1.48.0
         version: 1.48.0

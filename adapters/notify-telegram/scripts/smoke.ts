@@ -4,8 +4,7 @@
  * Starts long polling, answers /status from a fake provider, sends one test alert, and stops on Ctrl-C.
  */
 import { createLogger, systemClock } from '@alpha/core';
-// @alpha/notify is not a dependency of this adapter; a relative import keeps the manual script self-contained.
-import { AlertQueue, CommandRouter, statusCommand, type StatusProvider } from '../../../packages/notify/src/index.ts';
+import { AlertQueue, CommandRouter, statusCommand, type StatusProvider } from '@alpha/notify';
 import { createTelegramNotifier } from '../src/index.ts';
 
 const token = process.env.TELEGRAM_BOT_TOKEN;

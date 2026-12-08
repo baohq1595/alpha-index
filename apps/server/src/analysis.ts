@@ -12,7 +12,7 @@ export function talibAnalysis(market: MarketRepo, o: { cmd: string; version: str
     onUp: () => o.log.info('analysis worker up'),
     onStderr: (line) => o.log.debug({ worker: line }, 'analysis worker stderr'),
   });
-  const service = new AnalysisService({ repo: market, engine, clock: o.clock, version: o.version, spec: () => engine.spec(), logger: o.log });
+  const service = new AnalysisService({ repo: market, engine, clock: o.clock, version: o.version, logger: o.log });
   let ready: Promise<void> | null = null;
   return {
     healthy: () => engine.healthy,

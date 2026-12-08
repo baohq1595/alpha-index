@@ -154,6 +154,34 @@ describe('TradeBroker on paper', () => {
     expect(sls.map((o) => [o.clientId.slice(-4), o.state, c(o.triggerPrice!)])).toEqual([['sl-1', 'cancelled', '95'], ['sl-2', 'working', '97']]);
   });
 
+  it('trade levels live on the trade row: card stop and targets at open, the stop of record after confirmed moves', async () => {
+    const { store, broker } = setup();
+    const id = await broker.openTrade(card({ targetPrices: [D('110'), D('120')] }));
+    const lv = (t = store.trade(id)!) => [c(t.initialStop!), c(t.stopPrice!), t.targetPrices!.map(c)];
+    expect(lv()).toEqual(['95', '95', ['110', '120']]);
+    await broker.moveStop(id, D('97'));
+    expect(lv()).toEqual(['95', '97', ['110', '120']]);
+    const m = setup({ caps: { modifyTrigger: true } });
+    const id2 = await m.broker.openTrade(card());
+    await m.broker.moveStop(id2, D('98'));
+    expect(c(m.store.trade(id2)!.stopPrice!)).toBe('98');
+  });
+
+  it('a trade row from before trading 0008 (levels NULL) protects from the trade.open audit row', async () => {
+    const { data, paper, store, broker } = setup();
+    const id = await broker.openTrade(card({ entryType: 'limit', entryPrice: D('99.5'), stopPrice: D('94'), targetPrices: [D('111')], midAtDecision: D('100') }));
+    expect(store.trade(id)!.state).toBe('entering');
+    store.db.prepare('UPDATE trades SET initial_stop=NULL, stop_price=NULL, target_prices_json=NULL WHERE id=?').run(id);
+    expect(store.trade(id)).toMatchObject({ initialStop: null, stopPrice: null, targetPrices: null });
+    const crossed = book(inst.id, [['99.3', '5']], [['99.4', '5']]);
+    data.set(crossed);
+    paper.onBook(crossed);
+    await broker.idle();
+    expect(store.trade(id)!.state).toBe('open');
+    const prices = Object.fromEntries(store.orders(id).map((o) => [o.role, c((o.triggerPrice ?? o.price)!)]));
+    expect(prices).toMatchObject({ sl: '94', tp1: '111' });
+  });
+
   it('moveStop: 150 moves keep client ids unique and within 36 characters (a long daily trail)', async () => {
     const { store, broker } = setup();
     const id = await broker.openTrade(card());

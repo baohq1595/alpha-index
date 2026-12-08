@@ -41,10 +41,7 @@ async function main(): Promise<void> {
   });
   const now = clock.now();
   const selected = repo.instruments(venue.venue).filter((i) => (args.symbols ? args.symbols.includes(i.venueSymbol.toUpperCase()) : i.quote === args.quote));
-  const coreIds = new Set<string>(
-    (repo.db.prepare('SELECT DISTINCT instrument_id FROM universe_members WHERE universe=?').all(perpCoreUniverse(venue.venue)) as Array<{ instrument_id: string }>)
-      .map((r) => r.instrument_id),
-  );
+  const coreIds = new Set<string>(repo.universeHistory(perpCoreUniverse(venue.venue)).map((m) => m.instrument));
   const rows = gapReport(repo, selected, args.tfs, args.since, now);
   const lim = venue instanceof BinanceVenueData ? venue.limiter.snapshot() : null;
   console.log(`\nbackfill ${args.venue} done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
