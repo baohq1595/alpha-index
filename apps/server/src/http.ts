@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { AppError, isTf, lastClosedBarClose, toCanonical, type Clock, type InstrumentId, type Logger, type Tf } from '@alpha/core';
+import { AppError, isTf, lastClosedBarClose, TF_MS, toCanonical, type Clock, type InstrumentId, type Logger, type Tf } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { Ticket, TicketPrice } from '@alpha/plan';
@@ -30,14 +30,16 @@ export interface ServerDeps {
     setStatus(version: string, to: string, reason: string): void;
   };
   /**
-   * The chat copilot (WP-25): runs one turn and calls `send` for each event (a tool call, a drafted card, the answer).
-   * Absent when the server has no LLM wiring.
-   */
-  /**
    * Fill the stored closed bars of one instrument and timeframe up to the last closed bar, from the venue, before the
    * live chart reads them. Absent in tests without a venue.
    */
   fillCandles?(instrument: InstrumentId, tf: Tf): Promise<void>;
+  /** The web chart is showing this instrument: stream its price for a while, even off the watch list. */
+  viewing?(instrument: InstrumentId): void;
+  /**
+   * The chat copilot (WP-25): runs one turn and calls `send` for each event (a tool call, a drafted card, the answer).
+   * Absent when the server has no LLM wiring.
+   */
   chat?: {
     turn(req: { conversationId: string; symbol: string | null; text: string }, send: (event: string, data: unknown) => void): Promise<void>;
     history(conversationId: string): Array<{ role: 'user' | 'assistant'; content: string; ts: number }>;
@@ -178,10 +180,13 @@ export function createApp(d: ServerDeps): express.Express {
     if (!d.market.instrument(id)) throw new HttpError(404, 'NOT_FOUND', `unknown instrument ${id}`);
     const from = intQuery(req.query.from, 'from');
     const toQuery = intQuery(req.query.to, 'to');
-    // the live chart (no `to`): bring the stored bars up to the last closed bar first. The bar loop syncs only the
-    // watch list, so a coin opened from the radar or a ticket would otherwise show stale 4h bars and no 15m at all.
-    // A slow or failed fetch never blocks the chart: it gets what is stored.
-    if (toQuery === undefined && d.fillCandles) {
+    // a read that reaches the present (no `to`, or `to` within the last bar: the web chart sends `to` = now) is the
+    // live chart: bring the stored bars up to the last closed bar first. The bar loop syncs only the watch list, so a
+    // coin opened from the radar or a ticket would otherwise show stale 4h bars and no 15m at all. A slow or failed
+    // fetch never blocks the chart: it gets what is stored. A read of the past (`to` older than one bar) never fetches.
+    const liveRead = toQuery === undefined || toQuery >= d.clock.now() - TF_MS[tf];
+    if (liveRead) d.viewing?.(id);
+    if (liveRead && d.fillCandles) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
         d.fillCandles(id, tf).catch((err: unknown) => d.log.warn({ instrument: id, tf, err: (err as Error).message }, 'chart candle fill failed')),
@@ -205,6 +210,7 @@ export function createApp(d: ServerDeps): express.Express {
     const at = String(req.query.at ?? 'close');
     if (at !== 'close' && at !== 'now') throw new HttpError(400, 'BAD_QUERY', 'at must be close or now');
     if (!d.market.instrument(id)) throw new HttpError(404, 'NOT_FOUND', `unknown instrument ${id}`);
+    d.viewing?.(id);
     // at=close (default): t = the latest closed bar's close and asOf = now, so rows ingested after the close (the bar
     // itself, its frame) are seen, as a scan at that close sees them; the reference price is that bar's close, not the
     // live mark. at=now: t = now with the live mark, the view a guardian check or the chat reads.

@@ -41,6 +41,8 @@ import { CommandOffsite } from '@alpha/adapter-backup-command';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
 const CHART_FILL_RETRY_MS = 30_000;
+/** A charted coin off the watch list keeps getting stream prices this long after the web last read it. */
+const CHART_VIEW_MS = 3 * 60_000;
 /** watched until the first backfill has built perp_core, per venue kind */
 const FALLBACK_WATCH: Record<VenueKind, string[]> = { usdm: ['BTCUSDT', 'ETHUSDT'], spot: ['BTCUSDT', 'ETHUSDT'], hyperliquid: ['BTC', 'ETH'] };
 /** what the server streams and analyses on a venue; the web picker lists it */
@@ -253,6 +255,8 @@ export function createRuntime(cfg: Config, deps: {
    * CandleSync without the freshness tracker, so a charted coin never becomes a tracked (and later stale) feed.
    * One fetch at a time per instrument and timeframe; a fetch that failed or wrote nothing waits 30 s.
    */
+  const chartViews = new Map<string, number>(); // instrument -> last chart or snapshot read (the web polls every 60 s)
+  const viewing = (instrument: InstrumentId): void => void chartViews.set(instrument, clock.now());
   const chartSyncs = new Map<string, CandleSync>();
   const chartFills = new Map<string, Promise<void>>();
   const chartTried = new Map<string, number>();
@@ -432,7 +436,10 @@ export function createRuntime(cfg: Config, deps: {
       }
       // order-list venues (live spot): a stop-limit the price gapped through is closed at market at once (open item 27)
       d?.broker.onPrice(e.instrument, e.price);
-      if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
+      // the web gets prices for the watch list and for a coin its chart is showing (a radar or ticket coin)
+      if (v.watch.includes(e.instrument) || now - (chartViews.get(e.instrument) ?? -Infinity) < CHART_VIEW_MS) {
+        hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
+      }
     } else if (e.kind === 'kline' && e.closed) {
       v.sync.ingest(e);
     }
@@ -1302,7 +1309,7 @@ export function createRuntime(cfg: Config, deps: {
       const webRouter = buildRouter('web', webOwner);
       const runWeb = (command: string, args: string) => webRouter.handle(webCommand(webOwner, command, args, clock.now()));
       const app = createApp({
-        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision, fillCandles,
+        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision, fillCandles, viewing,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },

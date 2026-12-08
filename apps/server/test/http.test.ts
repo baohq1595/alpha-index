@@ -28,6 +28,7 @@ const INBOX_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
 const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
 const visionSeen: Array<{ instrument: string; mime: string; bytes: number }> = [];
 const fillSeen: string[] = [];
+const viewSeen: string[] = [];
 
 beforeAll(async () => {
   const market = new MarketRepo(openDb(':memory:', 'market'));
@@ -51,6 +52,7 @@ beforeAll(async () => {
     feeds: () => [{ venue: 'v1', connected: true, lastEventAgeMs: 120, stale: [] }],
     analysisHealthy: () => true,
     // the chart fill: 4h bars arrive from the "venue" on the first live read; 15m fails
+    viewing: (instrument) => void viewSeen.push(instrument),
     fillCandles: async (instrument, tf) => {
       fillSeen.push(`${instrument}|${tf}`);
       if (tf === '15m') throw new Error('venue down');
@@ -139,11 +141,17 @@ describe('internal API', () => {
   it('GET /api/candles fills missing bars before a live read, never for a history read, and survives a failed fill', async () => {
     const id = encodeURIComponent(inst.id);
     fillSeen.length = 0;
-    const live = await (await get(`/api/candles/${id}?tf=4h`)).json();
+    viewSeen.length = 0;
+    // the web chart sends `to` = now: that is a live read
+    const live = await (await get(`/api/candles/${id}?tf=4h&from=${T - 500 * 4 * 3_600_000}&to=${T}`)).json();
     expect(live.candles.map((c: { c: string }) => c.c)).toEqual(['104.5']);
     expect(fillSeen).toEqual([`${inst.id}|4h`]);
-    await get(`/api/candles/${id}?tf=4h&to=${T}`);
-    expect(fillSeen).toEqual([`${inst.id}|4h`]); // a read with `to` is history: no fill
+    expect(viewSeen).toEqual([inst.id]); // and its price streams while the chart shows it
+    await get(`/api/candles/${id}?tf=4h`);
+    expect(fillSeen).toEqual([`${inst.id}|4h`, `${inst.id}|4h`]); // no `to`: live too
+    await get(`/api/candles/${id}?tf=4h&to=${T - 5 * 3_600_000}`);
+    expect(fillSeen).toHaveLength(2); // `to` more than one bar back is history: no fill, no view
+    expect(viewSeen).toHaveLength(2);
     const r = await get(`/api/candles/${id}?tf=15m`);
     expect(r.status).toBe(200); // the fill failed: the chart gets what is stored
     expect((await r.json()).candles).toEqual([]);
