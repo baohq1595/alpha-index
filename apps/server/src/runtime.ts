@@ -14,7 +14,7 @@ import { alphaAlert, CandleSync, FreshnessTracker, perpCoreUniverse, recordListi
 import { eventFacts, overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
-import { BrokerStore, ClockSkewGuard, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
+import { BrokerStore, ClockSkewGuard, PaperExecution, Reconciler, restorePaper, TradeBroker } from '@alpha/broker';
 import { accountNumbers, journalView, openTradesView, deskCommands, parseCardButton, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceAlphaData, BinanceVenueData, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { AddressBudgetWatch, HL_RECONCILE_MS, HyperliquidVenueData } from '@alpha/adapter-venue-hyperliquid';
@@ -806,6 +806,11 @@ export function createRuntime(cfg: Config, deps: {
     };
     const entryGuard = () => skew.entryBlock(id);
     const broker = new TradeBroker({ mode: cfg.MODE, execution: live?.execution ?? paper!, store, clock, instruments, referencePrice, ...(live ? { onAlert: brokerAlert, entryGuard } : {}) });
+    // paper restart: the simulated venue starts empty; put the open trades' positions and working orders back first
+    if (paper) {
+      const r = await restorePaper({ paper, broker, store, venue: id });
+      if (r.trades) log.info({ venue: id, ...r }, 'paper venue restored from the trade store');
+    }
     // a card's chart draws the levels the plan view prints (the same ids the render and the web chart show)
     const renderer = chartRenderer(cfg.CHART_RENDERER);
     const chart: DeskChart | undefined = renderer && { renderer, levels: (i, t) => overlay(snapshot(snapshotSources, i, t), 'plan').levels };

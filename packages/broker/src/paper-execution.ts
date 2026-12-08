@@ -87,6 +87,34 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
   }
 
   /**
+   * Restart recovery (paper only): this simulated venue keeps positions and working orders in memory, so a restart
+   * starts it empty while the trade store still holds open trades. Before the broker's first sync the desk puts back
+   * each open position (signed qty: + long, - short) and each order that was working, as the store last saw them.
+   * Without it a close after a restart was rejected (REDUCE_ONLY_NO_POSITION) and a stop never triggered.
+   * Emits nothing: the store already has this state.
+   */
+  restore(state: { positions: Array<{ instrument: InstrumentId; qty: Decimal; entryPrice: Decimal }>; orders: Array<{ intent: OrderIntent; filledQty: Decimal; avgPrice?: Decimal }> }): void {
+    const now = this.o.clock.now();
+    for (const p of state.positions) {
+      if (p.qty.isZero()) continue;
+      const cur = this.positionsByInst.get(p.instrument);
+      if (cur && !cur.qty.isZero()) throw new AppError('PAPER_RESTORE_CONFLICT', `${p.instrument} already has a position`);
+      this.positionsByInst.set(p.instrument, { qty: p.qty, entryPrice: p.entryPrice });
+    }
+    for (const o of state.orders) {
+      if (this.orders.has(o.intent.clientId)) continue;
+      const rec = this.newRec(o.intent, now);
+      rec.state = {
+        ...rec.state, state: o.filledQty.gt(0) ? 'partially_filled' : 'working', filledQty: o.filledQty,
+        ...(o.intent.qty ? { qty: o.intent.qty } : {}), ...(o.intent.price ? { price: o.intent.price } : {}),
+        ...(o.intent.triggerPrice ? { triggerPrice: o.intent.triggerPrice } : {}), ...(o.avgPrice ? { avgPrice: o.avgPrice } : {}),
+      };
+      if (o.avgPrice) rec.filledNotional = o.avgPrice.mul(o.filledQty);
+      this.orders.set(o.intent.clientId, rec);
+    }
+  }
+
+  /**
    * Instruments listed (or changed) after startup, from the exchange-info sync: new ones become tradable, a changed
    * status replaces the old row (a halted coin refuses new entries). Other venues' instruments are ignored.
    */
