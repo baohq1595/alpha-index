@@ -3,7 +3,7 @@
 The one place to see where the build stands and pick it up. Update it whenever a work package (WP) lands,
 a decision changes, or an open item is closed.
 
-- Last updated: 2026-12-06 (R5 build finished on branch `r5`: WP-42 to WP-46 done; the R5 exit waits for a Hyperliquid testnet key and the runs. R4 is merged into `main` and pushed.)
+- Last updated: 2026-12-08 (open-items build on branch `open-items`: 25 open code items closed or narrowed, see "Open items build, 8 Dec 2026". Before that, 7 Dec: VPS plan, radar, trend@1.1.0 and retail_ls@1.0.0 on paper.)
 - Plan of record: [`docs/design/build-plan.md`](design/build-plan.md) (WP and spike ids below come from it).
 - Design: [`docs/design/design.md`](design/design.md). Both are exports of the Claude Docs
   [Technical Design](https://claude.ai/artifact/HqeDcP4iWrYEA375g5muRg); the
@@ -506,6 +506,33 @@ are in code. Hyperliquid data, execution on a fake exchange that checks every si
 the ledger per venue and heat and loss over both, and the live desk behind its guard (no master key, approved agent,
 right network) with the 10% trigger gap in the worst-case loss. Nothing has run on the Hyperliquid testnet yet: it
 needs a funded testnet account and an agent key. See "R5 exit checklist".
+
+## Open items build, 8 Dec 2026
+
+Branch `open-items` (six lanes built in parallel, merged and checked together). Per-lane notes, with files, decisions
+and what is left: [`open-items-a.md`](plans/open-items-a.md) (spot desk, Hyperliquid-only live, spot gap guard, new
+instruments), [`-b`](plans/open-items-b.md) (live → live_half, implementation shortfall, V[SR], placebo on 4h/1h,
+backtester sizing through `checkDraft`), [`-c`](plans/open-items-c.md) (2-target cap, funding backfill, 1,000-level
+depth, card edits), [`-d`](plans/open-items-d.md) (backups, clock-skew refusal, snapshot at close, runbooks, test
+flake), [`-e`](plans/open-items-e.md) (AR-5 liquidations and Alpha snapshots, announcements witness S5, S6 findings),
+[`-f`](plans/open-items-f.md) (item 6 clean-ups, test helpers by package name, chart scale).
+
+- New: `docs/runbooks/` (12 runbooks + index); `pnpm backup list | check | snapshot`; `adapters/backup-command`.
+- New reject codes: `TOO_MANY_TARGETS`, `SPOT_LONG_ONLY`, `SPOT_CASH`, `CLOCK_SKEW`. Render 11 (`≥` on capped depth).
+  Prompt `chat@2`.
+- Migrations: market 0008 `collectors`, 0009 `announcements`, 0010 `depth_capped`; trading 0008 `trade_levels`
+  (fills levels of existing trades from their audit rows).
+- Config: `BACKUP_*` (9 keys), `LIQUIDATIONS`, `ALPHA_SNAPSHOT_MIN`, `ANNOUNCEMENTS`, `ANNOUNCEMENTS_POLL_MIN`;
+  Binance keys only with a Binance execution venue.
+- Behaviour to know before restarting the paper desk on this code: a spot paper desk starts beside the perp desk
+  (default `VENUES`); the backup job copies market.db (6.4 GB) on its first run; live entries wait for the first
+  clock-offset measurement.
+- `checkNoLookahead` is async now (tests only). Vitest timeouts 60 s; long loops yield, so the `onTaskUpdate` flake is
+  gone.
+- Checks on the merged branch (all six lanes): `pnpm check` 119 files, 1,085 tests, exit 0; web 49; worker pytest 24; sidecar 14;
+  web build OK.
+- Not in this build: AR-8 event study (evaluation session) and AR-9 radar families (wait on AR-8); an unlock provider
+  (S6: paid keys only).
 
 ## Work packages
 
@@ -1819,7 +1846,7 @@ Telegram is blocked on the work laptop, so until now the alerts, cards, briefs a
 ### Attention radar (owner request, 7 Dec)
 
 Plan: [`docs/plans/attention-radar.md`](plans/attention-radar.md). Built on branch `radar`: AR-0 to AR-4, AR-6, AR-7.
-AR-5 (live-only collectors), AR-8 (event study) and AR-9 (radar families) are not built.
+AR-5 (collectors) built 8 Dec on `open-items`; AR-8 (event study) and AR-9 (radar families) are not built.
 
 - **AR-0 census** (`tools/radar-census/census.py`, `docs/research/attention-2026-12/census.md`): 373 USDT-M perps in
   the $5M-$100M band, 254 pass every floor; 52 spot pairs pass; 267 Alpha tokens in band. Binance's spot list supply
@@ -1896,9 +1923,9 @@ Work to pick up, roughly in order of importance.
    contracts have no funding files (backtests need a funding estimate for them), KEEP 1h misses 3 bars.
 4. ~~**Candlestick patterns are not stored.**~~ Closed by WP-51 (market migration 0004, 6 Dec). Frames computed
    before it have `patterns_json` NULL until they are recomputed (`analysis-backfill` refills them).
-5. **Notifier port has no edit-message call.** WP-16 replies to a tap with a new message; the card itself keeps its
+5. ~~**Notifier port has no edit-message call.**~~ **8 Dec 2026, closed: `Notifier.editMessage?`; Telegram edits the card (text or caption) and drops the buttons, the web inbox marks it resolved; message ids are in memory, so a card sent before a restart keeps its buttons** ([`open-items-c.md`](plans/open-items-c.md)). Was: WP-16 replies to a tap with a new message; the card itself keeps its
    buttons (a second tap is refused). Add `editMessage?` on `Notifier` or `editOriginal` on `CommandReply`.
-6. **Small shared-file clean-ups the agents asked for:**
+6. ~~**Small shared-file clean-ups the agents asked for:**~~ **8 Dec 2026, closed: delist events at the delivery date, `MarketRepo` helpers (backfill has no raw SQL), `AnalysisEngine.spec()` on the port, package deps, trading 0008 `initial_stop` / `stop_price` / `target_prices_json` on trades (audit-row fallback for NULLs)** ([`open-items-f.md`](plans/open-items-f.md)). Was:
    - `Instrument.delistAt?` filled from the delivery date (more exact than the last traded bar).
    - `MarketRepo` helpers so the backfill stops using raw SQL: `lastFundingTime`, `countCandles`,
      `resetUniverseFrom`, `lastTradedClose`.
@@ -1906,27 +1933,27 @@ Work to pick up, roughly in order of importance.
      `adapters/analysis-talib-py` (its no-future test imports them by relative path).
    - `@alpha/notify` as a dependency of `adapters/notify-telegram` (its smoke script imports by path).
    - Trades table columns for stop and target levels (removes the audit-row lookup).
-7. **Vela chart**: level lines outside the visible price range stay off-screen until you scroll
+7. ~~**Vela chart**~~ **8 Dec 2026, closed: the scale keeps the plan lines and the nearest 2 levels each side in view (Vela scale-hint drawing, lightweight-charts autoscale provider); a manual scale is left alone** ([`open-items-f.md`](plans/open-items-f.md)). Was:: level lines outside the visible price range stay off-screen until you scroll
    (lightweight-charts rescales).
-8. **Snapshot reference price at a bar close.** Scans now pass their scan time (WP-12). The API's `/snapshot`
+8. ~~**Snapshot reference price at a bar close.**~~ **8 Dec 2026, closed: `/api/snapshot/:instrument` defaults to `at=close` (the latest closed 15m bar, equal to the scan's snapshot); `at=now` keeps the old read** ([`open-items-d.md`](plans/open-items-d.md)). Was: Scans now pass their scan time (WP-12). The API's `/snapshot`
    still reads with `asOf = t`, so it shows the previous bar's close; switch it when WP-16 builds plan cards.
-9. **Signal tests import the analysis test helpers by relative path** (`FakeEngine`), like the other cross-package
+9. ~~**Signal tests import the analysis test helpers by relative path**~~ **8 Dec 2026, closed: `testing` subpath exports (analysis, signals, broker, venue-binance), imports by package name, lint forbids `@alpha/*/testing` from `src/`** ([`open-items-f.md`](plans/open-items-f.md)). Was: (`FakeEngine`), like the other cross-package
    test imports in item 6.
-10. **Backtest runner limits:** no fixed targets or level stops yet (trend needs neither); no heat or position caps
+10. ~~**Backtest runner limits:**~~ **8 Dec 2026, mostly closed: the runner sizes through `checkDraft` with the paper risk config (heat cap, one position per instrument, multipliers), fixed and level targets/stops via `buildDraft`; `--sizing fixed` reproduces old reports (old reports have no `sizing` field: read them as fixed). Left: REDUCING not simulated, no historic book (liquidity check sees an unlimited book), flat 2 bps spread** ([`open-items-b.md`](plans/open-items-b.md)). Was: no fixed targets or level stops yet (trend needs neither); no heat or position caps
     (the runner does not size through WP-14 yet); the spread is a flat 2 bps half spread; funding marks use the settlement's mark price or the bar close.
-11. **WP-18 left to do:** the `half` kill flag on a live family needs a `live → live_half` transition (the registry
+11. ~~**WP-18 left to do:**~~ **8 Dec 2026, mostly closed: `live → live_half` as a kill-rule move (actor `ledger`, owner alert); implementation-shortfall rule (median cost R > 0.5× backtest mean gross R over ≥ 10 trades → pause); V[SR] across trials in the DSR (floored at the estimator variance); placebo on the family's timeframe (4h, 1h). Left: the placebo has no targets or level stops (families using them get no placebo value); the gate still runs on the whole backtest, not a frozen out-of-sample split** ([`open-items-b.md`](plans/open-items-b.md)). Was: the `half` kill flag on a live family needs a `live → live_half` transition (the registry
     does not allow it; today it is recorded only); implementation shortfall in the kill rules; V[SR] across trials once a
     family has several versions; the placebo handles daily families only (the backtest CLI and the ledger job skip it
     for other timeframes, so a 4h family fails that check until the simulator takes 4h bars). The gate is computed on the whole backtest;
     the design wants paper + out-of-sample trades, which needs a frozen in-sample/out-of-sample split first.
-12. **Paper desk limits (WP-16):** instruments listed after startup reach the paper broker on the next restart; the
+12. ~~**Paper desk limits (WP-16):**~~ **8 Dec 2026, partly closed: instruments listed after startup reach running desks (`addInstruments`). Left: paper desks run no reconciler** ([`open-items-a.md`](plans/open-items-a.md)). Was: instruments listed after startup reach the paper broker on the next restart; the
     server runs no reconciliation (paper has no exchange account; R3); the backtest runner still sizes on its own (0.5% of equity), not through `checkDraft`; the desk
     has not run against live signals yet (Telegram is blocked here, so `/plan` is tested with fakes only).
-13. **Depth bands are capped by the book size.** The depth sample reads a 500-level book, which for BTC reaches only
+13. ~~**Depth bands are capped by the book size.**~~ **8 Dec 2026, closed as flagged: the sample reads 1,000 levels, a band the book does not reach is stored as capped and printed `≥` (render 11). BTC's 1,000-level book reaches only about 0.29%, so majors stay capped. The radar row does not print `≥` yet** ([`open-items-c.md`](plans/open-items-c.md)). Was: The depth sample reads a 500-level book, which for BTC reaches only
     about 0.1% from mid, so `depth_1pct` = `depth_2pct` (both $10.8M on 4 Dec). Thin coins are fine; majors are
     understated, which only makes the liquidity check stricter. Fix: a 1,000-level book or the band capped and flagged.
 14. ~~**Render ids cost tokens (WP-50).**~~ Closed 5 Dec 2026 by render 7 short refs (R2 step 0).
-15. **Event-risk data gaps (WP-15).** No announcements feed (S5): spot delistings and Alpha changes are not seen.
+15. ~~**Event-risk data gaps (WP-15).**~~ **8 Dec 2026, partly closed: S5 announcements witness built (catalog 48 listings, 161 delistings, keyless; `docs/spikes/S5.md`). S6 not built: no free documented unlock API (`docs/spikes/S6.md`); the CSV import stays** ([`open-items-e.md`](plans/open-items-e.md)). Was: No announcements feed (S5): spot delistings and Alpha changes are not seen.
     No unlock provider (S6): only coins with an imported CSV have unlock facts; every other coin shows "unknown"
     and is not blocked.
 16. **Audit judge cut off at its output cap (WP-28 smoke).** Medium thinking spent 2,879 of 3,000 tokens on 1 of 4
@@ -1955,39 +1982,47 @@ Work to pick up, roughly in order of importance.
     the event order at trigger and the client id of the triggered order are still undocumented and unrecorded.
 23. **Fills read cost on long trades (R3).** `fills` reads every 7-day window since the trade opened, per sync; a
     30-day trade costs about 25 weight a pass. Fine for a few trades; cache read windows if the desk holds many.
-24. **Funding on live** is stored from `ACCOUNT_UPDATE` (`FUNDING_FEE`, its `S` symbol field since Aug 2026); no
+24. ~~**Funding on live**~~ **8 Dec 2026, closed: `TradeBroker.backfillFunding` reads `/fapi/v1/income` at the first stream connect and after a reconnect. Left: a stored payment within 60 s counts as the same settlement (unverified until a testnet settlement), and a trade closed during the gap keeps its total** ([`open-items-c.md`](plans/open-items-c.md)). Was: is stored from `ACCOUNT_UPDATE` (`FUNDING_FEE`, its `S` symbol field since Aug 2026); no
     backfill from `/fapi/v1/income` after a stream gap yet.
-25. **Chat cards can draft 3 targets; the broker takes 2.** `draft_plan_card` and `draftFromLevels` accept 1 to 3
+25. ~~**Chat cards can draft 3 targets; the broker takes 2.**~~ **8 Dec 2026, closed: cards capped at 2 targets everywhere they are drafted; `TOO_MANY_TARGETS` is a risk reject at draft and at Approve; prompt `chat@2`** ([`open-items-c.md`](plans/open-items-c.md)). Was: `draft_plan_card` and `draftFromLevels` accept 1 to 3
    targets, but `TradeBroker` throws `TOO_MANY_TARGETS` above two, so Approve on a 3-target chat card fails at
    execution. The web ticket caps at 2. Cap the chat tool at 2 or let the broker merge tp3.
-26. **No spot desk in the server (WP-34).** `BinanceSpotExecution` passes the contract suite and the bracket on the
+26. ~~**No spot desk in the server (WP-34).**~~ **8 Dec 2026, closed: a desk per execution venue (`apps/server/src/desks.ts`); paper spot long only, `SPOT_LONG_ONLY` and `SPOT_CASH` rejects, spot listing dates from the first daily candle. With the default `VENUES` a paper server now also runs a spot paper desk (manual tickets only; no spot family). Not run live against the spot demo from the server** ([`open-items-a.md`](plans/open-items-a.md)). Was: `BinanceSpotExecution` passes the contract suite and the bracket on the
     demo, but `startDesk` builds one desk on the first USDT-M venue only. A spot desk needs one broker, reconciler
     (`holdings: 'balance'`) and plan desk per execution venue, and spot families (none trade spot today).
-27. **The spot gap guard waits for a sync (WP-34).** `STOP_GAPPED` is checked on user-stream events and the 30 s
+27. ~~**The spot gap guard waits for a sync (WP-34).**~~ **8 Dec 2026, closed: `TradeBroker.onPrice` closes a gapped stop-limit on the price stream at once** ([`open-items-a.md`](plans/open-items-a.md)). Was: `STOP_GAPPED` is checked on user-stream events and the 30 s
     reconciler pass, so a stop-limit gapped through can rest unfilled for up to about 40 s before the market close.
-28. **Alpha watch has no announcements witness (WP-35).** Graduations are seen from the token list and the spot and
+28. ~~**Alpha watch has no announcements witness (WP-35).**~~ **8 Dec 2026, closed: announcements witness (open item 15) and Alpha token list snapshots every 15 min (`alpha_snapshots`)** ([`open-items-e.md`](plans/open-items-e.md)). Was: Graduations are seen from the token list and the spot and
     perp lists (about 16 minutes at worst). Binance announcements (catalog 48) come earlier, up to 75 minutes before
     a perp opens. Also not done: the S4 week of token-list recordings on the always-on host.
 29. **On-chain liquidity sources disagree by orders of magnitude (WP-37).** All are kept and the gap is a warning
     (`LIQUIDITY_DISAGREE`); none is trusted. Before any rule sizes or blocks on liquidity, find out which pools each
     source counts (DexScreener sees $2.20 for SHARE on BSC; GoPlus sees $270 for YZY on Solana).
-30. **A Hyperliquid-only live setup still needs the Binance keys (WP-46).** Config asks for them whenever `MODE=live`,
+30. ~~**A Hyperliquid-only live setup still needs the Binance keys (WP-46).**~~ **8 Dec 2026, closed: Binance keys and the Binance guard checks only when a `binance-*` venue executes** ([`open-items-a.md`](plans/open-items-a.md)). Was: Config asks for them whenever `MODE=live`,
     and the common live guard checks the Binance host and key restrictions. Make both conditional on a Binance
     execution venue when a Hyperliquid-only desk is wanted.
 31. **A testnet Hyperliquid desk plans on mainnet prices (WP-46).** Cards, the risk check and the drift check read the
     mainnet mark; only the broker's IOC prices use the testnet mark. On testnet a card's entry and stop can sit far
     from the testnet book. Fine for exercising the flows; a testnet desk run says nothing about fills or slippage.
+32. **A position closed by hand in the exchange app halts the desk (found writing the runbooks, 8 Dec).** The
+    reconciler sees a size mismatch and halts after 5 minutes; `/resume` stays refused and no command settles that
+    trade. See `docs/runbooks/`.
+33. **First start with the backup job copies market.db (6.4 GB) once** (open-items D). Needs that much free disk;
+    `BACKUP_MARKET_KEEP=0` turns the market copy off. `design.md` still has no alert rows for backups or clock skew,
+    and its API table lists the snapshot route without `at`.
+34. **Liquidation sums are lower bounds** (AR-5): the venue sends at most one print per coin per second. An hour counts
+    as known only when every 5-minute bucket was covered. The Coinalyze archive needs a key and is not built.
 
 ## Next work
 
 **Attention radar (7 Dec 2026):** branch `radar`, plan [`docs/plans/attention-radar.md`](plans/attention-radar.md).
-Built: AR-0 to AR-4, AR-6, AR-7. Next: the owner checks it on a scratch server, then merge; AR-5 collectors
-(liquidations, Alpha list), AR-8 event study (separate session), AR-9 families only after AR-8.
+Built and merged into `main` 7 Dec: AR-0 to AR-4, AR-6, AR-7; AR-5 collectors on `open-items` (8 Dec). Next: AR-8 event study
+(separate session), AR-9 families only after AR-8.
 
 **R5 (6 Dec 2026):** plan in [`docs/plans/R5.md`](plans/R5.md), branch `r5`. WP-42 (Hyperliquid data), WP-43
 (execution on a fake exchange, testnet suite ready), WP-44 (60 s reconcile, address budget) and WP-45 (a paper desk
 per venue, ledger per venue, limits over both) and WP-46 (live guard, live desk, trigger gap, venue gate) done:
-**the R5 build is finished**, branch `r5` not merged. The exit (see "R5 exit checklist") needs, in order: a funded
+**the R5 build is finished** and merged into `main`. The exit (see "R5 exit checklist") needs, in order: a funded
 Hyperliquid testnet account and an agent key in the main checkout's `.env` (owner) → the testnet suite, S12 and
 `kill -9` on testnet → `HL_TESTNET_ENABLED` and the secrets for the nightly job → `hyperliquid` in the paper desk's
 `VENUES` and the backfill → 30 days of candles and Hyperliquid paper trades for the gate.
@@ -1997,9 +2032,9 @@ WP-34 (spot flows green on the demo), WP-35 (Alpha watch) and WP-37 (holder and 
 build plan words it: spot OTOCO flows pass on the demo host including the fee remainder (done); Alpha watch alerts
 only, no Alpha order path (done, F11 test); chart vision flags mismatches (done on fakes and one smoke call; accuracy
 is backlog item 10). Left for R4: no spot desk in the server (open item 26), the announcements witness and the week
-of token-list recordings (open item 28). Branch `r4` is not merged.
+of token-list recordings (open item 28). Merged into `main`. The spot desk (26) and announcements witness (28) are built on `open-items`.
 
-**R3 (6 Dec 2026):** the build is on branch `r3` (not merged, not pushed). The testnet suite is green (6 Dec, futures key in
+**R3 (6 Dec 2026):** the build is merged into `main` and pushed. The testnet suite is green (6 Dec, futures key in
 `.env`). Next, in order: a place the nightly job can reach Binance from (open item 21; GitHub runners get 451) → a triggered stop on testnet (open
 item 22) → a testnet desk run
 (`MODE=live`, `BINANCE_TESTNET=true`, after an owner `risk_config` with the starting capital). Going live also needs a
