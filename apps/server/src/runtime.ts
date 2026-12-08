@@ -6,7 +6,7 @@ import {
   type CommandReply, type InboundCommand, type MarketEvent, type Notifier, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
   type AnalysisEngine, type Instrument, barOpen,
 } from '@alpha/core';
-import { AttentionRepo, AuditRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
+import { AttentionRepo, AuditRepo, CollectorRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
 import { LABEL_NAMES, oiStopScale, RADAR_CONFIG, RadarJob, RadarView, smallCapUniverse, type AttentionLabel } from '@alpha/radar';
 import type { AttentionRisk } from '@alpha/risk';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
@@ -33,6 +33,7 @@ import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
 import { parseCommandText, webCommand, WebInbox } from './inbox.ts';
 import { depthStats } from './depth.ts';
+import { alphaSnapshots, liquidations } from './collectors.ts';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
 /** watched until the first backfill has built perp_core, per venue kind */
@@ -142,6 +143,10 @@ export function createRuntime(cfg: Config, deps: {
   const attentionRepo = new AttentionRepo(market.db);
   const radarView = new RadarView(attentionRepo);
   const radarEngine = analysis.engine?.attention ? analysis.engine : undefined;
+  // AR-5 live-only collectors (liquidations, Alpha snapshots): collectors.ts (job is defined below, called only later)
+  const collectorRepo = new CollectorRepo(market.db);
+  const liq = cfg.LIQUIDATIONS ? liquidations({ venues: cfg.VENUES, repo: collectorRepo, clock, log, job: (n, f) => job(n, f) }) : undefined;
+  const alphaSnapshot = alphaSnapshots({ repo: collectorRepo, clock, minutes: cfg.ALPHA_SNAPSHOT_MIN, job: (n, f) => job(n, f) });
   const radarJob = cfg.RADAR && radarEngine ? new RadarJob({
     market, repo: attentionRepo, engine: radarEngine, clock, logger: log,
     priceOf: (i) => marks.get(i)?.price.toNumber() ?? null,
@@ -155,6 +160,7 @@ export function createRuntime(cfg: Config, deps: {
       if (s) market.insertDepthSample(i, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
     },
     feeRate: (venue, t) => trading.feeRate(venue, 'taker', t)?.rate.toNumber() ?? 0.0005,
+    ...(liq ? { liquidations: liq.window } : {}),
   }) : undefined;
   // context sources from CONTEXT_SOURCES (WP-39): the sync job stores their blocks, every snapshot reads them
   // WP-37: on-chain sources find a coin's contract through the Alpha token list the Alpha watch keeps
@@ -271,6 +277,7 @@ export function createRuntime(cfg: Config, deps: {
       throw new Error(`alpha token list looks broken: ${tokens.length} rows`);
     }
     if (d.baseline) log.info({ tokens: d.rows.length }, 'alpha watch: baseline recorded');
+    void alphaSnapshot?.(tokens);
     // WP-37: a holder and liquidity check for a new or graduated token, when the onchain source is configured
     const holderCheck = cfg.CONTEXT_SOURCES.includes('onchain');
     for (const e of d.events) {
@@ -1123,6 +1130,7 @@ export function createRuntime(cfg: Config, deps: {
       void auditTick();
       timers.push(setInterval(() => void auditTick(), 60_000));
       if (radarJob) timers.push(setInterval(() => void radarTick(), RADAR_TICK_MS));
+      liq?.start();
       if (context.length) {
         log.info({ sources: context.map((c) => c.id) }, 'context sources');
         void contextTick();
@@ -1177,6 +1185,7 @@ export function createRuntime(cfg: Config, deps: {
     },
     async stop() {
       for (const t of timers) clearInterval(t);
+      liq?.stop();
       for (const d of desks.values()) d.broker.close();
       for (const v of venues.values()) { v.unsub?.(); v.data.close(); }
       hub.stop();

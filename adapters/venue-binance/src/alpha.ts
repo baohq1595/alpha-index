@@ -115,6 +115,7 @@ export function mapAlphaToken(r: RawToken): AlphaToken | null {
     live: r.offline !== true && r.offsell !== true && r.fullyDelisted !== true,
     onCex: Number(r.cexStates ?? 0) === 1, cexCoin: str(r.cexCoinName), stock: r.stockState === true,
     priceUsd: dec(r.price), liquidityUsd: dec(r.liquidity), marketCapUsd: dec(r.marketCap), volume24hUsd: dec(r.volume24h), holders: int(r.holders),
+    trades24h: int(r.count24h), listingCex: typeof r.listingCex === 'boolean' ? r.listingCex : null,
   };
 }
 

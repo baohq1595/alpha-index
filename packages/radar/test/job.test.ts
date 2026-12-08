@@ -206,4 +206,36 @@ describe('radar job', () => {
     }).rows;
     expect(rows.find((x) => x.instrument.includes('BBB'))!.status).toEqual({ kind: 'candidate', familyVersion: 'attn_fade@1.0.0', familyStatus: 'paper', signalId: 'sig_1' });
   });
+  it('AR-5: Flush reads the collected long liquidations of the hour; a gap (null) stays unknown and does not block it', async () => {
+    const run = async (liq: { longUsd: number; shortUsd: number } | null) => {
+      const { clock, market, repo, venue } = setup();
+      const down: AnalysisEngine = { ...engine, attention: async (r) => {
+        const res = await engine.attention!(r);
+        return res.features.rvol! > 2 ? { ...res, features: { ...res.features, chg_pct: -12, move_atr: -4 } } : res;
+      } };
+      const calls: number[][] = [];
+      const job = new RadarJob({
+        market, repo, engine: down, clock, priceOf: () => 1, listing: () => ({ listingAgeDays: 400, delistNotice: false }), feeRate: () => 0.0005,
+        sampleDepth: async (_v, i) => { market.insertDepthSample(i, clock.now(), '1', 4, '60000', '120000'); },
+        liquidations: (_i, from, to, t) => { calls.push([from, to, t]); return liq; },
+      });
+      await job.refreshBand(venue);
+      const close = Math.floor(clock.now() / H) * H - 1;
+      venue.spikeAt = close + 1 - H;
+      // coin OI 5.5M a day ago, 5M now: -9%
+      market.insertOi([{ instrument: `${VENUE}:AAAUSDT` as InstrumentId, ts: clock.now() - DAY + 60_000, oiContracts: D(5_500_000), oiUsd: D(5_500_000) }]);
+      const r = await job.onClose(venue, '1h', close);
+      expect(calls[0]).toEqual([close + 1 - H, close + 1, clock.now()]);
+      return r.newEvents[0]!;
+    };
+    const flushed = await run({ longUsd: 25_000, shortUsd: 1_200 });
+    expect(flushed.label).toBe('flush');
+    expect([flushed.facts.liq_long_1h_usd, flushed.facts.liq_short_1h_usd]).toEqual([25_000, 1_200]);
+    // covered hour with no long liquidations: not a flush
+    expect((await run({ longUsd: 0, shortUsd: 0 })).label).toBe('unusual_volume');
+    // not covered: unknown, the label does not require it (as before AR-5)
+    const unknown = await run(null);
+    expect(unknown.label).toBe('flush');
+    expect(unknown.facts.liq_long_1h_usd).toBeNull();
+  });
 });

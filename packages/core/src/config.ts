@@ -41,6 +41,11 @@ export const ConfigSchema = z
     // Attention radar (docs/plans/attention-radar.md): the small-cap band of USDT-M perps, its hourly bars, OI,
     // funding and depth, the worker's attention features and events. It never trades; default on.
     RADAR: bool,
+    // AR-5 collectors (attention radar §7). Live-only data nothing archives, so they record from when the server runs:
+    // the USDT-M all-market liquidation stream, summed per instrument per 5 minutes (the radar's Flush label reads it);
+    LIQUIDATIONS: bool,
+    // and an Alpha token list snapshot every N minutes (0 = off), taken from the Alpha watch's own poll (needs ALPHA_WATCH).
+    ALPHA_SNAPSHOT_MIN: z.coerce.number().int().min(0).max(1440).default(15),
     ANALYSIS_VERSION: z.string().regex(/^analysis@\d+\.\d+\.\d+$/).default('analysis@1.0.0'),
     ANALYSIS_WORKER_CMD: z.string().default('uv run --frozen --project apps/analysis-worker worker'),
     LLM_MODEL_MAP: z.string().default('config/llm.models.json'),

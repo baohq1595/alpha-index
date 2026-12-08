@@ -49,6 +49,8 @@ describe('BinanceAlphaData (recorded S4 responses)', () => {
     expect([by.get('ALPHA_489')!.onCex, by.get('ALPHA_489')!.live, by.get('ALPHA_489')!.cexCoin]).toEqual([true, false, 'NIGHT']);
     expect(by.get('ALPHA_745')!.stock).toBe(true);
     expect(by.get('ALPHA_498')!.holders).toBeNull(); // Sui tokens have no holder count
+    // AR-5 snapshot fields: 24 h trade count and the raw listingCex flag
+    expect([share.trades24h, share.listingCex]).toEqual([2824, false]);
   });
 
   it('skips a row without alphaId or symbol (fail closed per token, not for the list); a bad envelope is an error', async () => {
