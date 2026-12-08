@@ -3,6 +3,59 @@
 Branch `oi-d`, cut from `main` at `59de2b0`. One commit per item. `docs/PROGRESS.md` is not edited here; the
 coordinator moves what matters into it at merge.
 
+## Item 2: clock-skew refusal (500 ms)
+
+**Rule.** In live mode, no new entry on an execution venue while the local clock is more than 500 ms off that
+venue's server time, or before the offset has been measured. Exits, stop moves, `/panic` (flatten), protection and
+reconciliation are never gated.
+
+**How.**
+- `ClockSkewGuard` (`packages/broker/src/clock-skew.ts`, exported from `@alpha/broker`): one state per venue
+  (offset, round trip, measured at, blocked, reason). `watch(venue)` starts gating (refused until a measurement),
+  `record(venue, offsetMs, rttMs)` takes a measurement, `entryBlock(venue)` gives the reason or null. A venue never
+  watched is not gated. `onChange` fires when refusal starts (also on a bad first measurement) and when it clears;
+  a good first measurement at startup is not reported.
+- The measurement: `SignedClient` (Binance) takes `onOffset` and calls it at every `syncTime()`: startup, the
+  10-minute `time-sync` upkeep, and the resync after a `-1021`. `liveExecution()` passes it through.
+- Two gates, both fed by `entryBlock(venue)`:
+  - risk check: new reject code `CLOCK_SKEW` (`RiskAccount.clockSkew`, filled from the new optional
+    `ContextSources.clockSkew()`), so a card is drafted as rejected and an Approve is refused by its fresh check;
+  - broker: new `TradeBrokerOptions.entryGuard`, checked inside `openTrade` when it runs; a refusal throws
+    `ENTRY_REFUSED` before anything is written. No other broker method asks it.
+- Runtime (`MODE=live`, Binance desks): `startLive` calls `skew.watch(venue)` before the first `syncTime`, so the
+  desk starts with entries refused until a good measurement (startup refusal). While refused, a `clock-skew:<venue>`
+  job measures again every 60 s, so the refusal clears within a minute of the clock coming back; the `time-sync` job
+  also fails while refused, so `/status` and `/api/health` show it. Alerts: `high` "Clock skew" when refusal starts
+  (says exits, stops and `/panic` still work, points at `chronyc tracking`), `info` "Clock skew cleared" when it ends;
+  both logged.
+- Web ticket: plain words for `CLOCK_SKEW` in `apps/web/src/components/ticket.ts`.
+
+**Decisions.**
+- Startup refusal means "entries refused until measured under 500 ms", not "the process exits". Exiting would also
+  stop the reconciler and the re-creation of missing stops, which the design wants to run first after a restart.
+  If the first measurement is over the limit, the desk starts, protects, reconciles and alerts, and refuses entries.
+- Hyperliquid has no server-time endpoint and accepts nonces within days of its own time, so it is not watched (not
+  gated). The design's rule names Binance `serverTime`.
+- No staleness rule: if every time sync fails, the last measurement stands (the `time-sync` job error shows it).
+- The offset is the midpoint estimate of one round trip; it can be off by half the round trip. The alert and the
+  guard state carry `rttMs`.
+
+**Tests (fake clock).** `packages/broker/test/clock-skew.test.ts` (guard: 500 ms limit, fail closed until measured,
+first bad measurement alerts, refuse/keep/clear with exactly two change events, per venue; broker: open refused before
+measurement and while skewed with nothing written, then allowed; stop move, close and `flattenAll('panic')` work while
+refused). `adapters/venue-binance/test/signed-offset.test.ts` (offset reported at sync and after a `-1021` resync).
+`packages/risk/test/check.test.ts` (a `CLOCK_SKEW` case; the property test lists it as a fixture-only code).
+`packages/plan/test/desk.test.ts` (live desk: card rejected with `CLOCK_SKEW`; a pending card's Approve refused once
+the skew starts).
+
+**Shared files changed.** `adapters/venue-binance/src/signed.ts` (option + one call), `packages/broker/src/trade-broker.ts`
+(option + guard in `openTrade`), `packages/broker/src/index.ts`, `packages/risk/src/types.ts` and `check.ts` (new code,
+check 14), `packages/plan/src/context.ts` (optional source), `apps/server/src/live-desk.ts`, `apps/server/src/runtime.ts`
+(guard, alerts, wiring in `startDesk`/`startLive`, recheck timer), `apps/web/src/components/ticket.ts`.
+
+**Left.** No end-to-end test of the runtime wiring in live mode (it needs the live guard to pass). The design's alert
+table has no clock-skew row.
+
 ## Item 3: snapshot reference price at a bar close (open item 8)
 
 **Changed.** `GET /api/snapshot/:instrument` takes `at=close|now` (default `close`).

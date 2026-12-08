@@ -38,6 +38,8 @@ export interface ContextSources {
   venueGate?(familyVersionId: string, venue: string): boolean | undefined;
   /** attention radar protection facts for the instrument at t (null: not a radar coin); every draft reads them */
   attention?(i: Instrument, t: number): AttentionRisk | null;
+  /** live: why new entries are refused for clock skew against the venue (null: the clock is fine) */
+  clockSkew?(): string | null;
 }
 
 export const nominalBrackets = (i: Instrument): LeverageBracket[] => [{ notionalCap: Number.MAX_SAFE_INTEGER, maxLeverage: i.maxLeverage, mmr: 0.01 }];
@@ -200,6 +202,7 @@ export function accountContext(s: ContextSources, now: number, betaOf: (i: Instr
       ? (s.store.db.prepare("SELECT COUNT(*) AS n FROM trades WHERE opened_at >= ? AND card_id IS NOT NULL").get(day0) as { n: number }).n
       : 0,
     mode: s.accountMode?.() ?? null,
+    ...(s.clockSkew ? { clockSkew: s.clockSkew() } : {}),
   };
 }
 

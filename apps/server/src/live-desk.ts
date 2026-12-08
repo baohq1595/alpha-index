@@ -41,6 +41,8 @@ export function liveExecution(cfg: Config, o: {
   venue: string; clock: Clock; log: Logger; store: BrokerStore;
   onBanned(e: BannedEvent): void;
   onStreamStatus(connected: boolean, reason: string): void;
+  /** every server-time offset the signed client measures (the clock-skew guard) */
+  onOffset?: (m: { offsetMs: number; rttMs: number }) => void;
   fetch?: FetchFn;
 }): { execution: BinanceUsdmExecution; client: SignedClient } {
   const ep = endpoints('usdm', cfg.BINANCE_TESTNET);
@@ -48,6 +50,7 @@ export function liveExecution(cfg: Config, o: {
   const client = new SignedClient({
     venue: o.venue, baseUrl: ep.rest, apiKey: cfg.BINANCE_TRADE_KEY!, secret: cfg.BINANCE_TRADE_SECRET!, limiter, logger: o.log,
     ...(o.fetch ? { fetch: o.fetch } : {}),
+    ...(o.onOffset ? { onOffset: o.onOffset } : {}),
   });
   const execution = new BinanceUsdmExecution({
     client, clock: o.clock, logger: o.log, venue: o.venue,

@@ -14,7 +14,7 @@ import { alphaAlert, CandleSync, FreshnessTracker, perpCoreUniverse, recordListi
 import { eventFacts, overlay, render, renderBrief, snapshot, snapshotHash, type LevelInput, type Rendered, type Snapshot, type SnapshotSources } from '@alpha/snapshot';
 import { ALL_FAMILIES, registerFamilies, SignalScanner, type SignalFamily } from '@alpha/signals';
 import { AlertQueue, CommandRouter, escapeHtml, statusCommand, type StatusSnapshot } from '@alpha/notify';
-import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
+import { BrokerStore, ClockSkewGuard, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
 import { accountNumbers, journalView, openTradesView, deskCommands, parseCardButton, panic, journalClosedTrades, riskStateTick, stateCommands, type ContextSources, ledgerFamilies, pnlHtml, pnlSummary, pnlWindow, manageExits, ownerStatusChange, PlanDesk, runLedgerJob, scorecardHtml, tradeInstrument, tradeViews, type BacktestReference, type DeskChart } from '@alpha/plan';
 import { BinanceAlphaData, BinanceVenueData, binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { AddressBudgetWatch, HL_RECONCILE_MS, HyperliquidVenueData, hyperliquidCapabilities } from '@alpha/adapter-venue-hyperliquid';
@@ -56,6 +56,8 @@ const RADAR_TICK_MS = 60_000;
 const RADAR_DEPTH_MAX_AGE_MS = 10 * 60_000;
 const RECONCILE_MS = 30_000; // design: reconciliation every 30 s (live)
 const TIME_SYNC_MS = 10 * 60_000; // S9
+/** while new entries are refused for clock skew, the offset is measured again this often (so the refusal clears soon) */
+const SKEW_RECHECK_MS = 60_000;
 const HL_BUDGET_POLL_MS = 5 * 60_000; // WP-44/46: the Hyperliquid address budget, read every 5 minutes
 
 /** The analysis side as the runtime sees it; the TA worker wiring implements it. */
@@ -87,6 +89,8 @@ interface LiveVenue {
   reconcileMs: number;
   /** periodic venue upkeep */
   upkeep: { name: string; everyMs: number; run(): Promise<void> };
+  /** venues with a server clock (Binance): measure the offset again; throws while the skew still refuses entries */
+  skewRecheck?: () => Promise<void>;
   /** set by the desk: a user-stream reconnect runs a reconciliation */
   onReconnect?: () => void;
   /** the protective-price reference when the market-data marks are another network's (Hyperliquid testnet) */
@@ -192,6 +196,25 @@ export function createRuntime(cfg: Config, deps: {
   /** jobs this process runs: health shows only these, not rows left by an earlier run with another config */
   const activeJobs = new Set<string>();
   const currentJobs = () => trading.jobs().filter((j) => activeJobs.has(j.job));
+  /**
+   * Live only: the design's clock-skew rule. A venue with a server clock is gated from startLive on: no new entries
+   * until its offset is measured under 500 ms, and none while it is over. Exits, stops and /panic are never gated.
+   */
+  const skew = new ClockSkewGuard({
+    clock,
+    onChange: (c) => {
+      if (c.blocked) {
+        log.error({ venue: c.venue, offsetMs: c.offsetMs, rttMs: c.rttMs, limitMs: c.limitMs }, 'clock skew: new entries refused');
+        void alerts?.push({
+          html: `<b>Clock skew</b> on ${escapeHtml(c.venue)}: ${escapeHtml(c.reason ?? '')}. New entries are refused (CLOCK_SKEW); exits, stops and /panic still work. Check the time sync (chronyc tracking).`,
+          severity: 'high', key: `clock-skew:${c.venue}`, audience: 'owner',
+        });
+      } else {
+        log.info({ venue: c.venue, offsetMs: c.offsetMs, rttMs: c.rttMs }, 'clock skew cleared: new entries allowed');
+        void alerts?.push({ html: `<b>Clock skew cleared</b> on ${escapeHtml(c.venue)}: offset ${c.offsetMs} ms. New entries are allowed again.`, severity: 'info', key: `clock-skew-ok:${c.venue}`, audience: 'owner' });
+      }
+    },
+  });
 
   for (const id of cfg.VENUES) {
     const kind = VENUE_KINDS[id];
@@ -674,14 +697,15 @@ export function createRuntime(cfg: Config, deps: {
       log.warn({ code, ...detail }, 'broker alert');
       void alerts?.push({ html: `<b>${code}</b> ${escapeHtml(JSON.stringify(detail)).slice(0, 600)}`, severity: 'high', key: `broker:${code}:${String(detail.tradeId ?? detail.clientId ?? detail.key ?? '')}`, audience: 'owner' });
     };
-    const broker = new TradeBroker({ mode: cfg.MODE, execution: live?.execution ?? paper!, store, clock, instruments, referencePrice, ...(live ? { onAlert: brokerAlert } : {}) });
+    const entryGuard = () => skew.entryBlock(id);
+    const broker = new TradeBroker({ mode: cfg.MODE, execution: live?.execution ?? paper!, store, clock, instruments, referencePrice, ...(live ? { onAlert: brokerAlert, entryGuard } : {}) });
     // a card's chart draws the levels the plan view prints (the same ids the render and the web chart show)
     const renderer = chartRenderer(cfg.CHART_RENDERER);
     const chart: DeskChart | undefined = renderer && { renderer, levels: (i, t) => overlay(snapshot(snapshotSources, i, t), 'plan').levels };
     const sources: ContextSources = {
       market, trading, store, mark: (i) => marks.get(i),
-      // live: the venue's account mode for the risk engine's ACCOUNT_MODE check
-      ...(live ? { accountMode: () => live.execution.accountMode() } : {}),
+      // live: the venue's account mode for the risk engine's ACCOUNT_MODE check, and the CLOCK_SKEW check
+      ...(live ? { accountMode: () => live.execution.accountMode(), clockSkew: entryGuard } : {}),
       // WP-46: size for a stop that fills past its trigger (Hyperliquid 10%), on paper as in live
       stopFillGapPct: () => capabilities.stopFillGapPct ?? 0,
       // WP-46: live on Hyperliquid needs the family's Hyperliquid ledger row to pass the promotion gate
@@ -742,6 +766,8 @@ export function createRuntime(cfg: Config, deps: {
       timers.push(setInterval(() => void job('reconcile', async () => void (await reconcile())), live.reconcileMs));
       // venue upkeep: Binance's clock offset and account mode (S9); Hyperliquid's address budget (WP-44)
       timers.push(setInterval(() => void job(live.upkeep.name, live.upkeep.run), live.upkeep.everyMs));
+      const recheck = live.skewRecheck;
+      if (recheck) timers.push(setInterval(() => { if (skew.entryBlock(id)) void job(`clock-skew:${id}`, recheck); }, SKEW_RECHECK_MS));
     }
     log.info({ venue: id, mode: cfg.MODE, testnet: live?.testnet, instruments: instruments.length, chartRenderer: renderer?.id ?? 'none' }, `${cfg.MODE} desk ready`);
   }
@@ -760,8 +786,11 @@ export function createRuntime(cfg: Config, deps: {
 
   async function startLive(id: string, store: BrokerStore): Promise<LiveVenue> {
     let wasDown = false;
+    // gated from here: entries wait for the first offset under the limit (startup refusal while the clock is off)
+    skew.watch(id);
     const out: ReturnType<typeof liveExecution> & { onReconnect?: () => void } = liveExecution(cfg, {
       venue: id, clock, log, store,
+      onOffset: (m) => void skew.record(id, m.offsetMs, m.rttMs),
       onBanned: (e) => {
         new RiskStateStore(trading).apply({ kind: 'ban_418' }, 'limiter', clock.now(), trading.riskConfig().config);
         void alerts?.push({ html: `<b>IP banned</b> by ${id} until ${new Date(e.until).toISOString()}: trading HALTED`, severity: 'high', key: `ban418:${id}`, audience: 'owner' });
@@ -773,10 +802,12 @@ export function createRuntime(cfg: Config, deps: {
     });
     await out.client.syncTime();
     await out.execution.refreshAccountMode();
-    log.info({ venue: id, testnet: cfg.BINANCE_TESTNET, offsetMs: out.client.offsetMs }, 'live execution ready');
+    log.info({ venue: id, testnet: cfg.BINANCE_TESTNET, offsetMs: out.client.offsetMs, entriesRefused: skew.entryBlock(id) }, 'live execution ready');
+    const stillSkewed = () => { const b = skew.entryBlock(id); if (b) throw new Error(b); };
     const live: LiveVenue = {
       execution: out.execution, testnet: cfg.BINANCE_TESTNET, reconcileMs: RECONCILE_MS,
-      upkeep: { name: 'time-sync', everyMs: TIME_SYNC_MS, run: async () => { await out.client.syncTime(); await out.execution.refreshAccountMode(); } },
+      upkeep: { name: 'time-sync', everyMs: TIME_SYNC_MS, run: async () => { await out.client.syncTime(); await out.execution.refreshAccountMode(); stillSkewed(); } },
+      skewRecheck: async () => { await out.client.syncTime(); stillSkewed(); },
     };
     out.onReconnect = () => live.onReconnect?.();
     return live;

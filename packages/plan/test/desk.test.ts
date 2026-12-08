@@ -25,7 +25,7 @@ const INST: Instrument = {
 /** A paper desk over the BTC daily fixture with trend in `paper`; the market is whatever `mark` says. */
 function setup(o: {
   status?: 'paper' | 'research'; families?: SignalFamily<unknown>[]; levels?: boolean; renderer?: ChartRenderer; mode?: 'paper' | 'live';
-  venueGate?: ContextSources['venueGate']; stopFillGapPct?: number; attention?: ContextSources['attention'];
+  venueGate?: ContextSources['venueGate']; stopFillGapPct?: number; attention?: ContextSources['attention']; clockSkew?: ContextSources['clockSkew'];
 } = {}) {
   const market = new MarketRepo(openDb(':memory:', 'market'));
   market.upsertVenue(VENUE, 'test', {}, 0);
@@ -54,6 +54,7 @@ function setup(o: {
     ...(o.venueGate ? { venueGate: o.venueGate } : {}),
     ...(o.stopFillGapPct ? { stopFillGapPct: () => o.stopFillGapPct! } : {}),
     ...(o.attention ? { attention: o.attention } : {}),
+    ...(o.clockSkew ? { clockSkew: o.clockSkew } : {}),
     // the snapshot's levels, from the real levels builder over the fixture's frames and events
     ...(o.levels ? { levels: (i: InstrumentId, t: number) => snapshot({ market, analysisVersion: VERSION, levels: buildLevels, risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }), pxRef: () => ({ ...marks.get(i)!, src: 'mark' }) }, i, t).levels.items } : {}),
   };
@@ -575,6 +576,32 @@ describe('live desk (R3)', () => {
     expect(out.card!.riskPct!).toBeCloseTo(paperCard.riskPct! / 2, 9);
     const r = await s.desk.approve(out.card!.id, out.card!.nonce!, 'telegram');
     expect(r.message).toMatch(/^Executed on live: trade/);
+  }, 60_000);
+
+  it('clock skew: a card drafted while the clock is off is refused (CLOCK_SKEW), and so is an Approve that comes after it starts', async () => {
+    const SKEWED = 'local clock is 812 ms behind v server time (limit 500 ms)';
+    let skew: string | null = SKEWED;
+    const s = setup({ mode: 'live', clockSkew: () => skew });
+    s.trading.putRiskConfig({ ...s.trading.riskConfig().config, startingEquityUsd: '100000' }, 'owner', 0);
+    s.signals.setStatus('trend@1.0.0', 'live_half', 'test', 'gate passed', s.clock.now());
+    const { sig, next } = firstLong(s);
+    await s.at(sig.barCloseTime + 15_000, next.open);
+    const refused = await s.desk.onSignal(sig);
+    expect(refused.card?.rejectCodes).toEqual(['CLOCK_SKEW']);
+    expect(refused.card?.status).toBe('rejected');
+
+    skew = null;
+    const s2 = setup({ mode: 'live', clockSkew: () => skew });
+    s2.trading.putRiskConfig({ ...s2.trading.riskConfig().config, startingEquityUsd: '100000' }, 'owner', 0);
+    s2.signals.setStatus('trend@1.0.0', 'live_half', 'test', 'gate passed', s2.clock.now());
+    const f = firstLong(s2);
+    await s2.at(f.sig.barCloseTime + 15_000, f.next.open);
+    const pending = (await s2.desk.onSignal(f.sig)).card!;
+    expect(pending.status).toBe('pending');
+    skew = SKEWED;
+    const r = await s2.desk.approve(pending.id, pending.nonce!, 'web');
+    expect(r).toMatchObject({ ok: false, message: 'Refused: fresh risk check: CLOCK_SKEW' });
+    expect(s2.store.activeTrades()).toEqual([]);
   }, 60_000);
 });
 

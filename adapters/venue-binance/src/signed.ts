@@ -30,6 +30,8 @@ export interface SignedClientOptions {
   sleep?: (ms: number) => Promise<void>;
   /** path of the server time endpoint used for the offset (USDT-M: /fapi/v1/time) */
   timePath?: string;
+  /** every offset measurement (startup, periodic sync, the resync after -1021): the desk's clock-skew guard reads it */
+  onOffset?: (m: { offsetMs: number; rttMs: number }) => void;
 }
 
 export interface CallOptions {
@@ -93,6 +95,7 @@ export class SignedClient {
     this.offset = Math.round(r.serverTime - (t0 + t1) / 2);
     if (this.synced && Math.abs(this.offset - prev) > 500) this.o.logger.warn({ venue: this.o.venue, offsetMs: this.offset, prevMs: prev, rttMs: t1 - t0 }, 'venue clock drift');
     this.synced = true;
+    this.o.onOffset?.({ offsetMs: this.offset, rttMs: t1 - t0 });
     return this.offset;
   }
 
