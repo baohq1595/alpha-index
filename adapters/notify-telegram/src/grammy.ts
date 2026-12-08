@@ -19,6 +19,12 @@ async function call<T>(method: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Telegram answers 400 "message is not modified" when an edit changes nothing: the message already shows it. */
+function notModified(e: unknown): void {
+  if (e instanceof GrammyError && e.error_code === 400 && /message is not modified/i.test(e.description)) return;
+  throw e;
+}
+
 /** TelegramApi over `bot.api`. */
 export function grammyApi(bot: Bot): TelegramApi {
   return {
@@ -47,6 +53,19 @@ export function grammyApi(bot: Bot): TelegramApi {
         }),
       );
       return { messageId: m.message_id };
+    },
+    // an empty inline keyboard removes the buttons; "message is not modified" (the same text again) is not an error
+    async editMessageText(chatId, messageId, html, opts = {}) {
+      await call('editMessageText', () =>
+        bot.api.editMessageText(chatId, messageId, html, {
+          parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: keyboard(opts.buttons) ?? { inline_keyboard: [] },
+        }),
+      ).catch(notModified);
+    },
+    async editMessageCaption(chatId, messageId, captionHtml, opts = {}) {
+      await call('editMessageCaption', () =>
+        bot.api.editMessageCaption(chatId, messageId, { caption: captionHtml, parse_mode: 'HTML', reply_markup: keyboard(opts.buttons) ?? { inline_keyboard: [] } }),
+      ).catch(notModified);
     },
     async answerCallbackQuery(id, text) {
       await call('answerCallbackQuery', () => bot.api.answerCallbackQuery(id, text === undefined ? undefined : { text }));

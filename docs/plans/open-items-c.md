@@ -124,3 +124,57 @@ the snapshot as before.
   flag would need a radar features version bump. Radar coins are small caps, so it should rarely be capped.
 - If exact BTC/ETH bands are wanted, they need another source (a local book kept from the diff stream, or a sum of
   the book to the 1,000th level plus an estimate); not done.
+
+## Item 5: card edit after a tap
+
+**What changed.** A card that gets its answer now shows the outcome on the message that carried it and loses its
+buttons, on Telegram and in the web inbox. The tap's reply message stays (it carries the detail), as before.
+
+- Port (shared file `packages/core/src/ports/notifier.ts`): `MessageEdit { html }` and an optional
+  `Notifier.editMessage?(key, edit)`: replace the text of the message(s) sent under `key` and remove their buttons;
+  an unknown or forgotten key is a no-op.
+- `AlertQueue.edit(key, edit)` (`packages/notify`): fans the edit out to every notifier that has `editMessage`, no
+  cooldown or routing (it sends nothing new), failures logged, never thrown; returns the notifiers that took it.
+- Telegram (`adapters/notify-telegram`): `TelegramApi` gains `editMessageText` / `editMessageCaption` (grammy: HTML
+  parse mode, `reply_markup: { inline_keyboard: [] }` to drop the buttons; Telegram's 400 "message is not modified"
+  is treated as done). The notifier remembers, per key and chat, the message that carries the buttons (the captioned
+  photo, or the last text part when the card went as photo + text), last 500 keys, in memory. An edit over the limit
+  (1,024 visible characters for a caption, 4,096 for text) keeps its first part, which is why the desk puts the
+  outcome first. Edits go through the same per-chat pacer as sends.
+- Web inbox (`apps/server/src/inbox.ts`, `packages/db/src/inbox-repo.ts`): `WebInbox.editMessage` → `InboxRepo.resolve`:
+  every row with buttons under that key takes the new HTML and gets `answered_at` (so it leaves "Needs you" and its
+  buttons stop working: `press` refuses an answered row); the changed row is pushed again as an `inbox` SSE event,
+  which the web already merges by id. `InboxRepo.answer` now fills `answer_html` while it is empty, so a web press whose
+  card the desk resolved during the press still records its reply. No migration.
+- Web (`apps/web/src/components/InboxView.tsx`): an answered card with no reply text (tapped in Telegram, expired)
+  shows no "Answered." box; its own text carries the outcome.
+- Plan desk (`packages/plan/src/desk.ts`): new option `edit`. After a tap that settles the card: `APPROVED on
+  <channel> · Executed on paper: trade …`, `REFUSED on <channel> · <reason>`, `REJECTED on <channel> · nothing
+  traded.`; the expiry loop: `EXPIRED · not approved within 10 min; nothing traded.` (in the background; `edits()`
+  resolves when they are done). The edited text is the outcome line, then the card without its validity line
+  (`cardHtml(…, { resolved: true })`). A second tap, an unknown nonce or a web ticket's card (never sent) edits
+  nothing visible. An edit failure is logged and never fails the decision.
+- Server wiring (`apps/server/src/runtime.ts`, shared): `edit: (k, e) => alerts.edit(k, e)` on the PlanDesk.
+
+**Decisions.** Edit by the alert key (`card:<id>`) rather than by the tapped message: the desk does not know message
+ids, the key works for every notifier and for the expiry loop, which has no tap. Cost: after a restart Telegram has
+forgotten the message ids (in memory), so a card sent before the restart keeps its buttons (a tap is refused as
+before); cards live 10 minutes, so this is rare. The web inbox resolves by key from the DB, so it is not affected.
+
+**Files.** `packages/core/src/ports/notifier.ts` (shared), `packages/notify/src/alert-queue.ts`,
+`adapters/notify-telegram/src/{types,notifier,grammy}.ts`, `apps/server/src/inbox.ts`, `packages/db/src/inbox-repo.ts`,
+`packages/plan/src/{desk,render}.ts`, `apps/server/src/runtime.ts` (shared), `apps/web/src/components/InboxView.tsx`;
+contract suite `tools/contract-tests/src/notifier.ts` (new optional case, an `edited()` hook in the suite options);
+tests `adapters/notify-telegram/test/{helpers,contract,reply,grammy}.test.ts`, `packages/notify/test/alert-queue.test.ts`,
+`apps/server/test/inbox.test.ts`, `packages/plan/test/desk.test.ts`.
+
+**Tests.** Contract: a keyed message takes the new text with no buttons, an unknown key edits nothing (Telegram runs
+it through a paced wrapper on virtual time). Telegram: captioned card → `editMessageCaption` with an empty keyboard on
+the wire, text card → `editMessageText`, "message is not modified" resolves, photo + text card edits the text
+message, an over-long edit keeps its first part, every chat is edited, a failure everywhere throws. AlertQueue:
+fan-out, no cooldown, failures swallowed. Web inbox: resolve by key, rows without buttons untouched, push again,
+press reply after resolve. Desk: approved, refused (drift), rejected (web, wrong nonce first), expired, a second tap
+edits nothing, a failing edit does not fail the reject.
+
+**Left.** Not seen on a real Telegram chat (blocked here); the grammy payloads are checked against a fake fetch only.
+Persisting the Telegram message ids (to edit cards sent before a restart) would need a table; not done.

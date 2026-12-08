@@ -117,3 +117,20 @@ describe('AlertQueue', () => {
     expect((await q.push(alert('high', 'k'))).sent).toBe(true);
   });
 });
+
+describe('AlertQueue.edit (open item 5)', () => {
+  it('reaches every notifier that can edit, skips the others, needs no cooldown, and logs a failure without throwing', async () => {
+    const clock = new ManualClock(Date.UTC(2026, 11, 4, 10, 0, 0));
+    const edits: string[] = [];
+    const editor = (id: string, fail = false): Notifier => Object.assign(new FakeNotifier(id), {
+      editMessage: async (key: string, e: { html: string }) => { if (fail) throw new Error('gone'); edits.push(`${id}:${key}:${e.html}`); },
+    });
+    const plain = new FakeNotifier('plain');
+    const q = new AlertQueue({ notifiers: [editor('telegram'), plain, editor('web'), editor('broken', true)], clock });
+    await q.push(alert('high', 'card:c1'));
+    expect(await q.edit('card:c1', { html: 'APPROVED' })).toEqual(['telegram', 'web']);
+    expect(await q.edit('card:c1', { html: 'again' })).toEqual(['telegram', 'web']); // no cooldown on edits
+    expect(edits).toEqual(['telegram:card:c1:APPROVED', 'web:card:c1:APPROVED', 'telegram:card:c1:again', 'web:card:c1:again']);
+    expect(plain.sent).toHaveLength(1);
+  });
+});

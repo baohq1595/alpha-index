@@ -697,6 +697,8 @@ export function createRuntime(cfg: Config, deps: {
       sources,
       cards: cardRepo, signals, families, broker, clock, log, mode: cfg.MODE,
       notify: async (m) => { await alerts?.push(m); },
+      // a card that got its answer shows it on Telegram and in the web inbox, and loses its buttons (open item 5)
+      edit: async (k, e) => { await alerts?.edit(k, e); },
       ...(chart ? { chart } : {}),
     });
     // the setup guardian (WP-17): typed events on open trades, protective actions by rule, alerts with cooldowns

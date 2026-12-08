@@ -147,7 +147,8 @@ export function InboxView({ messages, hasMore, onMore, onAnswered }: {
             {m.hasImage && <InboxImage id={m.id} />}
             {m.buttons.length > 0 && (
               m.answeredAt !== null ? (
-                <div className="mt-2 rounded bg-zinc-900 px-2 py-1 text-xs text-zinc-300"><Html html={m.answerHtml ?? 'Answered.'} /></div>
+                // a card the desk resolved (tapped in Telegram, expired) carries its outcome in its own text: no reply box
+                m.answerHtml !== null && <div className="mt-2 rounded bg-zinc-900 px-2 py-1 text-xs text-zinc-300"><Html html={m.answerHtml} /></div>
               ) : (
                 <div className="mt-2 flex gap-1.5">
                   {m.buttons.map((b) => (

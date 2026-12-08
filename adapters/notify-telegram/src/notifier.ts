@@ -1,4 +1,4 @@
-import type { Clock, CommandReply, InboundCommand, Logger, Notifier, OutboundMessage } from '@alpha/core';
+import type { Clock, CommandReply, InboundCommand, Logger, MessageEdit, Notifier, OutboundMessage } from '@alpha/core';
 import { SendPacer, type PacingLimits } from './pacer.ts';
 import { CAPTION_LIMIT, MESSAGE_LIMIT, splitHtml, visibleLength } from './html-split.ts';
 import { authorize, DEFAULT_GROUP_COMMANDS, parseUpdate, type BotIdentity, type PermissionPolicy } from './permissions.ts';
@@ -26,6 +26,8 @@ export interface TelegramNotifierOptions {
 }
 
 type Handler = (cmd: InboundCommand) => Promise<CommandReply | null>;
+/** a sent message an edit can change: a text message, or a photo whose caption holds the text */
+interface Delivered { messageId: number; kind: 'text' | 'caption' }
 
 /** Notifier over the Bot API: permission gate, HTML splitting, paced per-chat queues. */
 export class TelegramNotifier implements Notifier {
@@ -39,6 +41,8 @@ export class TelegramNotifier implements Notifier {
   private started = false;
   /** alert key → chat → the first message id sent under it, for `replyTo` */
   private readonly sentByKey = new Map<string, Map<number, number>>();
+  /** alert key → chat → the message that carries the text and buttons (the last part, or the captioned photo), for `editMessage` */
+  private readonly editableByKey = new Map<string, Map<number, Delivered>>();
 
   constructor(private readonly o: TelegramNotifierOptions) {
     this.id = o.id ?? 'telegram';
@@ -79,8 +83,9 @@ export class TelegramNotifier implements Notifier {
     validateButtons(msg.buttons);
     const thread = msg.replyTo ? this.sentByKey.get(msg.replyTo) : undefined;
     const results = await Promise.allSettled(this.recipients(msg).map(async (chatId) => {
-      const first = await this.deliver(chatId, msg, thread?.get(chatId));
-      if (msg.key && first !== undefined) this.remember(msg.key, chatId, first);
+      const d = await this.deliverTracked(chatId, msg, thread?.get(chatId));
+      if (msg.key && d.first !== undefined) this.remember(msg.key, chatId, d.first);
+      if (msg.key && d.last) this.rememberEditable(msg.key, chatId, d.last);
     }));
     const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     for (const f of failed) this.log?.error({ err: f.reason, severity: msg.severity, key: msg.key }, 'notifier: send failed');
@@ -93,10 +98,16 @@ export class TelegramNotifier implements Notifier {
    * and the buttons sit under the photo; longer text follows the photo as messages, buttons on the last one.
    */
   async deliver(chatId: number, msg: Pick<OutboundMessage, 'html' | 'image' | 'buttons' | 'severity'>, replyToMessageId?: number): Promise<number | undefined> {
+    return (await this.deliverTracked(chatId, msg, replyToMessageId)).first;
+  }
+
+  /** `deliver`, also naming the message that carries the text's end and the buttons (what an edit changes). */
+  private async deliverTracked(chatId: number, msg: Pick<OutboundMessage, 'html' | 'image' | 'buttons' | 'severity'>, replyToMessageId?: number): Promise<{ first?: number; last?: Delivered }> {
     const urgent = msg.severity === 'urgent';
     const buttons = msg.buttons?.length ? msg.buttons : undefined;
     let parts = msg.html.trim() === '' ? [] : splitHtml(msg.html, MESSAGE_LIMIT);
     let first: number | undefined;
+    let photoId: number | undefined;
     if (msg.image) {
       const caption = parts.length === 1 && visibleLength(parts[0]!) <= CAPTION_LIMIT ? parts[0] : undefined;
       if (caption !== undefined) parts = [];
@@ -104,6 +115,7 @@ export class TelegramNotifier implements Notifier {
       const photo = await this.pacer.enqueue(chatId, () => this.api.sendPhoto(chatId, png, { captionHtml: caption, replyToMessageId, buttons: parts.length === 0 ? buttons : undefined }), { urgent });
       replyToMessageId = undefined;
       first = photo.messageId;
+      photoId = photo.messageId;
     }
     // queue every part at once so they keep their order; buttons go on the last part
     const sent = await Promise.all(
@@ -111,7 +123,39 @@ export class TelegramNotifier implements Notifier {
         this.pacer.enqueue(chatId, () => this.api.sendMessage(chatId, html, { replyToMessageId: i === 0 ? replyToMessageId : undefined, buttons: i === parts.length - 1 ? buttons : undefined }), { urgent }),
       ),
     );
-    return first ?? sent[0]?.messageId;
+    const lastText = sent.at(-1)?.messageId;
+    const last: Delivered | undefined = lastText !== undefined ? { messageId: lastText, kind: 'text' } : photoId !== undefined ? { messageId: photoId, kind: 'caption' } : undefined;
+    return { first: first ?? sent[0]?.messageId, ...(last ? { last } : {}) };
+  }
+
+  /**
+   * Edit the message sent under `key` in each chat it went to: its text becomes `edit.html` and its buttons go. A
+   * captioned photo gets a new caption (the image stays); a card sent as photo + text gets its text message edited.
+   * Text over the limit (1,024 visible characters for a caption, 4,096 for a message) keeps its first part, so an
+   * edit should put what matters first. An unknown key (never sent, or sent before a restart) does nothing.
+   */
+  async editMessage(key: string, edit: MessageEdit): Promise<void> {
+    const targets = this.editableByKey.get(key);
+    if (!targets?.size) {
+      this.log?.debug({ key }, 'notifier: edit of an unknown key skipped');
+      return;
+    }
+    const results = await Promise.allSettled([...targets].map(([chatId, m]) => {
+      const limit = m.kind === 'caption' ? CAPTION_LIMIT : MESSAGE_LIMIT;
+      const html = visibleLength(edit.html) <= limit ? edit.html : (splitHtml(edit.html, limit)[0] ?? '');
+      return this.pacer.enqueue(chatId, () => (m.kind === 'caption' ? this.api.editMessageCaption(chatId, m.messageId, html) : this.api.editMessageText(chatId, m.messageId, html)));
+    }));
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    for (const f of failed) this.log?.error({ err: f.reason, key }, 'notifier: edit failed');
+    if (failed.length === results.length) throw failed[0]!.reason;
+  }
+
+  private rememberEditable(key: string, chatId: number, d: Delivered): void {
+    const m = this.editableByKey.get(key) ?? new Map<number, Delivered>();
+    m.set(chatId, d);
+    this.editableByKey.delete(key);
+    this.editableByKey.set(key, m);
+    while (this.editableByKey.size > SENT_KEYS_KEPT) this.editableByKey.delete(this.editableByKey.keys().next().value!);
   }
 
   private remember(key: string, chatId: number, messageId: number): void {

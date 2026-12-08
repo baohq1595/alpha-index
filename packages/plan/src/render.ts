@@ -17,7 +17,8 @@ export function eventsText(e: EventFacts): string {
   return `${listed} · ${delist} · ${unlock}`;
 }
 
-export function cardHtml(c: CardRow, inst?: Instrument): string {
+/** `resolved`: the card has its outcome (an edited card), so the validity line is left out. */
+export function cardHtml(c: CardRow, inst?: Instrument, o: { resolved?: boolean } = {}): string {
   const sym = escapeHtml(inst?.venueSymbol ?? c.instrument);
   const mult = (c.detail.multipliers as Array<{ name: string; value: number }> | undefined) ?? [];
   const lines = [
@@ -32,6 +33,6 @@ export function cardHtml(c: CardRow, inst?: Instrument): string {
   const ev = c.detail.events as EventFacts | undefined;
   if (ev) lines.push(`Events: ${eventsText(ev)}`);
   if (c.verdict === 'rejected') lines.push(`<b>Rejected:</b> ${c.rejectCodes.map(escapeHtml).join(', ')}`);
-  else lines.push(`Valid for ${Math.round((c.expiresAt - c.createdAt) / 60_000)} min; refused on approval if the price moved more than the drift limit.`);
+  else if (!o.resolved) lines.push(`Valid for ${Math.round((c.expiresAt - c.createdAt) / 60_000)} min; refused on approval if the price moved more than the drift limit.`);
   return lines.join('\n');
 }

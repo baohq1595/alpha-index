@@ -16,6 +16,8 @@ export class FakeApi implements TelegramApi {
   readonly sent: SentMessage[] = [];
   readonly attempts: Array<{ chatId: number; at: number }> = [];
   readonly answered: Array<{ id: string; text?: string }> = [];
+  /** edits in order: which message, text or caption, the new HTML and the buttons left on it */
+  readonly edits: Array<{ chatId: number; messageId: number; kind: 'text' | 'caption'; html: string; buttons: number }> = [];
   private readonly failures: unknown[] = [];
   private nextId = 1;
 
@@ -32,6 +34,12 @@ export class FakeApi implements TelegramApi {
   }
   async sendPhoto(chatId: number, _png: Uint8Array, opts: SendOptions & { captionHtml?: string } = {}) {
     return this.record({ kind: 'photo', chatId, html: opts.captionHtml ?? '', at: this.clock.now(), opts });
+  }
+  async editMessageText(chatId: number, messageId: number, html: string, opts: Pick<SendOptions, 'buttons'> = {}) {
+    this.edits.push({ chatId, messageId, kind: 'text', html, buttons: opts.buttons?.length ?? 0 });
+  }
+  async editMessageCaption(chatId: number, messageId: number, html: string, opts: Pick<SendOptions, 'buttons'> = {}) {
+    this.edits.push({ chatId, messageId, kind: 'caption', html, buttons: opts.buttons?.length ?? 0 });
   }
   async answerCallbackQuery(id: string, text?: string) {
     this.answered.push({ id, text });

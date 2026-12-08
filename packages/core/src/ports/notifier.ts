@@ -33,9 +33,20 @@ export interface CommandReply {
   html: string;
 }
 
+/** A change to a message already sent (open item 5): a card that got its answer. */
+export interface MessageEdit {
+  /** the message's new text (HTML), replacing the old; the message keeps its image */
+  html: string;
+}
+
 export interface Notifier {
   readonly id: string;
   send(msg: OutboundMessage): Promise<void>;
+  /**
+   * Optional: replace the text of the message(s) sent with this `key` and remove their buttons (a plan card shows its
+   * outcome and can no longer be tapped). A key this notifier never sent, or has forgotten (a restart), is a no-op.
+   */
+  editMessage?(key: string, edit: MessageEdit): Promise<void>;
   /** Register the command handler. The adapter enforces chat and user permissions before calling it. */
   onCommand(handler: (cmd: InboundCommand) => Promise<CommandReply | null>): void;
   start(): Promise<void>;

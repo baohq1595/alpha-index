@@ -36,3 +36,36 @@ describe('replyTo threads', () => {
     expect(api.sent.at(-1)!.opts.replyToMessageId).toBe(1);
   });
 });
+
+describe('editMessage (open item 5)', () => {
+  const buttons = [{ label: 'Approve', data: 'a:c1:n' }, { label: 'Reject', data: 'r:c1:n' }];
+  const PNG = new Uint8Array([1, 2, 3]);
+
+  it('a card sent as photo + text (caption too long) is edited on its text message, the one with the buttons', async () => {
+    const { vt, api, notifier } = setup();
+    await vt.run(notifier.send({ html: `<b>card</b> ${'x'.repeat(1100)}`, severity: 'high', key: 'card:c1', audience: 'owner', image: PNG, buttons }));
+    expect(api.sent.map((m) => m.kind)).toEqual(['photo', 'message']);
+    await vt.run(notifier.editMessage('card:c1', { html: '<b>Expired</b>: not approved in time' }));
+    expect(api.edits).toEqual([{ chatId: OWNER, messageId: 2, kind: 'text', html: '<b>Expired</b>: not approved in time', buttons: 0 }]);
+  });
+
+  it('a captioned card keeps its image; an edit over the caption limit keeps its first part', async () => {
+    const { vt, api, notifier } = setup();
+    await vt.run(notifier.send({ html: '<b>card</b>', severity: 'high', key: 'card:c1', audience: 'owner', image: PNG, buttons }));
+    const long = `<b>Approved</b>: executed\n${'y'.repeat(1100)}`;
+    await vt.run(notifier.editMessage('card:c1', { html: long }));
+    expect(api.edits).toHaveLength(1);
+    expect(api.edits[0]).toMatchObject({ messageId: 1, kind: 'caption', buttons: 0 });
+    expect(api.edits[0]!.html.startsWith('<b>Approved</b>: executed')).toBe(true);
+    expect(api.edits[0]!.html.length).toBeLessThanOrEqual(1024);
+  });
+
+  it('every chat the keyed message went to is edited; a failure in all of them throws', async () => {
+    const { vt, api, notifier } = setup();
+    await vt.run(notifier.send({ html: 'card', severity: 'high', key: 'k', audience: 'owner_and_groups', buttons }));
+    await vt.run(notifier.editMessage('k', { html: 'done' }));
+    expect(api.edits.map((e) => [e.chatId, e.messageId])).toEqual([[OWNER, 1], [GROUP, 2]]);
+    api.editMessageText = async () => { throw new Error('gone'); };
+    await expect(vt.run(notifier.editMessage('k', { html: 'again' }))).rejects.toThrow('gone');
+  });
+});

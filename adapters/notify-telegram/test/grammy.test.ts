@@ -81,4 +81,27 @@ describe('grammy Bot API client (fake fetch)', () => {
     expect(seen[0]!.form!.get('reply_markup')).toBeNull();
     expect(seen[1]!.json).toMatchObject({ chat_id: OWNER, text: card, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: 'Approve' }], [{ text: 'Reject' }]] } });
   });
+
+  it('editing a captioned card sends editMessageCaption with an empty keyboard (the buttons go)', async () => {
+    const { notifier, seen, vt } = setup();
+    await vt.run(notifier.send({ html: '<b>LONG BTCUSDT</b>', severity: 'high', audience: 'owner', key: 'card:pln_1', image: PNG, buttons }));
+    await vt.run(notifier.editMessage('card:pln_1', { html: '<b>Approved</b>: executed\n<b>LONG BTCUSDT</b>' }));
+    expect(seen.map((s) => s.method)).toEqual(['sendPhoto', 'editMessageCaption']);
+    expect(seen[1]!.json).toEqual({ chat_id: OWNER, message_id: 100, caption: '<b>Approved</b>: executed\n<b>LONG BTCUSDT</b>', parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } });
+  });
+
+  it('editing a text card sends editMessageText; "message is not modified" is not an error', async () => {
+    const { notifier, seen, vt, api } = setup();
+    await vt.run(notifier.send({ html: '<b>LONG BTCUSDT</b>', severity: 'high', audience: 'owner', key: 'card:pln_2', buttons }));
+    await vt.run(notifier.editMessage('card:pln_2', { html: '<b>Rejected</b> by you' }));
+    expect(seen.at(-1)).toMatchObject({ method: 'editMessageText', json: { chat_id: OWNER, message_id: 100, text: '<b>Rejected</b> by you', parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } } });
+    // the Bot API refuses an edit that changes nothing with 400 "message is not modified": treated as done
+    const tg2 = fakeTelegram();
+    const refusing = (async (url: string | URL, init?: { body?: unknown }) => String(url).endsWith('/editMessageText')
+      ? new Response(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: message is not modified: specified new message content and reply markup are exactly the same' }), { status: 400, headers: { 'content-type': 'application/json' } })
+      : tg2.fetch(url, init as RequestInit)) as unknown as typeof globalThis.fetch;
+    const api2 = grammyApi(new Bot(TOKEN, { client: { fetch: refusing } }));
+    await expect(api2.editMessageText(OWNER, 5, 'same')).resolves.toBeUndefined();
+    expect(api).toBeDefined();
+  });
 });

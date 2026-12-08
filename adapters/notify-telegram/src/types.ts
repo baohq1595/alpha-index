@@ -50,6 +50,10 @@ export interface TelegramApi {
   sendMessage(chatId: number, html: string, opts?: SendOptions): Promise<{ messageId: number }>;
   sendPhoto(chatId: number, png: Uint8Array, opts?: SendOptions & { captionHtml?: string }): Promise<{ messageId: number }>;
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void>;
+  /** Replace a text message's HTML; the inline keyboard becomes `buttons` (none: removed). */
+  editMessageText(chatId: number, messageId: number, html: string, opts?: Pick<SendOptions, 'buttons'>): Promise<void>;
+  /** Replace a photo's caption; the inline keyboard becomes `buttons` (none: removed). */
+  editMessageCaption(chatId: number, messageId: number, captionHtml: string, opts?: Pick<SendOptions, 'buttons'>): Promise<void>;
 }
 
 /** Long-polling source of updates. `start` resolves once polling is running. */

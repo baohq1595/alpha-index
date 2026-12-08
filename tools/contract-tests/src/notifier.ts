@@ -3,7 +3,11 @@ import type { InboundCommand, Notifier } from '@alpha/core';
 
 export interface NotifierSuiteOptions {
   /** Build the adapter around a fake transport; `deliver` injects an inbound command, `sent` lists outbound texts. */
-  make: () => Promise<{ notifier: Notifier; deliver: (c: InboundCommand) => Promise<string | null>; sent: () => string[] }>;
+  make: () => Promise<{
+    notifier: Notifier; deliver: (c: InboundCommand) => Promise<string | null>; sent: () => string[];
+    /** adapters with `editMessage`: the edits that reached the transport, with the buttons left on each message */
+    edited?: () => Array<{ html: string; buttons: number }>;
+  }>;
   ownerId: number;
   groupId: number;
   strangerId: number;
@@ -32,6 +36,17 @@ export function notifierContract(name: string, o: NotifierSuiteOptions): void {
       expect(await deliver(cmd('halt', o.strangerId, o.groupId, true))).toBeNull();
       expect(await deliver(cmd('panic', o.strangerId, o.groupId, true))).toBeNull();
       expect(seen).toEqual(['status']);
+    });
+
+    it('editMessage (optional): the keyed message takes the new text and loses its buttons; an unknown key is a no-op', async () => {
+      const { notifier, edited } = await o.make();
+      if (!notifier.editMessage) return;
+      if (!edited) throw new Error('an adapter with editMessage must report its edits to the contract suite');
+      await notifier.send({ html: '<b>card</b>', severity: 'high', audience: 'owner', key: 'card:x', buttons: [{ label: 'Approve', data: 'a:x:n' }] });
+      await notifier.editMessage('card:never-sent', { html: 'nothing' });
+      expect(edited()).toEqual([]);
+      await notifier.editMessage('card:x', { html: '<b>Approved</b>\n<b>card</b>' });
+      expect(edited()).toEqual([{ html: '<b>Approved</b>\n<b>card</b>', buttons: 0 }]);
     });
 
     it('send accepts an alert', async () => {

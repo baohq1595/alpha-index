@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Clock, Logger, Notifier, OutboundMessage, Severity } from '@alpha/core';
+import type { Clock, Logger, MessageEdit, Notifier, OutboundMessage, Severity } from '@alpha/core';
 import { dayKey } from './html.ts';
 
 const MIN = 60_000;
@@ -96,6 +96,20 @@ export class AlertQueue {
       return { sent: false, reason: 'failed' };
     }
     return { sent: true, notifiers: ok, suppressedSinceLast };
+  }
+
+  /**
+   * Edit a message already sent under `key` on every notifier that can (`editMessage`): a card that got its answer
+   * (open item 5). No cooldown or route applies: an edit changes what was sent, it sends nothing new. Returns the ids
+   * of the notifiers that took it; a failure is logged, never thrown.
+   */
+  async edit(key: string, edit: MessageEdit): Promise<string[]> {
+    const targets = this.o.notifiers.filter((n) => typeof n.editMessage === 'function');
+    const results = await Promise.allSettled(targets.map((n) => n.editMessage!(key, edit)));
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') this.o.log?.error({ err: r.reason, notifier: targets[i]!.id, key }, 'alert edit failed');
+    });
+    return targets.filter((_, i) => results[i]!.status === 'fulfilled').map((n) => n.id);
   }
 
   /** Forget keys whose every window has passed. */

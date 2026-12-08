@@ -47,6 +47,7 @@ function setup(o: {
   const store = new BrokerStore(db);
   const broker = new TradeBroker({ mode: 'paper', execution: paper, store, clock, instruments: [INST], sleep: async (ms) => clock.advance(ms) });
   const sent: OutboundMessage[] = [];
+  const edited: Array<{ key: string; html: string }> = [];
   const cards = new CardRepo(db);
   const sources: ContextSources = {
     market, trading, store, mark: (i) => marks.get(i), staleFeeds: () => [],
@@ -59,7 +60,7 @@ function setup(o: {
   };
   const desk = new PlanDesk({
     sources,
-    cards, signals, families: o.families ?? [trend], broker, clock, notify: async (m) => void sent.push(m), medianHoldHours: { 'trend@1.0.0': 24 * 12 }, ...(o.mode ? { mode: o.mode } : {}),
+    cards, signals, families: o.families ?? [trend], broker, clock, notify: async (m) => void sent.push(m), edit: async (key, e) => void edited.push({ key, ...e }), medianHoldHours: { 'trend@1.0.0': 24 * 12 }, ...(o.mode ? { mode: o.mode } : {}),
     // the plan view's levels, as the server wires them: overlay(snapshot, 'plan')
     ...(o.renderer ? { chart: { renderer: o.renderer, levels: (i: InstrumentId, t: number) => overlay(snapshot(snapSources(), i, t), 'plan').levels } } : {}),
   });
@@ -76,7 +77,7 @@ function setup(o: {
     await paper.onMarkPrice(BTC_ID, p);
   };
   const scanner = new SignalScanner({ sources: { market, levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }) }, signals, families: [trend], venues: [VENUE], clock });
-  return { market, trading, signals, clock, paper, store, broker, desk, cards, sent, at, scanner, snapSources, sources };
+  return { market, trading, signals, clock, paper, store, broker, desk, cards, sent, edited, at, scanner, snapSources, sources };
 }
 
 /** the first long trend signal in the fixture after 2021 warm-up, and the next day's open */
@@ -385,6 +386,54 @@ describe('Telegram paper approvals', () => {
     expect(msg.image).toBeUndefined();
     expect(msg.html).toContain('LONG BTCUSDT');
     expect(card.status).toBe('pending');
+  }, 60_000);
+
+  it('the card message shows its outcome and loses its buttons: approved, refused, rejected, expired (open item 5)', async () => {
+    // approved: one edit keyed like the sent card, the outcome first, the card after it, no validity line
+    const s = setup();
+    const a = await ownerCard(s);
+    expect(s.sent.at(-1)!.key).toBe(`card:${a.card.id}`);
+    expect((await tap(a.cmds, a.msg.buttons![0]!.data)).html).toMatch(/Executed on paper/);
+    expect(s.edited).toHaveLength(1);
+    expect(s.edited[0]!.key).toBe(`card:${a.card.id}`);
+    expect(s.edited[0]!.html).toMatch(/^<b>APPROVED<\/b> on telegram · Executed on paper: trade trd_/);
+    expect(s.edited[0]!.html).toContain('LONG BTCUSDT');
+    expect(s.edited[0]!.html).not.toContain('Valid for');
+    // a second tap settles nothing, so it edits nothing
+    expect((await tap(a.cmds, a.msg.buttons![0]!.data)).html).toMatch(/already executed/);
+    expect(s.edited).toHaveLength(1);
+
+    // refused (drift)
+    const s2 = setup();
+    const b = await ownerCard(s2);
+    const R = Number(b.card.entryPrice) - Number(b.card.stopPrice);
+    await s2.at(s2.clock.now() + 5_000, Number(b.card.entryPrice) + 0.3 * R);
+    await tap(b.cmds, b.msg.buttons![0]!.data);
+    expect(s2.edited.map((e) => e.html.split('\n')[0])).toEqual([expect.stringMatching(/^<b>REFUSED<\/b> on telegram · price moved 0\.30 R/)]);
+
+    // rejected on the web; a wrong nonce edits nothing
+    const s3 = setup();
+    const c = await ownerCard(s3);
+    expect(await s3.desk.decline(c.card.id, 'wrong', 'web')).toMatchObject({ ok: false });
+    expect(s3.edited).toHaveLength(0);
+    await s3.desk.decline(c.card.id, c.card.nonce!, 'web');
+    expect(s3.edited.map((e) => [e.key, e.html.split('\n')[0]])).toEqual([[`card:${c.card.id}`, '<b>REJECTED</b> on web · nothing traded.']]);
+
+    // expired by the server loop
+    const s4 = setup();
+    const d = await ownerCard(s4);
+    s4.clock.set(d.card.expiresAt + 1);
+    expect(s4.desk.expire()).toBe(1);
+    await s4.desk.edits();
+    expect(s4.edited.map((e) => e.html.split('\n')[0])).toEqual(['<b>EXPIRED</b> · not approved within 10 min; nothing traded.']);
+  }, 60_000);
+
+  it('a failing edit never fails the decision', async () => {
+    const s = setup();
+    const a = await ownerCard(s);
+    (s.desk as unknown as { o: { edit: unknown } }).o.edit = async () => { throw new Error('telegram down'); };
+    expect((await tap(a.cmds, a.msg.buttons![1]!.data)).html).toBe('Card rejected.');
+    expect(s.cards.get(a.card.id)!.status).toBe('declined');
   }, 60_000);
 
   it('records Reject, and expires cards nobody answered', async () => {

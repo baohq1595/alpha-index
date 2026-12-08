@@ -4,13 +4,14 @@
 // its TTL has passed or the price moved more than maxDriftR × the stop distance from the planned entry. Every decision
 // is written to `approvals` with its latency. A live desk (R3, mode 'live') trades live families and never executes without Approve.
 import { randomBytes } from 'node:crypto';
-import { D, floorToStep, isTf, newId, TF_MS, ZERO, type Clock, type Decimal, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
+import { D, floorToStep, isTf, newId, TF_MS, ZERO, type Clock, type Decimal, type Instrument, type InstrumentId, type Logger, type MessageEdit, type OutboundMessage, type Tf } from '@alpha/core';
 import type { ApprovalChannel, CardRepo, CardRow, SignalRepo } from '@alpha/db';
 import type { TradeBroker } from '@alpha/broker';
 import { checkDraft, MAX_TARGETS, type PlanCard, type Rejection, type RiskInput } from '@alpha/risk';
 import type { SignalFamily } from '@alpha/signals';
 import { buildDraft, type BuiltDraft, roundAway, roundToward, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
 import { accountContext, beta60d, marketContext, type ContextSources } from './context.ts';
+import { escapeHtml } from '@alpha/notify';
 import { cardHtml } from './render.ts';
 import { CARD_CHART, cardChartSpec, type DeskChart } from './chart.ts';
 import { eventFacts } from '@alpha/snapshot';
@@ -30,6 +31,11 @@ export interface DeskOptions {
   clock: Clock;
   /** sends a card or a notice to the owner; omitted when no notifier is running */
   notify?: (msg: OutboundMessage) => Promise<void>;
+  /**
+   * edits a message already sent (the notifiers' `editMessage`): a card that got its answer shows the outcome and
+   * loses its buttons (open item 5). Omitted: the card keeps its buttons and only the reply says what happened.
+   */
+  edit?: (key: string, edit: MessageEdit) => Promise<void>;
   /** draws the chart a sent card carries; without it cards go as text only */
   chart?: DeskChart;
   /** median hold per family version in hours (expected funding); default 10 bars of the family's timeframe */
@@ -481,8 +487,36 @@ export class PlanDesk {
     }
   }
 
-  /** Approve: TTL, drift and a fresh risk check, then the paper broker. */
+  /**
+   * The card message shows what happened and loses its buttons (open item 5): its outcome line first (an edit cut to
+   * a caption keeps it), then the card. Keyed like `sendForApproval`; a card never sent (a web ticket) changes nothing.
+   * An edit that fails is logged and never fails the decision.
+   */
+  private async showOutcome(card: CardRow, outcome: string): Promise<void> {
+    if (!this.o.edit) return;
+    try {
+      await this.o.edit(`card:${card.id}`, { html: `${outcome}\n${cardHtml(card, this.instrument(card.instrument), { resolved: true })}` });
+    } catch (err) {
+      this.o.log?.warn({ card: card.id, err: (err as Error).message }, 'plan: card edit failed');
+    }
+  }
+
+  /** Approve: TTL, drift and a fresh risk check, then the broker. The card message then shows the outcome. */
   async approve(cardId: string, nonce: string, channel: ApprovalChannel): Promise<{ ok: boolean; message: string; tradeId?: string }> {
+    const before = this.o.cards.get(cardId);
+    const r = await this.approveCard(cardId, nonce, channel);
+    const after = this.o.cards.get(cardId);
+    // only a tap that settled the card edits it (an unknown nonce or a second tap changes nothing)
+    if (before?.status === 'pending' && before.nonce === nonce && after && after.status !== 'pending') {
+      const outcome = after.status === 'executed' ? `<b>APPROVED</b> on ${channel} · ${escapeHtml(r.message)}`
+        : after.status === 'refused' ? `<b>REFUSED</b> on ${channel} · ${escapeHtml(r.message.replace(/^Refused: /, ''))}`
+          : `<b>APPROVED</b> on ${channel} · ${escapeHtml(r.message)}`;
+      await this.showOutcome(after, outcome);
+    }
+    return r;
+  }
+
+  private async approveCard(cardId: string, nonce: string, channel: ApprovalChannel): Promise<{ ok: boolean; message: string; tradeId?: string }> {
     const now = this.o.clock.now();
     const card = this.o.cards.get(cardId);
     if (!card || card.nonce !== nonce) return { ok: false, message: 'Unknown card.' };
@@ -529,20 +563,33 @@ export class PlanDesk {
     if (!card || card.nonce !== nonce) return { ok: false, message: 'Unknown card.' };
     if (!this.o.cards.settle(cardId, 'declined')) return { ok: false, message: `Card is already ${card.status}.` };
     this.o.cards.addApproval({ cardId, decision: 'reject', channel, decidedAt: now, latencyMs: now - card.createdAt });
+    await this.showOutcome(this.o.cards.get(cardId)!, `<b>REJECTED</b> on ${channel} · nothing traded.`);
     return { ok: true, message: 'Card rejected.' };
   }
 
-  /** Pending cards past their TTL become expired (one approvals row each). */
+  /**
+   * Pending cards past their TTL become expired (one approvals row each); their messages show it and lose their
+   * buttons in the background (`edits` resolves when those edits are done).
+   */
   expire(): number {
     const now = this.o.clock.now();
     let n = 0;
+    const edits: Array<Promise<void>> = [];
     for (const c of this.o.cards.expiredPending(now)) {
       if (this.o.cards.settle(c.id, 'expired')) {
         this.o.cards.addApproval({ cardId: c.id, decision: 'expired', channel: 'auto', decidedAt: now, latencyMs: null });
+        edits.push(this.showOutcome(this.o.cards.get(c.id)!, `<b>EXPIRED</b> · not approved within ${Math.round((c.expiresAt - c.createdAt) / 60_000)} min; nothing traded.`));
         n++;
       }
     }
+    this.pendingEdits = Promise.all([this.pendingEdits, ...edits]).then(() => undefined);
     return n;
+  }
+
+  private pendingEdits: Promise<void> = Promise.resolve();
+  /** Resolves when the card edits started by `expire` are done (tests, shutdown). */
+  edits(): Promise<void> {
+    return this.pendingEdits;
   }
 
   private async execute(card: CardRow, plan: PlanCard, channel: ApprovalChannel, decision: 'approve' | 'auto_paper', decidedAt: number): Promise<string> {

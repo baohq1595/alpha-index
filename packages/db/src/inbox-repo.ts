@@ -68,8 +68,22 @@ export class InboxRepo {
     return r?.image ?? undefined;
   }
 
-  /** record the reply to a button pressed on the web; false when already answered */
+  /**
+   * Record the reply to a button pressed on the web; false when already answered. A card the desk resolved first
+   * (`resolve`, while the press ran) still takes the reply.
+   */
   answer(id: number, at: number, html: string): boolean {
-    return this.db.prepare('UPDATE inbox SET answered_at=?, answer_html=? WHERE id=? AND answered_at IS NULL').run(at, html, id).changes > 0;
+    return this.db.prepare('UPDATE inbox SET answered_at=COALESCE(answered_at, ?), answer_html=? WHERE id=? AND answer_html IS NULL').run(at, html, id).changes > 0;
+  }
+
+  /**
+   * A card got its outcome (open item 5): every message with buttons sent under `key` takes the new HTML and is marked
+   * answered, so its buttons stop working and it no longer waits for the owner. Returns the changed rows.
+   */
+  resolve(key: string, at: number, html: string): InboxRow[] {
+    const ids = (this.db.prepare('SELECT id FROM inbox WHERE msg_key=? AND buttons_json IS NOT NULL').all(key) as Row[]).map((r) => Number(r.id));
+    const upd = this.db.prepare('UPDATE inbox SET html=?, answered_at=COALESCE(answered_at, ?) WHERE id=?');
+    for (const id of ids) upd.run(html, at, id);
+    return ids.map((id) => this.get(id)!);
   }
 }
