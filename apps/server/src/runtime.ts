@@ -318,6 +318,8 @@ export function createRuntime(cfg: Config, deps: {
         const fed = d.kind === 'spot' ? paperDesk.onTrade(e.instrument, e.price) : paperDesk.onMarkPrice(e.instrument, e.price);
         void fed.catch((err) => log.warn({ err: (err as Error).message }, 'paper: market price'));
       }
+      // order-list venues (live spot): a stop-limit the price gapped through is closed at market at once (open item 27)
+      d?.broker.onPrice(e.instrument, e.price);
       if (v.watch.includes(e.instrument)) hub.price({ instrument: e.instrument, price: e.price.toFixed(), ts: e.ts });
     } else if (e.kind === 'kline' && e.closed) {
       v.sync.ingest(e);

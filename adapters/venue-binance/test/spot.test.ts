@@ -110,6 +110,42 @@ describe('TradeBroker on Binance spot (fake exchange)', () => {
     expect(d.ex.openCount()).toBe(0);
   });
 
+  it('the price stream closes a gapped stop-limit at once: a last trade beyond its limit → market close, no wait (open item 27)', async () => {
+    const d = spotDesk();
+    const id = await d.broker.openTrade(spotCard());
+    const sl = d.store.orders(id).find((o) => o.role === 'sl')!;
+    expect(sl.price!.toFixed()).toBe('94.05'); // the stop-limit's limit, read back from the venue
+    d.broker.onPrice(BTC_SPOT.id, D('94.5')); // through the trigger, above the limit: the stop-limit can still fill
+    await d.broker.idle();
+    expect(d.store.trade(id)!.state).toBe('open');
+    d.ex.setPrice('BTCUSDT', '93'); // gaps: triggers at 95, the limit 94.05 is above the market, it rests
+    const t0 = d.clock.now();
+    d.broker.onPrice(BTC_SPOT.id, D('93'));
+    d.broker.onPrice(BTC_SPOT.id, D('92.9')); // a second tick while the close is queued: one close only
+    await d.broker.idle();
+    const t = d.store.trade(id)!;
+    expect([t.state, t.exitReason]).toEqual(['closed', 'emergency']);
+    expect(d.clock.now() - t0).toBeLessThan(10_000); // no stopFillMs wait, no sync needed
+    expect(d.alerts.filter((a) => a === 'STOP_GAPPED')).toHaveLength(1);
+    expect(fills(d, id)).toEqual(['en:0.5', 'x:0.4995']);
+    expect(d.ex.openCount()).toBe(0);
+    d.broker.onPrice(BTC_SPOT.id, D('90')); // closed: nothing guarded any more
+    await d.broker.idle();
+    expect(d.alerts.filter((a) => a === 'STOP_GAPPED')).toHaveLength(1);
+  });
+
+  it('the price-stream check leaves a stop that started filling to act', async () => {
+    const d = spotDesk();
+    const id = await d.broker.openTrade(spotCard());
+    const sl = d.store.orders(id).find((o) => o.role === 'sl')!;
+    d.ex.setPrice('BTCUSDT', '94.5'); // triggers and fills at 94.5 on the venue (the event not yet seen by the broker)
+    d.broker.onPrice(BTC_SPOT.id, D('94'));
+    await d.broker.idle();
+    const t = d.store.trade(id)!;
+    expect([t.state, t.exitReason, d.alerts.includes('STOP_GAPPED')]).toEqual(['closed', 'stop', false]);
+    expect(d.store.orders(id).find((o) => o.clientId === sl.clientId)!.state).toBe('filled');
+  });
+
   it('/panic: the list is cancelled first, then the free balance is sold at market; flat', async () => {
     const d = spotDesk();
     const id = await d.broker.openTrade(spotCard());

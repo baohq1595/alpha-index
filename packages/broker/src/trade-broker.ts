@@ -79,6 +79,10 @@ export class TradeBroker {
   private readonly midByClientId = new Map<string, Decimal>();
   /** stop client id → when the price was first seen through its trigger (order-list venues, see gappedStop) */
   private readonly crossedAt = new Map<string, number>();
+  /** order-list venues: the open trade's working stop-limit per instrument, for the price-stream gap check (onPrice) */
+  private readonly guarded = new Map<InstrumentId, { tradeId: string; side: Side; limit: Decimal }>();
+  /** trades whose gap close is queued: one per trade, however many prices arrive meanwhile */
+  private readonly gapQueued = new Set<string>();
   private readonly pending = new Set<string>();
   private flushQueued = false;
   private tail: Promise<unknown> = Promise.resolve();
@@ -160,6 +164,22 @@ export class TradeBroker {
     const t = this.store.trade(tradeId);
     const fills = this.store.fills(tradeId);
     return t ? this.held(fills, this.instrumentFor(t.symbol)) : ZERO;
+  }
+
+  /**
+   * A price from the market stream (spot: the last trade). Order-list venues only (open item 27): an open trade whose
+   * stop-limit is still working while the price is beyond its limit price cannot be filled by it (the stop gapped):
+   * cancel it and sell at market at once (STOP_GAPPED), instead of waiting for the next sync and `stopFillMs`.
+   * Cheap on every tick: an in-memory lookup, refreshed after each broker step.
+   */
+  onPrice(instrument: InstrumentId, price: Decimal): void {
+    const g = this.guarded.get(instrument);
+    if (!g || this.gapQueued.has(g.tradeId)) return;
+    if (g.side === 'long' ? !price.lt(g.limit) : !price.gt(g.limit)) return;
+    this.gapQueued.add(g.tradeId);
+    void this.serial(() => this.doGapClose(g.tradeId, price))
+      .catch((err: unknown) => this.alert('SYNC_FAILED', { tradeId: g.tradeId, error: (err as Error).message }))
+      .finally(() => this.gapQueued.delete(g.tradeId));
   }
 
   /** Pull orders and fills for one trade from the venue and advance its state. */
@@ -312,6 +332,34 @@ export class TradeBroker {
     if (q) this.store.applyOrderState(q, this.clock.now());
     if (q && q.state !== 'working') return;
     await this.emergency(t, stop.clientId, 'STOP_GAPPED');
+  }
+
+  /** The price-stream gap close (onPrice): the stop is checked on the venue first; one that started filling is left to act. */
+  private async doGapClose(tradeId: string, price: Decimal): Promise<void> {
+    const t = this.store.trade(tradeId);
+    const stop = this.store.orders(tradeId).filter((o) => o.role === 'sl').at(-1);
+    if (!t || t.state !== 'open' || !stop || isTerminal(stop.state)) return;
+    const q = await this.x.query(stop.clientId);
+    if (q) this.store.applyOrderState(q, this.clock.now());
+    if (q && q.state !== 'working') {
+      await this.doSync(tradeId);
+      return;
+    }
+    this.store.audit('broker', 'stop.gapped', { tradeId, price: price.toFixed(), limit: stop.price?.toFixed() ?? null }, this.clock.now());
+    await this.emergency(t, stop.clientId, 'STOP_GAPPED');
+    await this.doSync(tradeId);
+  }
+
+  /** Rebuild the onPrice lookup: each open trade's working stop-limit (order-list venues; the limit is known once read back). */
+  private refreshGuards(): void {
+    this.guarded.clear();
+    if (!this.atomic) return;
+    for (const t of this.store.activeTrades(this.venue)) {
+      if (t.state !== 'open') continue;
+      const stop = this.store.orders(t.id).filter((o) => o.role === 'sl').at(-1);
+      const inst = this.instruments.get(t.symbol.includes(':') ? (t.symbol as InstrumentId) : instrumentId(this.venue, t.symbol));
+      if (inst && stop && !isTerminal(stop.state) && stop.price) this.guarded.set(inst.id, { tradeId: t.id, side: t.side, limit: stop.price });
+    }
   }
 
   /**
@@ -733,7 +781,14 @@ export class TradeBroker {
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(fn, fn);
+    const step = async (): Promise<T> => {
+      try {
+        return await fn();
+      } finally {
+        this.refreshGuards();
+      }
+    };
+    const run = this.tail.then(step, step);
     this.tail = run.catch(() => undefined);
     return run;
   }
