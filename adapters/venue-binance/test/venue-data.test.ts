@@ -79,6 +79,16 @@ describe('candles', () => {
     expect((await later.v.candles(BTC, '1h', first, forming)).at(-1)!.openTime).toBe(forming);
   });
 
+  it('formingCandle: the newest kline while it is open, in one limit-1 request; null once it has closed', async () => {
+    const { v, calls } = usdm(new ManualClock(forming + 10 * 60_000));
+    const c = await v.formingCandle(BTC, '1h');
+    expect(c!.openTime).toBe(forming);
+    expect(c!.close.eq(D(rows.at(-1)![4] as unknown as string))).toBe(true);
+    const q = calls.at(-1)!.searchParams;
+    expect([q.get('interval'), q.get('limit'), q.has('startTime')]).toEqual(['1h', '1', false]);
+    expect(await usdm(new ManualClock(forming + TF_MS['1h'])).v.formingCandle(BTC, '1h')).toBeNull();
+  });
+
   it('returns only openTime in [from, to] and maps every field to Decimal', async () => {
     const { v } = usdm();
     const from = rows[10]![0]!;

@@ -114,6 +114,16 @@ export class BinanceVenueData implements VenueData {
     return out;
   }
 
+  /** The venue's latest kline when it is still open: one request, limit 1. */
+  async formingCandle(i: InstrumentId, tf: Tf): Promise<Candle | null> {
+    const rows = await this.http.get<RawKline[]>(PATHS[this.kind].klines, { symbol: this.symbolOf(i), interval: tf, limit: 1 },
+      { weight: KLINE_WEIGHT[this.kind] });
+    const row = rows.at(-1);
+    if (!row) return null;
+    const c = mapKline(i, tf, row);
+    return c.openTime + TF_MS[tf] > this.clock.now() ? c : null;
+  }
+
   async funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]> {
     if (this.kind !== 'usdm') return [];
     const symbol = this.symbolOf(i);

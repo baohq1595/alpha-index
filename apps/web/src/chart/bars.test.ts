@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { applyTick, labelGap, toEventMarker, toEventMarkers, toLevelLines, toPatternMarkers } from './bars';
+import { applyTick, labelGap, withForming, toEventMarker, toEventMarkers, toLevelLines, toPatternMarkers } from './bars';
 import { formatPrice, priceDecimals } from './names';
 
 const H = 3_600_000;
 const bar = { time: 10 * H, open: 100, high: 105, low: 99, close: 101, volume: 7 };
+
+describe('withForming', () => {
+  const c = (t: number, close: string) => ({ t, o: '1', h: '2', l: '0.5', c: close, v: '3' });
+  it('sorts the closed bars and appends the venue forming bar after them', () => {
+    expect(withForming([c(2, '1.5'), c(1, '1.2')], c(3, '1.9')).map((b) => [b.time, b.close])).toEqual([[1, 1.2], [2, 1.5], [3, 1.9]]);
+  });
+  it('drops a forming bar that is not after the last closed bar, and copes with none', () => {
+    expect(withForming([c(1, '1.2'), c(2, '1.5')], c(2, '9')).map((b) => b.close)).toEqual([1.2, 1.5]);
+    expect(withForming([c(1, '1.2')], null)).toHaveLength(1);
+    expect(withForming([], undefined)).toEqual([]);
+  });
+});
 
 describe('applyTick', () => {
   it('updates close/high/low inside the forming bar', () => {

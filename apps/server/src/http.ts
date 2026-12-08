@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { AppError, isTf, lastClosedBarClose, TF_MS, toCanonical, type Clock, type InstrumentId, type Logger, type Tf } from '@alpha/core';
+import { AppError, isTf, lastClosedBarClose, TF_MS, toCanonical, type Candle, type Clock, type InstrumentId, type Logger, type Tf } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { Ticket, TicketPrice } from '@alpha/plan';
@@ -34,6 +34,8 @@ export interface ServerDeps {
    * live chart reads them. Absent in tests without a venue.
    */
   fillCandles?(instrument: InstrumentId, tf: Tf): Promise<void>;
+  /** The bar forming now, from the venue, for the live chart. Absent in tests without a venue. */
+  formingCandle?(instrument: InstrumentId, tf: Tf): Promise<Candle | null>;
   /** The web chart is showing this instrument: stream its price for a while, even off the watch list. */
   viewing?(instrument: InstrumentId): void;
   /**
@@ -186,10 +188,17 @@ export function createApp(d: ServerDeps): express.Express {
     // fetch never blocks the chart: it gets what is stored. A read of the past (`to` older than one bar) never fetches.
     const liveRead = toQuery === undefined || toQuery >= d.clock.now() - TF_MS[tf];
     if (liveRead) d.viewing?.(id);
-    if (liveRead && d.fillCandles) {
+    // ...and the bar forming now, from the venue, so the last 4h or 1d bar matches the 1h bars inside it (without it
+    // the chart started that bar at the first stream price after the page opened)
+    let forming: Candle | null = null;
+    if (liveRead && (d.fillCandles || d.formingCandle)) {
+      const warn = (what: string) => (err: unknown) => void d.log.warn({ instrument: id, tf, err: (err as Error).message }, what);
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
-        d.fillCandles(id, tf).catch((err: unknown) => d.log.warn({ instrument: id, tf, err: (err as Error).message }, 'chart candle fill failed')),
+        Promise.all([
+          d.fillCandles?.(id, tf).catch(warn('chart candle fill failed')),
+          d.formingCandle?.(id, tf).then((c) => { forming = c; }, warn('chart forming bar failed')),
+        ]),
         new Promise((r) => { timer = setTimeout(r, CANDLE_FILL_WAIT_MS); }),
       ]);
       clearTimeout(timer);
@@ -197,9 +206,13 @@ export function createApp(d: ServerDeps): express.Express {
     const now = d.clock.now();
     const to = toQuery ?? now;
     const rows = from === undefined ? d.market.lastCandles(id, tf, 500, to) : d.market.candles(id, tf, from, to).slice(-MAX_CANDLES);
+    const wire = (c: Candle) => ({ t: c.openTime, o: toCanonical(c.open), h: toCanonical(c.high), l: toCanonical(c.low), c: toCanonical(c.close), v: toCanonical(c.volume) });
+    const f = forming as Candle | null; // set inside the race
     res.json({
       instrument: id, tf,
-      candles: rows.map((c) => ({ t: c.openTime, o: toCanonical(c.open), h: toCanonical(c.high), l: toCanonical(c.low), c: toCanonical(c.close), v: toCanonical(c.volume) })),
+      candles: rows.map(wire),
+      // only when it follows the stored bars: never a bar the store already holds closed
+      forming: f && f.openTime > (rows.at(-1)?.openTime ?? -Infinity) ? wire(f) : null,
     });
   });
 

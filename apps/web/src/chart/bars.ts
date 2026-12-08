@@ -11,6 +11,16 @@ export function toChartBar(c: Candle): ChartBar {
 }
 
 /**
+ * The chart's bars: the closed bars in time order, then the venue's forming bar when it follows them. Stream prices
+ * then move that bar; without it the chart would open the bar at the first stream price after the page loaded.
+ */
+export function withForming(closed: Candle[], forming: Candle | null | undefined): ChartBar[] {
+  const bars = closed.map(toChartBar).sort((a, b) => a.time - b.time);
+  if (forming && forming.t > (bars.at(-1)?.time ?? -Infinity)) bars.push(toChartBar(forming));
+  return bars;
+}
+
+/**
  * Apply a trade price at `ts` to the series' forming bar. Returns the bar to show, or null when
  * the tick is older than the forming bar. Crossing the bar boundary opens a new bar at the price.
  */

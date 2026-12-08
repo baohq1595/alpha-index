@@ -51,6 +51,8 @@ export interface CandlesResponse {
   instrument: string;
   tf: Timeframe;
   candles: Candle[];
+  /** The bar forming now, from the venue (live reads only); null when the venue gave none. */
+  forming?: Candle | null;
 }
 
 export interface Level {

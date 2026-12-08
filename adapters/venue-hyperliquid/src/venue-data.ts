@@ -2,7 +2,7 @@ import { setMaxListeners } from 'node:events';
 import { InfoClient, SubscriptionClient, HttpTransport, WebSocketTransport } from '@nktkas/hyperliquid';
 import type { IRequestTransport, ISubscription, ISubscriptionTransport } from '@nktkas/hyperliquid';
 import {
-  AppError, D, splitInstrumentId, TF_MS,
+  AppError, barOpen, D, splitInstrumentId, TF_MS,
   type Book, type Candle, type Clock, type FundingRow, type Instrument, type InstrumentId, type Logger, type MarketEvent,
   type MarketTopic, type OiRow, type Tf, type Unsubscribe, type VenueData, type VenueSchedule,
 } from '@alpha/core';
@@ -106,6 +106,17 @@ export class HyperliquidVenueData implements VenueData {
       start = fresh.at(-1)!.t + len;
     }
     return out;
+  }
+
+  /** The candle that is still open: one snapshot request from the current bar's open. */
+  async formingCandle(i: InstrumentId, tf: Tf): Promise<Candle | null> {
+    const coin = this.coinOf(i);
+    const now = this.o.clock.now();
+    const open = barOpen(tf, now);
+    await this.charge(W.candleBase + 1);
+    const rows = (await this.info.candleSnapshot({ coin, interval: HL_INTERVAL[tf], startTime: open, endTime: now })) as HlCandle[];
+    const row = rows.find((r) => r.t === open);
+    return row ? mapCandle(i, tf, row) : null;
   }
 
   /**

@@ -49,7 +49,9 @@ export function fixtureFetch(kind: 'usdm' | 'spot', extra: { klines?: Record<str
         const start = Number(q.get('startTime') ?? 0);
         const end = Number(q.get('endTime') ?? Number.MAX_SAFE_INTEGER);
         const limit = Number(q.get('limit') ?? 500);
-        return json(rows.filter((r) => (r[0] as number) >= start && (r[0] as number) <= end).slice(0, limit));
+        const inWindow = rows.filter((r) => (r[0] as number) >= start && (r[0] as number) <= end);
+        // as the venue: with no time window the newest `limit` rows, else the first `limit` from the start
+        return json(q.has('startTime') || q.has('endTime') ? inWindow.slice(0, limit) : inWindow.slice(-limit));
       }
       case 'depth': {
         const d = file(`depth-${sym}`);

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
-  type CommandReply, type InboundCommand, type MarketEvent, type Notifier, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
+  type Candle, type CommandReply, type InboundCommand, type MarketEvent, type Notifier, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
   type AnalysisEngine, type Instrument, barOpen, TF_MS,
 } from '@alpha/core';
 import { AnnouncementRepo, AttentionRepo, AuditRepo, CollectorRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
@@ -257,6 +257,8 @@ export function createRuntime(cfg: Config, deps: {
    */
   const chartViews = new Map<string, number>(); // instrument -> last chart or snapshot read (the web polls every 60 s)
   const viewing = (instrument: InstrumentId): void => void chartViews.set(instrument, clock.now());
+  const formingCandle = async (instrument: InstrumentId, tf: Tf): Promise<Candle | null> =>
+    (await venues.get(splitInstrumentId(instrument).venue)?.data.formingCandle?.(instrument, tf)) ?? null;
   const chartSyncs = new Map<string, CandleSync>();
   const chartFills = new Map<string, Promise<void>>();
   const chartTried = new Map<string, number>();
@@ -1309,7 +1311,7 @@ export function createRuntime(cfg: Config, deps: {
       const webRouter = buildRouter('web', webOwner);
       const runWeb = (command: string, args: string) => webRouter.handle(webCommand(webOwner, command, args, clock.now()));
       const app = createApp({
-        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision, fillCandles, viewing,
+        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision, fillCandles, formingCandle, viewing,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },

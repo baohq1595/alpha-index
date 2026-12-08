@@ -53,6 +53,11 @@ beforeAll(async () => {
     analysisHealthy: () => true,
     // the chart fill: 4h bars arrive from the "venue" on the first live read; 15m fails
     viewing: (instrument) => void viewSeen.push(instrument),
+    // the venue's forming bar: 4h only, opening at T (after the stored bar at T - 4h)
+    formingCandle: async (instrument, tf) => tf !== '4h' ? null : {
+      instrument, tf, openTime: T, closeTime: T + 4 * 3_600_000 - 1,
+      open: D('104.5'), high: D('106'), low: D('104'), close: D('105.25'), volume: D('2'), quoteVolume: D('210'),
+    },
     fillCandles: async (instrument, tf) => {
       fillSeen.push(`${instrument}|${tf}`);
       if (tf === '15m') throw new Error('venue down');
@@ -145,11 +150,12 @@ describe('internal API', () => {
     // the web chart sends `to` = now: that is a live read
     const live = await (await get(`/api/candles/${id}?tf=4h&from=${T - 500 * 4 * 3_600_000}&to=${T}`)).json();
     expect(live.candles.map((c: { c: string }) => c.c)).toEqual(['104.5']);
+    expect(live.forming).toEqual({ t: T, o: '104.5', h: '106', l: '104', c: '105.25', v: '2' }); // the bar forming now
     expect(fillSeen).toEqual([`${inst.id}|4h`]);
     expect(viewSeen).toEqual([inst.id]); // and its price streams while the chart shows it
     await get(`/api/candles/${id}?tf=4h`);
     expect(fillSeen).toEqual([`${inst.id}|4h`, `${inst.id}|4h`]); // no `to`: live too
-    await get(`/api/candles/${id}?tf=4h&to=${T - 5 * 3_600_000}`);
+    expect((await (await get(`/api/candles/${id}?tf=4h&to=${T - 5 * 3_600_000}`)).json()).forming).toBeNull();
     expect(fillSeen).toHaveLength(2); // `to` more than one bar back is history: no fill, no view
     expect(viewSeen).toHaveLength(2);
     const r = await get(`/api/candles/${id}?tf=15m`);

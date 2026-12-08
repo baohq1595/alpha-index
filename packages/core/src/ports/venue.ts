@@ -68,6 +68,11 @@ export interface VenueData {
   instruments(): Promise<Instrument[]>;
   /** Closed candles with openTime in [from, to]. */
   candles(i: InstrumentId, tf: Tf, from: number, to: number): Promise<Candle[]>;
+  /**
+   * The bar forming now (not closed), or null when the venue has none yet. For the chart only: never stored, never
+   * read by a decision. Optional: a venue without it leaves the chart to build the forming bar from stream prices.
+   */
+  formingCandle?(i: InstrumentId, tf: Tf): Promise<Candle | null>;
   funding(i: InstrumentId, from: number, to: number): Promise<FundingRow[]>;
   /** Open interest now; pass the mark price when the caller already has it, so the venue skips a second call. */
   openInterest(i: InstrumentId, markPrice?: Decimal): Promise<OiRow>;

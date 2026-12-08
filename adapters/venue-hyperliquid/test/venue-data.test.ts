@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { D, ManualClock, type InstrumentId, type MarketEvent } from '@alpha/core';
+import { D, ManualClock, TF_MS, type InstrumentId, type MarketEvent } from '@alpha/core';
 import { venueDataContract } from '@alpha/contract-tests';
 import { canonicalOf, HyperliquidVenueData, venuePrice } from '../src/index.ts';
 import { fakeStream, fixture, fixtureRequest, RECORDED_AT, silent } from './fake-transport.ts';
@@ -52,6 +52,13 @@ describe('HyperliquidVenueData (WP-42)', () => {
     const c = cs[0]!;
     expect([c.open.toFixed(), c.close.toFixed(), c.volume.toFixed()]).toEqual(['41508', '42478', '2.3345']);
     expect(c.quoteVolume.toFixed(4)).toBe(D('2.3345').mul(D('43275').plus('41032').plus('42478')).div(3).toFixed(4));
+  });
+
+  it('formingCandle: the candle that is still open; null when the venue has none for the current bar', async () => {
+    const c = await make().formingCandle(BTC, '1h');
+    expect(c!.openTime).toBe(H1.at(-1)!.t);
+    expect(c!.closeTime).toBeGreaterThanOrEqual(RECORDED_AT);
+    expect(await make({ now: H1.at(-1)!.t + 2 * TF_MS['1h'] }).formingCandle(BTC, '1h')).toBeNull();
   });
 
   it('funding is hourly; open interest is coins × mark from the asset contexts; the book has 20 levels a side', async () => {

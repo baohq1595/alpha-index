@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { readStored, writeStored } from '../api/storage';
 import { TIMEFRAMES, type DeskSummary, type Health, type InboxMessage, type RadarResponse, type SnapshotResponse, type Timeframe, type UniverseResponse } from '../api/types';
-import { labelGap, TF_MS, toChartBar, toEventMarkers, toLevelLines, toPatternMarkers } from '../chart/bars';
+import { labelGap, TF_MS, toEventMarkers, toLevelLines, toPatternMarkers, withForming } from '../chart/bars';
 import { CHART_LIB, ChartView, type ChartTick } from '../chart/ChartView';
 import type { ChartBar, LevelLine } from '../chart/types';
 import { useStream } from '../stream/useStream';
@@ -23,6 +23,8 @@ import { RadarFacts } from './RadarFacts';
 const HISTORY_BARS = 500;
 const HEALTH_POLL_MS = 10_000;
 const SNAPSHOT_POLL_MS = 60_000;
+/** The chart re-reads its bars this often: new closed bars, and the forming bar as the venue has it. */
+const CANDLE_POLL_MS = 60_000;
 const DESK_POLL_MS = 5_000;
 const RADAR_POLL_MS = 60_000;
 
@@ -181,13 +183,13 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
       try {
         const to = Date.now();
         const res = await api.candles(instrument, tf, { from: to - HISTORY_BARS * TF_MS[tf], to }, signal);
-        setSeries({ key: `${instrument}|${tf}`, bars: res.candles.map(toChartBar).sort((a, b) => a.time - b.time) });
+        setSeries({ key: `${instrument}|${tf}`, bars: withForming(res.candles, res.forming) });
         setBarsError(null);
       } catch (e) {
         if (!isAbort(e)) setBarsError(`candles: ${errMsg(e)}`);
       }
     },
-    0,
+    CANDLE_POLL_MS,
     [instrument, tf, epoch],
   );
 
