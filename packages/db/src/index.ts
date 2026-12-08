@@ -14,3 +14,4 @@ export * from './inbox-repo.ts';
 export * from './attention-repo.ts';
 export * from './collector-repo.ts';
 export * from './announcement-repo.ts';
+export * from './backup.ts';

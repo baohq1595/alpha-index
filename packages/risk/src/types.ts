@@ -32,6 +32,7 @@ export const REJECT_CODES = [
   'LOSS_LIMIT_WEEKLY', // realised + open loss this ISO week at the limit
   'TURNOVER_CAP', // too many new live entries today
   'ACCOUNT_MODE', // live perps need isolated margin, one-way mode, multi-assets off
+  'CLOCK_SKEW', // live: the local clock is more than 500 ms off the venue's server time (or not measured yet)
   'ATTN_CHASE', // new long within 24 h of a Blow-off or Pump-risk radar label (owner decision: hard block, no override)
   'ATTN_UNSHORTABLE', // new long on a coin that cannot be shorted (spot-only, Alpha) within 24 h of a radar event
   'ATTN_DEPTH_CAP', // notional above 5% of the ±2% book depth on a radar coin
@@ -147,6 +148,8 @@ export interface RiskAccount {
   newLiveEntriesToday: number;
   /** live perps account mode; null when unknown or not applicable (paper, spot) */
   mode: { margin: 'isolated' | 'cross'; positionMode: 'one_way' | 'hedge'; multiAssets: boolean } | null;
+  /** live: why new entries are refused for clock skew against the venue (null or absent: the clock is fine) */
+  clockSkew?: string | null;
 }
 
 export interface Multiplier {

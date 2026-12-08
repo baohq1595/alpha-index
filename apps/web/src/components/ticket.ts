@@ -123,6 +123,7 @@ export const REJECT_WORDS: Record<string, string> = {
   LOSS_LIMIT_WEEKLY: 'The weekly loss limit is reached.',
   TURNOVER_CAP: 'Too many new live entries today.',
   ACCOUNT_MODE: 'The futures account mode is wrong (needs isolated, one-way).',
+  CLOCK_SKEW: 'This machine\'s clock is more than 0.5 s off the exchange: no new entries until it is back in sync.',
   ATTN_CHASE: 'Radar chase block: a Blow-off or Pump-risk label in the last 24 h. No new longs until it ends.',
   ATTN_UNSHORTABLE: 'Radar: a spike on a coin that cannot be shorted. No new longs for 24 h.',
   ATTN_DEPTH_CAP: 'Too big for this coin\'s book: over 5% of the ±2% depth.',

@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { AppError, isTf, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
+import { AppError, isTf, lastClosedBarClose, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { Ticket, TicketPrice } from '@alpha/plan';
@@ -82,6 +82,11 @@ export interface ServerDeps {
 }
 
 const MAX_CANDLES = 1_500;
+/**
+ * `/api/snapshot` reads at the close of the latest closed bar of this timeframe (the finest the desk analyses; every
+ * longer bar closes on one of its closes), so it shows what a scan at that close sees (open item 8).
+ */
+const SNAPSHOT_BAR_TF = '15m' as const;
 
 class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
@@ -178,9 +183,16 @@ export function createApp(d: ServerDeps): express.Express {
     const id = instrumentParam(req);
     const view = String(req.query.view ?? 'plan') as View;
     if (!['plan', 'triage', 'brief'].includes(view)) throw new HttpError(400, 'BAD_QUERY', 'view must be plan, triage or brief');
+    const at = String(req.query.at ?? 'close');
+    if (at !== 'close' && at !== 'now') throw new HttpError(400, 'BAD_QUERY', 'at must be close or now');
     if (!d.market.instrument(id)) throw new HttpError(404, 'NOT_FOUND', `unknown instrument ${id}`);
-    const t = d.clock.now();
-    const s = snapshot(d.snapshotSources, id, t);
+    // at=close (default): t = the latest closed bar's close and asOf = now, so rows ingested after the close (the bar
+    // itself, its frame) are seen, as a scan at that close sees them; the reference price is that bar's close, not the
+    // live mark. at=now: t = now with the live mark, the view a guardian check or the chat reads.
+    const now = d.clock.now();
+    const { pxRef: _liveMark, ...atClose } = d.snapshotSources;
+    const t = at === 'now' ? now : lastClosedBarClose(SNAPSHOT_BAR_TF, now);
+    const s = at === 'now' ? snapshot(d.snapshotSources, id, t) : snapshot(atClose, id, t, now);
     const r = view === 'brief' ? renderBrief({ t, risk: s.risk, openTrades: d.openTrades?.() ?? 0, snapshots: [s] }) : render(s, view);
     // the chart draws exactly what the view prints (the plan view's for brief, which prints no levels)
     const o = overlay(s, view === 'triage' ? 'triage' : 'plan');

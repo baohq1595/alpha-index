@@ -55,6 +55,11 @@ export interface TradeBrokerOptions {
   /** Order-list venues: a stop whose trigger the price has crossed and that is still unfilled after this long is replaced by a market close. Default 10 s. */
   stopFillMs?: number;
   onAlert?: (code: string, detail: Record<string, unknown>) => void;
+  /**
+   * A reason to refuse a new entry now (live: clock skew against the venue), checked when the open runs. Only
+   * `openTrade` asks it: exits, stop moves, flatten and protection never do.
+   */
+  entryGuard?: () => string | null;
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -136,7 +141,11 @@ export class TradeBroker {
   // ---- Broker ----
 
   openTrade(card: PlanCardInput): Promise<string> {
-    return this.serial(() => this.doOpen(card));
+    return this.serial(() => {
+      const refused = this.o.entryGuard?.();
+      if (refused) throw new AppError('ENTRY_REFUSED', refused, { symbol: card.symbol, venue: this.venue });
+      return this.doOpen(card);
+    });
   }
 
   /** Move the protective stop: modify in place if the venue can, else place the new stop, confirm it, then cancel the old one. */

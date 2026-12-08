@@ -75,6 +75,7 @@ describe('checkDraft', () => {
     ['FAMILY_VENUE_GATE', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false, venueGatePass: false } } }],
     ['TURNOVER_CAP', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { newLiveEntriesToday: 6 } }],
     ['ACCOUNT_MODE', { draft: { broker: 'live', family: { id: 'trend', versionId: 'trend@1.0.0', status: 'live', volMultiplier: false } }, account: { mode: { margin: 'cross', positionMode: 'one_way', multiAssets: false } } }],
+    ['CLOCK_SKEW', { account: { clockSkew: 'local clock is 812 ms behind v1 server time (limit 500 ms)' } }],
     ['ATTN_CHASE', { market: { attention: { ...noAttn, chase: { label: 'Blow-off', eventId: 'att_1', until: Date.UTC(2026, 11, 2) } } } }],
     ['ATTN_UNSHORTABLE', { market: { attention: { ...noAttn, unshortable: { eventId: 'att_1', until: Date.UTC(2026, 11, 2) } } } }],
     ['ATTN_DEPTH_CAP', { market: { attention: { ...noAttn, depth2PctUsd: 10_000 } } }],

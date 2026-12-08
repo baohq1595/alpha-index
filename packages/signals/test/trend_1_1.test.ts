@@ -8,15 +8,22 @@ import { analysedHistory, fullRepo, instOf, loadBars, marketRepo, VERSION } from
 const BARS = loadBars('ETHUSDT', '1d');
 const UNIVERSE = 'perp_core@binance-usdm';
 let h: HistoryStore;
+/** trend@1.0.0 over the whole history: the reference the crowding tests compare with */
+let base: Map<number, { side: string; features: Record<string, unknown> }>;
 beforeAll(async () => {
   h = await analysedHistory(BARS, ['1d']);
-});
+  base = await run(trend as SignalFamily<unknown>, fullRepo(h));
+}, 120_000);
+
+const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
 
 const risk = () => ({ state: 'ACTIVE' as const, heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' as const });
 
-function run(f: SignalFamily<unknown>, repo: MarketRepo): Map<number, { side: string; features: Record<string, unknown> }> {
+/** every daily close; waits one macrotask every 100 closes so the worker's RPC is never held for long */
+async function run(f: SignalFamily<unknown>, repo: MarketRepo): Promise<Map<number, { side: string; features: Record<string, unknown> }>> {
   const out = new Map<number, { side: string; features: Record<string, unknown> }>();
-  for (const c of BARS) {
+  for (const [k, c] of BARS.entries()) {
+    if (k % 100 === 99) await yieldToLoop();
     const o = evaluateFamily(f, { market: repo, levels: buildLevels, risk }, instOf(h), '1d', c.closeTime, c.closeTime + 15_000);
     if (o.kind === 'skip') throw new Error(`skip ${o.reason} ${o.detail ?? ''}`);
     if (o.kind === 'signal') out.set(c.closeTime, { side: o.signal.side, features: (o.signal.draft.features ?? {}) as Record<string, unknown> });
@@ -47,19 +54,17 @@ describe('trend@1.1.0', () => {
     expect(trendV11.params.crowded).toEqual({ universe: 'perp_core', tf: '1d', key: 'ema200DistAtr', maxLongShare: 0.6, minMembers: 10 });
   });
 
-  it('signals exactly as trend@1.0.0 when breadth is unknown (fewer than 10 members with a value)', () => {
-    const repo = fullRepo(h);
-    const a = run(trend as SignalFamily<unknown>, repo);
-    const b = run(trendV11 as SignalFamily<unknown>, repo);
+  it('signals exactly as trend@1.0.0 when breadth is unknown (fewer than 10 members with a value)', async () => {
+    const a = base;
+    const b = await run(trendV11 as SignalFamily<unknown>, fullRepo(h));
     expect([...b].map(([t, s]) => `${t} ${s.side}`)).toEqual([...a].map(([t, s]) => `${t} ${s.side}`));
     expect(b.size).toBeGreaterThan(100);
     for (const s of b.values()) expect(s.features.breadth200).toBeNull();
   });
 
-  it('drops longs and keeps shorts when more than 60% of members are above their EMA 200', () => {
-    const base = run(trend as SignalFamily<unknown>, fullRepo(h));
+  it('drops longs and keeps shorts when more than 60% of members are above their EMA 200', async () => {
     const times = [...base.keys()];
-    const crowded = run(trendV11 as SignalFamily<unknown>, crowdRepo(times, 12, 12));
+    const crowded = await run(trendV11 as SignalFamily<unknown>, crowdRepo(times, 12, 12));
     const longs = [...base].filter(([, s]) => s.side === 'long').map(([t]) => t);
     const shorts = [...base].filter(([, s]) => s.side === 'short').map(([t]) => t);
     expect(longs.length).toBeGreaterThan(10);
@@ -69,16 +74,15 @@ describe('trend@1.1.0', () => {
     for (const s of crowded.values()) expect(s.features.breadth200).toBeCloseTo(12 / 13, 10);
   });
 
-  it('keeps longs at or below the 60% line and when too few members have a value', () => {
-    const base = run(trend as SignalFamily<unknown>, fullRepo(h));
+  it('keeps longs at or below the 60% line and when too few members have a value', async () => {
     const times = [...base.keys()];
     const keys = (m: Map<number, unknown>) => [...m.keys()];
     // 7 of 12 others above, ETH not: 7 / 13 = 0.54
-    const mixed = run(trendV11 as SignalFamily<unknown>, crowdRepo(times, 12, 7));
+    const mixed = await run(trendV11 as SignalFamily<unknown>, crowdRepo(times, 12, 7));
     expect(keys(mixed)).toEqual(times);
     expect([...mixed.values()][0]!.features.breadth200).toBeCloseTo(7 / 13, 10);
     // 9 members with a value, all above: below minMembers, no gate
-    const thin = run(trendV11 as SignalFamily<unknown>, crowdRepo(times, 9, 9));
+    const thin = await run(trendV11 as SignalFamily<unknown>, crowdRepo(times, 9, 9));
     expect(keys(thin)).toEqual(times);
     for (const s of thin.values()) expect(s.features.breadth200).toBeNull();
   });

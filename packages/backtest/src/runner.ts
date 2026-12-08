@@ -139,6 +139,13 @@ interface BarEvent { p: Position; t: number; px: Decimal; kind: 'stop' | 'target
 const TF_HOURS: Partial<Record<Tf, number>> = { '15m': 0.25, '1h': 1, '4h': 4, '1d': 24 };
 
 const BIG = D('1e15');
+/**
+ * The run is CPU-bound and its awaits resolve as microtasks, which never let the event loop read I/O. Every
+ * YIELD_EVERY closes it waits one macrotask, so a long run does not starve the process it runs in (a vitest worker's
+ * RPC times out after 60 s of that; a CLI's log stream stalls).
+ */
+const YIELD_EVERY = 25;
+const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
 const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
 
 export async function runBacktest(o: BacktestOptions): Promise<BacktestResult> {
@@ -295,7 +302,8 @@ export async function runBacktest(o: BacktestOptions): Promise<BacktestResult> {
   };
 
   const firstClose = Math.ceil((o.from + 1) / len) * len - 1;
-  for (let close = firstClose; close <= o.to; close += len) {
+  for (let close = firstClose, k = 1; close <= o.to; close += len, k++) {
+    if (k % YIELD_EVERY === 0) await yieldToLoop();
     const barOpen = close - len + 1;
 
     // 1. entries for signals of the previous close, at this bar's open

@@ -80,7 +80,15 @@ export function storeHistory(repo: MarketRepo, h: HistoryStore, version: string)
   if (h.longShort?.length) repo.insertLongShort(h.longShort);
 }
 
-export function checkNoLookahead(o: LookaheadCheckOptions): LookaheadReport {
+/** steps evaluated between two macrotask waits: the check is CPU-bound and must not hold the event loop for long */
+const YIELD_EVERY = 50;
+const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
+
+/**
+ * Async only so it can wait one macrotask every YIELD_EVERY steps: a run over years of daily bars takes several seconds
+ * of SQLite reads, and a vitest worker whose event loop is held for 60 s loses its RPC (`Timeout calling "onTaskUpdate"`).
+ */
+export async function checkNoLookahead(o: LookaheadCheckOptions): Promise<LookaheadReport> {
   const f = o.family;
   const steps = stepsOf(o);
   if (!steps.length) throw new Error('no bar closes of the family timeframes in [from, to]');
@@ -92,7 +100,11 @@ export function checkNoLookahead(o: LookaheadCheckOptions): LookaheadReport {
   const replay = o.openRepo();
   storeHistory(replay, o.history, f.analysisVersion);
   const rsrc = fixedSources(replay, o.levels);
-  const rout = new Map(steps.map((s) => [key(s), evaluateFamily(f, rsrc, s.instrument, s.tf, s.t, s.t + SCAN_LAG_MS)]));
+  const rout = new Map<string, ReturnType<typeof evaluateFamily>>();
+  for (const [k, s] of steps.entries()) {
+    if (k % YIELD_EVERY === YIELD_EVERY - 1) await yieldToLoop();
+    rout.set(key(s), evaluateFamily(f, rsrc, s.instrument, s.tf, s.t, s.t + SCAN_LAG_MS));
+  }
 
   // live: items arrive in time order; each decision sees only what had arrived by its scan time
   const live = o.openRepo();
@@ -109,7 +121,8 @@ export function checkNoLookahead(o: LookaheadCheckOptions): LookaheadReport {
   let next = 0;
   const diffs: string[] = [];
   let signals = 0;
-  for (const s of steps) {
+  for (const [k, s] of steps.entries()) {
+    if (k % YIELD_EVERY === YIELD_EVERY - 1) await yieldToLoop();
     const scanAt = s.t + SCAN_LAG_MS;
     while (next < items.length && items[next]!.at <= scanAt) items[next++]!.put();
     const a = outcomeKey(evaluateFamily(f, lsrc, s.instrument, s.tf, s.t, scanAt));

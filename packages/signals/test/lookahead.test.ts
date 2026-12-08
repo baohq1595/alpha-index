@@ -18,26 +18,26 @@ const range = (hist: HistoryStore, skip: number, tail: number, base = hist.candl
 };
 
 describe('lookahead check', () => {
-  it('passes for a family that reads only the snapshot and closed bars', () => {
-    const r = checkNoLookahead({ family: breakoutFamily(), openRepo: () => marketRepo(instOf(h)), history: h, ...range(h, 120, 20), levels: buildLevels });
+  it('passes for a family that reads only the snapshot and closed bars', async () => {
+    const r = await checkNoLookahead({ family: breakoutFamily(), openRepo: () => marketRepo(instOf(h)), history: h, ...range(h, 120, 20), levels: buildLevels });
     expect(r.diffs).toEqual([]);
     expect(r.equal).toBe(true);
     expect(r.signals).toBeGreaterThan(3);
   });
 
-  it('fails for a deliberately leaky family that reads the next bar', () => {
+  it('fails for a deliberately leaky family that reads the next bar', async () => {
     let current: MarketRepo | null = null;
     const openRepo = () => (current = marketRepo(instOf(h)));
-    const r = checkNoLookahead({ family: leakyFamily(() => current!), openRepo, history: h, ...range(h, 120, 20) });
+    const r = await checkNoLookahead({ family: leakyFamily(() => current!), openRepo, history: h, ...range(h, 120, 20) });
     expect(r.equal).toBe(false);
     expect(r.diffs[0]).toMatch(/live none \/ replay signal/);
   });
 
-  it('refuses a history with no bars after the range (the check would prove nothing)', () => {
+  it('refuses a history with no bars after the range (the check would prove nothing)', async () => {
     const closes = h.candles.filter((c) => c.tf === '1h').map((c) => c.closeTime);
     const lastAll = Math.max(...h.candles.map((c) => c.closeTime));
-    expect(() => checkNoLookahead({ family: breakoutFamily(), openRepo: () => marketRepo(instOf(h)), history: h, from: closes[300]!, to: lastAll }))
-      .toThrow(/bars after/);
+    await expect(checkNoLookahead({ family: breakoutFamily(), openRepo: () => marketRepo(instOf(h)), history: h, from: closes[300]!, to: lastAll }))
+      .rejects.toThrow(/bars after/);
   });
 });
 
@@ -52,7 +52,7 @@ describe('every family in ALL_FAMILIES', () => {
       // real engine frames and events (fixtures/history) for the timeframes the family reads
       const hist = await familyHistory(f);
       const tf = f.timeframes[0]!;
-      const r = checkNoLookahead({ family: f, openRepo: () => marketRepo(instOf(hist)), history: hist, ...range(hist, tf === '1d' ? 400 : 300, 48, tf), levels: buildLevels });
+      const r = await checkNoLookahead({ family: f, openRepo: () => marketRepo(instOf(hist)), history: hist, ...range(hist, tf === '1d' ? 400 : 300, 48, tf), levels: buildLevels });
       expect(r.diffs).toEqual([]);
       expect(r.signals).toBeGreaterThan(10); // the check must see real signals to prove anything
     }, 300_000);

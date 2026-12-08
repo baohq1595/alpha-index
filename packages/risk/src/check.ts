@@ -193,6 +193,9 @@ export function checkDraft(i: RiskInput): RiskResult {
     }
   }
 
+  // 14. clock skew (live): the caller sets the reason while the local clock is off the venue's server time
+  if (a.clockSkew) fail('CLOCK_SKEW', a.clockSkew);
+
   return out.length || !card ? { verdict: 'rejected', rejections: out, partial } : { verdict: 'ok', card };
 }
 
