@@ -117,6 +117,9 @@ export async function backfillAnalysis(
   let added = 0;
   let mismatches = 0;
   for (let i = 0; i < closes.length; i++) {
+    // an engine that answers at once (a test double) resolves as microtasks only: wait one macrotask now and then so
+    // a long backfill never holds the event loop (vitest's worker RPC times out after 60 s of that)
+    if (i % 50 === 49) await new Promise<void>((r) => setImmediate(r));
     const out = await svc.onBarClose(instrument, tf, closes[i]!);
     if (out) {
       added += out.added;

@@ -5,10 +5,15 @@ import { evaluateFamily, retailLs, storeHistory, validateFamily, type HistorySto
 import { engineHistory, instOf, marketRepo, syntheticLongShort, VERSION } from './helpers.ts';
 
 let h: HistoryStore;
-beforeAll(() => {
+/** the run over the whole history, shared by the tests that need it */
+let all: Array<{ t: number; z: number }>;
+beforeAll(async () => {
   const base = engineHistory('ETHUSDT', ['1d']);
   h = { ...base, longShort: syntheticLongShort(base.candles) };
-});
+  all = await run(h);
+}, 120_000);
+
+const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
 
 const risk = () => ({ state: 'ACTIVE' as const, heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' as const });
 
@@ -19,10 +24,12 @@ function repoWith(hist: HistoryStore) {
   return repo;
 }
 
-function run(hist: HistoryStore) {
+/** every daily close; waits one macrotask every 100 closes so the worker's RPC is never held for long */
+async function run(hist: HistoryStore) {
   const repo = repoWith(hist);
   const out: Array<{ t: number; z: number }> = [];
-  for (const c of hist.candles) {
+  for (const [k, c] of hist.candles.entries()) {
+    if (k % 100 === 99) await yieldToLoop();
     const o = evaluateFamily(retailLs as SignalFamily<unknown>, { market: repo, levels: buildLevels, risk }, instOf(hist), '1d', c.closeTime, c.closeTime + 15_000);
     if (o.kind === 'skip') throw new Error(`skip ${o.reason} ${o.detail ?? ''}`);
     if (o.kind === 'signal') {
@@ -65,18 +72,17 @@ describe('retail_ls@1.0.0', () => {
       const atr = frame?.values.atr20;
       if (typeof atr === 'number' && atr > 0 && (win.at(-1)! - m) / sd <= -1) want.push(c.closeTime);
     }
-    const got = run(h);
+    const got = all;
     expect(got.map((x) => x.t)).toEqual(want);
     expect(got.length).toBeGreaterThan(50);
     for (const x of got) expect(x.z).toBeLessThanOrEqual(-1);
   }, 120_000);
 
-  it('needs 90 full days of samples and a sample on the day that closed', () => {
-    expect(run({ ...h, longShort: [] })).toEqual([]);
+  it('needs 90 full days of samples and a sample on the day that closed', async () => {
+    expect(await run({ ...h, longShort: [] })).toEqual([]);
     // drop one day in the middle: the 90 days that contain it give no z-score
-    const all = run(h);
     const gapDay = Math.floor(all[Math.floor(all.length / 2)]!.t / DAY_MS) - 30;
-    const gapped = run({ ...h, longShort: h.longShort!.filter((r) => Math.floor(r.ts / DAY_MS) !== gapDay) });
+    const gapped = await run({ ...h, longShort: h.longShort!.filter((r) => Math.floor(r.ts / DAY_MS) !== gapDay) });
     const inGap = (t: number) => { const d = Math.floor(t / DAY_MS); return d >= gapDay && d <= gapDay + 89; };
     expect(gapped.some((x) => inGap(x.t))).toBe(false);
     expect(gapped.map((x) => x.t)).toEqual(all.filter((x) => !inGap(x.t)).map((x) => x.t));
