@@ -58,6 +58,7 @@ describe('checkDraft', () => {
     ['POSITION_OPEN', { account: { open: [{ instrument: 'binance-usdm:BTCUSDT', side: 'short', riskAmount: D(10), beta60d: 1 }] } }],
     ['STOP_WRONG_SIDE', { draft: { stop: D(101_000) } }],
     ['STOP_TOO_CLOSE', { draft: { stop: D(99_800) } }],
+    ['TOO_MANY_TARGETS', { draft: { targets: [D(103_000), D(106_000), D(109_000)] } }],
     ['VOL_UNKNOWN', { draft: { family: { id: 'trend', versionId: 'trend@1.0.0', status: 'paper', volMultiplier: true } }, market: { realisedVol90dPct: null } }],
     ['CROWDING_BRAKE', { market: { crowded: true } }],
     ['COST_TOO_HIGH', { draft: { stop: D(99_500) } }],

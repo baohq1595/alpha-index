@@ -2,7 +2,7 @@
 // failure is collected, so a card shows all its reasons at once; checks that need the size are skipped once the size
 // cannot be computed (a bad stop), and say so through the earlier failure.
 import { D, floorToStep } from '@alpha/core';
-import type { Multiplier, PlanCard, Rejection, RiskInput, RiskResult } from './types.ts';
+import { MAX_TARGETS, type Multiplier, type PlanCard, type Rejection, type RiskInput, type RiskResult } from './types.ts';
 
 const isMajor = (canonical: string, majors: readonly string[]) => majors.includes(canonical.toUpperCase());
 const utc = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -87,6 +87,8 @@ export function checkDraft(i: RiskInput): RiskResult {
     fail('STOP_TOO_CLOSE', `stop ${(stopDistFrac * 100).toFixed(3)}% (${dist.div(inst.tickSize).toFixed(0)} ticks) away, needs ≥ ${c.minStopPct}% and ≥ ${c.minStopTicks} ticks`);
     stopOk = false;
   }
+  // the broker places tp1 and tp2 only: a third target would fail at execution, so the card is refused here
+  if (d.targets.length > MAX_TARGETS) fail('TOO_MANY_TARGETS', `${d.targets.length} targets; the broker places at most ${MAX_TARGETS} (tp1, tp2)`);
 
   // multipliers
   const mult: Multiplier[] = [];

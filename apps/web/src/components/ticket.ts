@@ -107,6 +107,7 @@ export const REJECT_WORDS: Record<string, string> = {
   POSITION_OPEN: 'You already have a trade open on this symbol.',
   STOP_WRONG_SIDE: 'The stop is on the wrong side of the entry.',
   STOP_TOO_CLOSE: 'The stop is too close (under 0.3% or 3 ticks).',
+  TOO_MANY_TARGETS: 'At most two targets (the broker places tp1 and tp2).',
   VOL_UNKNOWN: 'No 90-day volatility for this symbol.',
   CROWDING_BRAKE: 'Longs are crowded (funding and open interest both extreme).',
   COST_TOO_HIGH: 'Fees, slippage and funding eat too much of the risk: widen the stop.',

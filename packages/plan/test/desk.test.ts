@@ -709,6 +709,32 @@ describe('chat cards (WP-25)', () => {
     expect(await s.desk.draftFromLevels({ instrument: BTC_ID, side: 'long', stopLevelId: above.id, targetLevelIds: [above.id], thesis: 't', invalidation: 'i' }))
       .toMatchObject({ card: null, skipped: expect.stringMatching(/^BAD_GEOMETRY: the stop must be below the entry/) });
   }, 60_000);
+
+  it('a third target is refused at draft time (TOO_MANY_TARGETS), and a stored 3-target card is refused at Approve before the broker', async () => {
+    const s = setup({ levels: true });
+    const { next } = firstLong(s);
+    s.signals.setStatus('trend@1.0.0', 'paused', 'test', 'no auto cards', s.clock.now());
+    const px = await insideRange(s, next.open);
+    const levels = s.sources.levels!(BTC_ID, s.clock.now());
+    const stopL = levels.filter((l) => l.price.lt(px)).sort((a, b) => b.price.comparedTo(a.price))[0]!;
+    const above = levels.filter((l) => l.price.gt(px)).sort((a, b) => a.price.comparedTo(b.price));
+    const before = s.sent.length;
+    // the count is checked before the levels: three refs are refused whatever they point at
+    const three = await s.desk.draftFromLevels({ instrument: BTC_ID, side: 'long', stopLevelId: stopL.id, targetLevelIds: [above[0]!.id, 'L1', 'L2'], thesis: 't', invalidation: 'i' });
+    expect(three).toMatchObject({ card: null, skipped: expect.stringMatching(/^TOO_MANY_TARGETS: 3 targets/) });
+    expect(s.sent.length).toBe(before);
+    // a card stored with three targets before the cap (an old chat card) never reaches the broker: the fresh check refuses it
+    const one = await s.desk.draftFromLevels({ instrument: BTC_ID, side: 'long', stopLevelId: stopL.id, targetLevelIds: [above[0]!.id], thesis: 't', invalidation: 'i' });
+    const c = one.card!;
+    expect(c.status).toBe('pending');
+    const t1 = D(c.targetPrices[0]!);
+    const targets = [t1, t1.mul(1.01), t1.mul(1.02)].map((t) => floorToStep(t, INST.tickSize).toFixed());
+    s.cards.db.prepare('UPDATE plan_cards SET target_prices_json = ? WHERE id = ?').run(JSON.stringify(targets), c.id);
+    const r = await s.desk.approve(c.id, c.nonce!, 'telegram');
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/fresh risk check: .*TOO_MANY_TARGETS/) });
+    expect(s.cards.get(c.id)!.status).toBe('refused');
+    expect(s.store.activeTrades()).toHaveLength(0);
+  }, 60_000);
 });
 
 describe('web trade ticket', () => {

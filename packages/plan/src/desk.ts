@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { D, floorToStep, isTf, newId, TF_MS, ZERO, type Clock, type Decimal, type Instrument, type InstrumentId, type Logger, type OutboundMessage, type Tf } from '@alpha/core';
 import type { ApprovalChannel, CardRepo, CardRow, SignalRepo } from '@alpha/db';
 import type { TradeBroker } from '@alpha/broker';
-import { checkDraft, type PlanCard, type Rejection, type RiskInput } from '@alpha/risk';
+import { checkDraft, MAX_TARGETS, type PlanCard, type Rejection, type RiskInput } from '@alpha/risk';
 import type { SignalFamily } from '@alpha/signals';
 import { buildDraft, type BuiltDraft, roundAway, roundToward, VOL_MULTIPLIER_FAMILIES } from './builder.ts';
 import { accountContext, beta60d, marketContext, type ContextSources } from './context.ts';
@@ -218,7 +218,8 @@ export class PlanDesk {
 
   /**
    * A card asked for in chat (WP-25): a market entry, the stop at one of the snapshot's levels (rounded a tick away
-   * from the entry, no ATR buffer) and 1 to 3 level targets (rounded toward the entry). No family: the owner approves
+   * from the entry, no ATR buffer) and 1 or 2 level targets (rounded toward the entry; the broker places tp1 and tp2, so a
+   * third target is refused here as TOO_MANY_TARGETS, never at execution). No family: the owner approves
    * it, so the risk engine checks it as an owner card, and it carries the thesis and invalidation in its detail. An
    * accepted card goes to the owner with Approve / Reject like a /plan card; nothing here executes.
    */
@@ -226,6 +227,8 @@ export class PlanDesk {
     const now = this.o.clock.now();
     const inst = this.instrument(d.instrument);
     if (!inst) return { card: null, skipped: `UNKNOWN_INSTRUMENT: ${d.instrument}` };
+    if (d.targetLevelIds.length < 1) return { card: null, skipped: 'TARGETS: give 1 or 2 targets' };
+    if (d.targetLevelIds.length > MAX_TARGETS) return { card: null, skipped: `TOO_MANY_TARGETS: ${d.targetLevelIds.length} targets; the broker places at most ${MAX_TARGETS} (tp1, tp2)` };
     const mid = this.o.sources.mark(inst.id)?.price;
     if (!mid?.gt(0)) return { card: null, skipped: `NO_PRICE: no mark price for ${inst.venueSymbol}` };
     const levels = this.o.sources.levels?.(inst.id, now) ?? [];
@@ -275,7 +278,7 @@ export class PlanDesk {
     const inst = this.instrument(t.instrument);
     if (!inst) return { error: `UNKNOWN_INSTRUMENT: ${t.instrument}` };
     if (this.o.broker && inst.venue !== this.o.broker.venue) return { error: `WRONG_VENUE: this desk trades ${this.o.broker.venue}, not ${inst.venue}` };
-    if (t.targets.length < 1 || t.targets.length > 2) return { error: 'TARGETS: give 1 or 2 targets (the broker places tp1 and tp2)' };
+    if (t.targets.length < 1 || t.targets.length > MAX_TARGETS) return { error: 'TARGETS: give 1 or 2 targets (the broker places tp1 and tp2)' };
     const mid = this.o.sources.mark(inst.id)?.price;
     if (!mid?.gt(0)) return { error: `NO_PRICE: no mark price for ${inst.venueSymbol}` };
     const levels = this.o.sources.levels?.(inst.id, now) ?? [];
@@ -394,7 +397,7 @@ export class PlanDesk {
       side: sig.side, instrument: sig.instrument, familyVersion: sig.familyVersionId,
       stop: price(b.built.draft.stop, b.built.refs.stop),
       // the broker places at most two targets
-      targets: b.built.draft.targets.slice(0, 2).map((x, i) => price(x, b.built.refs.targets[i] ?? '')),
+      targets: b.built.draft.targets.slice(0, MAX_TARGETS).map((x, i) => price(x, b.built.refs.targets[i] ?? '')),
     };
   }
 

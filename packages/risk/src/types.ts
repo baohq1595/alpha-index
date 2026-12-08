@@ -16,6 +16,7 @@ export const REJECT_CODES = [
   'POSITION_OPEN', // a position on this instrument is already open (one per symbol, as in the backtest)
   'STOP_WRONG_SIDE', // stop not on the loss side of the entry
   'STOP_TOO_CLOSE', // stop distance < 3 ticks or < 0.3%
+  'TOO_MANY_TARGETS', // more targets than the broker places (tp1, tp2)
   'VOL_UNKNOWN', // the volatility multiplier applies but there is no 90-day realised vol
   'CROWDING_BRAKE', // new long while funding and OI change are both in their top 1% (multiplier 0)
   'COST_TOO_HIGH', // expected cost in R above the cap
@@ -38,6 +39,9 @@ export const REJECT_CODES = [
   'ATTN_SHORT_STOP', // short stop below the recent spike high + 0.5 ATR
 ] as const;
 export type RejectCode = (typeof REJECT_CODES)[number];
+
+/** the broker places at most two targets (tp1, tp2); a draft with more is rejected at draft time, never at execution */
+export const MAX_TARGETS = 2;
 
 export type FamilyStatus = 'research' | 'paper' | 'live_half' | 'live' | 'paused' | 'killed';
 

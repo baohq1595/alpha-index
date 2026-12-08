@@ -17,7 +17,10 @@ import { parseJson, parseProse } from '../validate.ts';
  * Answers pass the number check against everything the model was shown this turn (tool results, history, notes,
  * rules, the question). A drafted card is shown to the user as code renders it, never as the model retells it.
  */
-export const CHAT_PROMPT_VERSION = 'chat@1';
+/** chat@2 (8 Dec 2026): draft_plan_card takes 1 or 2 targets, as the broker places (tp1, tp2) */
+export const CHAT_PROMPT_VERSION = 'chat@2';
+/** the broker places at most two targets (tp1, tp2); a chat card asks for no more */
+export const CHAT_MAX_TARGETS = 2;
 /** turns of history in the prompt; older turns are compacted into the symbol's notes */
 export const CHAT_HISTORY_TURNS = 6;
 /** model steps in one turn (tool rounds + the answer) */
@@ -43,7 +46,7 @@ export const ChatToolArgs = {
   get_news_digest: z.object({ symbol: symbol.optional(), hours: z.number().int().min(1).max(168) }).strict(),
   draft_plan_card: z.object({
     symbol, side: z.enum(['long', 'short']),
-    entry_ref: z.literal('mark'), stop_ref: ref, target_refs: z.array(ref).min(1).max(3),
+    entry_ref: z.literal('mark'), stop_ref: ref, target_refs: z.array(ref).min(1).max(CHAT_MAX_TARGETS),
     thesis: z.string().min(1).max(300), invalidation: z.string().min(1).max(200),
   }).strict(),
 } as const;
@@ -56,7 +59,7 @@ const DESCRIPTIONS: Record<ChatToolName, string> = {
   get_positions_and_plans: 'Open trades (side, entry, stop, targets, result in R) and pending plan cards.',
   get_journal: 'Recent closed trades with net R and exit reasons, newest first.',
   get_news_digest: 'Structured news fields only (event type, sentiment, coins, source, time) for a symbol or the whole market.',
-  draft_plan_card: 'Ask the risk engine for a plan card: a market entry, a stop at a level ref and 1 to 3 target level refs. Returns the card with its size and costs, or the rejection codes. It never executes: the owner approves or rejects the card.',
+  draft_plan_card: 'Ask the risk engine for a plan card: a market entry, a stop at a level ref and 1 or 2 target level refs (the broker places at most two targets). Returns the card with its size and costs, or the rejection codes. It never executes: the owner approves or rejects the card.',
 };
 
 export const CHAT_TOOLS: ToolSpec[] = CHAT_TOOL_NAMES.map((name) => ({ name, description: DESCRIPTIONS[name], parameters: jsonSchemaOf(ChatToolArgs[name]) }));
@@ -75,7 +78,7 @@ const SYSTEM = `You are the copilot of one owner's crypto trading desk (paper tr
 How to work:
 - Look things up with the tools; never guess a value. Snapshot prices are % from px_ref; levels and events have refs (L..., E...) you cite as printed.
 - Quote only numbers that a tool result, the notes or the conversation printed; do not compute new numbers (no sums, averages or conversions).
-- You cannot place, change or cancel orders. draft_plan_card only asks the risk engine for a card; the owner approves it. Draft a card only when the owner asks for one. After drafting, say in one line whether the engine accepted it or which codes rejected it: the card itself is shown to the owner by the desk.
+- You cannot place, change or cancel orders. draft_plan_card only asks the risk engine for a card; the owner approves it. Draft a card only when the owner asks for one, with 1 or 2 targets. After drafting, say in one line whether the engine accepted it or which codes rejected it: the card itself is shown to the owner by the desk.
 - No position sizes of your own and no promises about returns.
 - Answer in short plain text: at most 8 lines, no tables, no markdown headings.`;
 

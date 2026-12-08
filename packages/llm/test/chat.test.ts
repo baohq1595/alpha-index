@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock, createLogger, parseModelMap, type LlmProvider, type LlmRequest, type LlmResponse, type ToolCall } from '@alpha/core';
 import { ChatRepo, LlmRepo, TradingRepo, openDb } from '@alpha/db';
-import { CHAT_HISTORY_TURNS, CHAT_TOOL_NAMES, CHAT_TOOLS, TOOL_CALLS_ROW, createLlm, runChatTurn, type ChatEvent, type ChatTools } from '../src/index.ts';
+import { CHAT_HISTORY_TURNS, CHAT_TOOL_NAMES, CHAT_TOOLS, ChatToolArgs, TOOL_CALLS_ROW, createLlm, runChatTurn, type ChatEvent, type ChatTools } from '../src/index.ts';
 
 const NOW = Date.UTC(2026, 11, 5, 9);
 const RAW = JSON.parse(readFileSync(join(import.meta.dirname, '../../../config/llm.models.json'), 'utf8'));
@@ -66,6 +66,15 @@ describe('chat tools (WP-25 done-when)', () => {
     expect(draft.properties.entry_ref!.const).toBe('mark');
     expect(draft.additionalProperties).toBe(false);
     expect(Object.keys(draft.properties).sort()).toEqual(['entry_ref', 'invalidation', 'side', 'stop_ref', 'symbol', 'target_refs', 'thesis']);
+  });
+
+  it('a chat card takes 1 or 2 targets, as the broker places (tp1, tp2)', () => {
+    const draft = CHAT_TOOLS.find((t) => t.name === 'draft_plan_card')!;
+    expect((draft.parameters as { properties: Record<string, { maxItems?: number }> }).properties.target_refs!.maxItems).toBe(2);
+    expect(draft.description).toMatch(/1 or 2 target/);
+    const args = (n: number) => ({ symbol: 'XYZUSDT', side: 'long', entry_ref: 'mark', stop_ref: 'L2', target_refs: ['L1', 'L3', 'L4'].slice(0, n), thesis: 't', invalidation: 'i' });
+    expect(ChatToolArgs.draft_plan_card.safeParse(args(2)).success).toBe(true);
+    expect(ChatToolArgs.draft_plan_card.safeParse(args(3)).success).toBe(false);
   });
 });
 
