@@ -46,6 +46,10 @@ export const ConfigSchema = z
     LIQUIDATIONS: bool,
     // and an Alpha token list snapshot every N minutes (0 = off), taken from the Alpha watch's own poll (needs ALPHA_WATCH).
     ALPHA_SNAPSHOT_MIN: z.coerce.number().int().min(0).max(1440).default(15),
+    // Announcements witness (S5): the venue's public listing and delisting notices, read-only and keyless, polled every
+    // N minutes (at least 2). Delisting notices block entries (EVENT_DELIST_NOTICE); listings date new markets early.
+    ANNOUNCEMENTS: bool,
+    ANNOUNCEMENTS_POLL_MIN: z.coerce.number().int().min(2).max(1440).default(5),
     ANALYSIS_VERSION: z.string().regex(/^analysis@\d+\.\d+\.\d+$/).default('analysis@1.0.0'),
     ANALYSIS_WORKER_CMD: z.string().default('uv run --frozen --project apps/analysis-worker worker'),
     LLM_MODEL_MAP: z.string().default('config/llm.models.json'),

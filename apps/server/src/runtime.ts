@@ -6,7 +6,7 @@ import {
   type CommandReply, type InboundCommand, type MarketEvent, type Notifier, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
   type AnalysisEngine, type Instrument, barOpen,
 } from '@alpha/core';
-import { AttentionRepo, AuditRepo, CollectorRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
+import { AnnouncementRepo, AttentionRepo, AuditRepo, CollectorRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
 import { LABEL_NAMES, oiStopScale, RADAR_CONFIG, RadarJob, RadarView, smallCapUniverse, type AttentionLabel } from '@alpha/radar';
 import type { AttentionRisk } from '@alpha/risk';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
@@ -34,6 +34,7 @@ import { SseHub } from './sse.ts';
 import { parseCommandText, webCommand, WebInbox } from './inbox.ts';
 import { depthStats } from './depth.ts';
 import { alphaSnapshots, liquidations } from './collectors.ts';
+import { announcementSource, announcementWatcher } from './announcements.ts';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
 /** watched until the first backfill has built perp_core, per venue kind */
@@ -226,6 +227,16 @@ export function createRuntime(cfg: Config, deps: {
       log.warn({ job: name, err: (err as Error).message }, 'job failed');
     }
   };
+
+  // S5 announcements witness (announcements.ts): delisting and listing notices into `listings`, read-only
+  const announcements = cfg.ANNOUNCEMENTS ? announcementWatcher({
+    source: announcementSource(clock, log), repo: new AnnouncementRepo(market.db), market, clock, log, pollMs: cfg.ANNOUNCEMENTS_POLL_MIN * 60_000, job,
+    alert: (m) => void alerts?.push(m),
+    interest: (i) => ({
+      watched: [...venues.values()].some((v) => v.watch.includes(i)),
+      held: desks.size > 0 && [...desks.values()].some((d) => d.store.activeTrades().some((t) => tradeInstrument(t) === i)),
+    }),
+  }) : undefined;
 
   async function loadInstruments(id: string, v: VenueRt): Promise<void> {
     const items = await v.data.instruments();
@@ -1131,6 +1142,7 @@ export function createRuntime(cfg: Config, deps: {
       timers.push(setInterval(() => void auditTick(), 60_000));
       if (radarJob) timers.push(setInterval(() => void radarTick(), RADAR_TICK_MS));
       liq?.start();
+      announcements?.start();
       if (context.length) {
         log.info({ sources: context.map((c) => c.id) }, 'context sources');
         void contextTick();
@@ -1186,6 +1198,7 @@ export function createRuntime(cfg: Config, deps: {
     async stop() {
       for (const t of timers) clearInterval(t);
       liq?.stop();
+      announcements?.stop();
       for (const d of desks.values()) d.broker.close();
       for (const v of venues.values()) { v.unsub?.(); v.data.close(); }
       hub.stop();

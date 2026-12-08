@@ -14,3 +14,4 @@ export { BinanceSpotExecution, type BinanceSpotExecutionOptions } from './execut
 export { SpotUserStream, type SpotUserStreamOptions } from './spot-user-stream.ts';
 export { BinanceAlphaData, ALPHA_VENUE_ID, ALPHA_READ_PATHS, mapAlphaToken, mapAlphaKline, type BinanceAlphaDataOptions } from './alpha.ts';
 export { BinanceLiquidationFeed, mapForceOrder, FORCE_ORDER_STREAM, type BinanceLiquidationFeedOptions } from './liquidations.ts';
+export { BinanceAnnouncements, parseAnnouncement, classifyAnnouncement, bodyLines, ANNOUNCEMENT_PATHS, ANNOUNCEMENT_CATALOGS, type BinanceAnnouncementsOptions } from './announcements.ts';

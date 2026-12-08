@@ -7,3 +7,4 @@ export * from './chart.ts';
 export * from './notifier.ts';
 export * from './alpha.ts';
 export * from './liquidations.ts';
+export * from './announcements.ts';
