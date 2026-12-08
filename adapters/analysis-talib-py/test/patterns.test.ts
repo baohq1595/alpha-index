@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { ManualClock } from '@alpha/core';
 import { AnalysisService } from '@alpha/analysis';
-import { marketRepo } from '../../../packages/analysis/test/helpers.ts';
+import { marketRepo } from '@alpha/analysis/testing';
 import { TalibPyEngine } from '../src/index.ts';
 import { loadAnalysisFixture, loadBars } from './helpers.ts';
 

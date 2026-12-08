@@ -3,8 +3,8 @@ import { D, TF_MS, type Candle, type InstrumentId } from '@alpha/core';
 import { openDb, type MarketRepo } from '@alpha/db';
 import { storeHistory, trend, type HistoryStore } from '@alpha/signals';
 import { runBacktest, type BacktestResult } from '@alpha/backtest';
-import { analysedHistory, fixtureBars, loadBars, marketRepo, trend4hFamily, VERSION } from '../../signals/test/helpers.ts';
-import { capabilities } from '../../broker/test/helpers.ts';
+import { analysedHistory, fixtureBars, loadBars, marketRepo, trend4hFamily, VERSION } from '@alpha/signals/testing';
+import { capabilities } from '@alpha/broker/testing';
 import { dailySeries, familyReport, placeboAfterBars, runPlacebo, simulateTrade, SymbolSeries, type PlaceboTemplate } from '../src/index.ts';
 
 const DAY = TF_MS['1d'];

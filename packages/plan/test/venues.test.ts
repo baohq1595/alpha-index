@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { D, ManualClock, type Decimal, type Instrument, type InstrumentId } from '@alpha/core';
 import { MarketRepo, openDb, TradingRepo } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker, type PlanCardInput } from '@alpha/broker';
-import { book, capabilities, FakeVenueData, instrument, T0 } from '../../broker/test/helpers.ts';
+import { book, capabilities, FakeVenueData, instrument, T0 } from '@alpha/broker/testing';
 import { accountNumbers, type ContextSources } from '../src/index.ts';
 
 /**

@@ -3,11 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { barOpen, D, ManualClock, TF_MS, type AnalysisFrame, type Candle, type FundingRow, type InstrumentId, type LsRow, type OiRow, type StructureEvent, type StructureKind, type Tf } from '@alpha/core';
 import { openDb, SignalRepo, type MarketRepo } from '@alpha/db';
 import { AnalysisService, backfillAnalysis } from '@alpha/analysis';
-import { FakeEngine, marketRepo } from '../../analysis/test/helpers.ts';
+import { FakeEngine, loadBars, marketRepo } from '@alpha/analysis/testing';
 import { storeHistory, type HistoryStore, type SignalFamily } from '../src/index.ts';
 
-export { loadBars, marketRepo } from '../../analysis/test/helpers.ts';
-import { loadBars } from '../../analysis/test/helpers.ts';
+export { loadBars, marketRepo };
 
 export const VERSION = 'analysis@1.0.0';
 

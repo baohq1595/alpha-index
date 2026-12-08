@@ -12,9 +12,9 @@ import { D, TF_MS, type InstrumentId } from '@alpha/core';
 import { MarketRepo, openDb } from '@alpha/db';
 import { runBacktest, type BacktestResult } from '@alpha/backtest';
 import { storeHistory, trend } from '@alpha/signals';
-import { instrumentFor } from '../../../packages/analysis/test/helpers.ts';
-import { analysedHistory, fixtureBars, loadBars, trend4hFamily, VERSION } from '../../../packages/signals/test/helpers.ts';
-import { capabilities } from '../../../packages/broker/test/helpers.ts';
+import { instrumentFor } from '@alpha/analysis/testing';
+import { analysedHistory, fixtureBars, loadBars, trend4hFamily, VERSION } from '@alpha/signals/testing';
+import { capabilities } from '@alpha/broker/testing';
 
 export const FIXTURE_FROM = Date.UTC(2021, 2, 1);
 export const FIXTURE_TO = Date.UTC(2025, 9, 31, 23, 59, 59, 999);

@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { MarketRepo } from '@alpha/db';
 import { checkReplayEqualsLive } from '@alpha/analysis';
-import { LeakyEngine, marketRepo } from '../../../packages/analysis/test/helpers.ts';
+import { LeakyEngine, marketRepo } from '@alpha/analysis/testing';
 import { TalibPyEngine } from '../src/index.ts';
 import { loadBars } from './helpers.ts';
 

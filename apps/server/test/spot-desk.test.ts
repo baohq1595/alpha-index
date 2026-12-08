@@ -5,7 +5,7 @@ import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/bro
 import { accountNumbers, PlanDesk, type ContextSources, type Ticket } from '@alpha/plan';
 import { deskVenues, paperCapabilities, syncDeskInstruments, type VenueKind } from '../src/desks.ts';
 import { spotLiveExecution } from '../src/live-desk.ts';
-import { FakeSpot } from '../../../adapters/venue-binance/test/fake-spot.ts';
+import { FakeSpot } from '@alpha/adapter-venue-binance/testing';
 
 /**
  * Open item 26: a desk per execution venue, spot included. The server builds each desk from `deskVenues` and

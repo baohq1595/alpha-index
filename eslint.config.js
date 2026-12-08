@@ -12,6 +12,8 @@ const nameRules = [
   { selector: `Literal[value=/(${NAMES})/i]`, message: 'Venue/provider names belong in adapters/ or config; core code reads capabilities.' },
   { selector: `TemplateElement[value.raw=/(${NAMES})/i]`, message: 'Venue/provider names belong in adapters/ or config; core code reads capabilities.' },
 ];
+/** Test helpers are exported as `@alpha/<pkg>/testing` for other packages' tests; source code never imports them. */
+const testingPattern = { group: ['@alpha/*/testing'], message: 'Test helpers (@alpha/<pkg>/testing) are for tests only.' };
 const drawnAtRule = { selector: 'Literal[value=/drawn_at/]', message: 'Decisions read structure_events by final_at, never drawn_at (D15). Only chart code may use drawn_at.' };
 
 export default tseslint.config(
@@ -60,12 +62,17 @@ export default tseslint.config(
     files: ['apps/server/src/testnet-runs.ts'],
     rules: { 'no-restricted-imports': ['error', { patterns: sdkPatterns.filter((p) => !p.group[0].includes('child_process')) }] },
   },
+  // A separate rule from no-restricted-imports, so the per-area import rules above stay as they are.
+  {
+    files: ['{apps,packages,adapters,tools}/*/src/**/*.ts'],
+    rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: [testingPattern] }] },
+  },
   // The chat tools (WP-25) are read-only: no value import of the broker or the desk, and no call that could approve,
   // execute, place or cancel. draft_plan_card goes through PlanDesk.draftFromLevels, which only drafts.
   {
     files: ['apps/server/src/chat.ts'],
     rules: {
-      '@typescript-eslint/no-restricted-imports': ['error', { paths: [
+      '@typescript-eslint/no-restricted-imports': ['error', { patterns: [testingPattern], paths: [
         { name: '@alpha/broker', allowTypeImports: true, message: 'Chat tools are read-only: types only from the broker.' },
         { name: '@alpha/plan', importNames: ['PlanDesk', 'deskCommands', 'stateCommands', 'manageExits'], allowTypeImports: true, message: 'Chat tools are read-only: no desk commands.' },
       ] }],

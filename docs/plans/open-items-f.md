@@ -69,3 +69,32 @@ date inside the last traded day; funding stops there), `packages/analysis/test/s
 
 Left: nothing for item 6. The instruments table still has no `delist_at` column (the notice lives in `listings`;
 nothing reads the field back from the repo), so `MarketRepo.instrument()` returns no `delistAt`.
+
+## 2. Cross-package test imports by package name (open item 9)
+
+What changed
+
+- `testing` subpath exports: `@alpha/analysis/testing` and `@alpha/signals/testing` and `@alpha/broker/testing`
+  (each `./test/helpers.ts`), `@alpha/adapter-venue-binance/testing` (`./test/fake-spot.ts`).
+- Every relative import of another package's test helpers now imports by name: `packages/signals/test/helpers.ts`
+  (`FakeEngine`, `marketRepo`, `loadBars`), `packages/{backtest,guardian,ledger,plan}/test/*`,
+  `adapters/analysis-talib-py/test/{nofuture,patterns}.test.ts`, `apps/server/test/spot-desk.test.ts`,
+  `tools/ledger-check/test/build-fixture.ts`, `tools/replay-eval/test/replay-set.test.ts`. No package.json needed a
+  new dependency: each consumer already listed the package (as a dependency or devDependency).
+- `eslint.config.js`: `src/` files may not import `@alpha/*/testing` (`@typescript-eslint/no-restricted-imports`, a
+  different rule from the per-area `no-restricted-imports`, so those stay untouched; `chat.ts`'s own config for that
+  rule carries the pattern too). Checked with a probe file in `packages/plan/src` and `apps/server/src` (both refused).
+
+Decisions: a subpath export of the existing helper files rather than a new test-utils package. The helpers already
+live next to the code they fake, and a package per helper set would add four manifests for no gain.
+
+Left, on purpose (not imports of test code):
+
+- Fixture data read by path across packages: `tools/ta-fixtures/fixtures/` (analysis, signals and talib-py helpers),
+  `adapters/llm-gemini/test/fixtures` (`packages/llm/test/llm.test.ts`), `adapters/ctx-fear-greed/test/fixtures`
+  (`apps/server/test/context.test.ts`), `packages/snapshot/test/golden` (`packages/llm` tests, `tools/replay-eval`).
+- Source imports by path in tools: `tools/ta-fixtures/*.ts` (not a pnpm package, says so in the file),
+  `tools/render-cost/src/cli.ts` and `tools/replay-eval/src/run.ts` and `tools/vision-smoke/src/cli.ts` import
+  `apps/server/src/*` (the server package exports only its index). Worth its own item if wanted.
+
+Tests: the whole suite runs through the new names (`pnpm check`: 113 files, 1,052 tests passed).
