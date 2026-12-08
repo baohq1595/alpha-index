@@ -20,6 +20,8 @@ export interface JobHealth {
   job: string;
   lastOkAt: number | null;
   lastError: string | null;
+  /** when lastError happened; absent from older servers */
+  lastErrorAt?: number | null;
 }
 
 export interface Health {

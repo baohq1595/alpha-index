@@ -1,6 +1,6 @@
 import type { Health } from '../api/types';
 import type { StreamState } from '../stream/sse';
-import { age } from './format';
+import { age, jobTitle, jobTone } from './format';
 
 const Pill = ({ tone, children, title }: { tone: 'ok' | 'warn' | 'bad' | 'muted'; children: React.ReactNode; title?: string }) => {
   const cls = {
@@ -66,7 +66,7 @@ export function HealthStrip({ health, healthError, venueLive, stream }: Props) {
           })}
           <span className="mx-1 h-4 w-px bg-zinc-800" />
           {health.jobs.map((j) => (
-            <Pill key={j.job} tone={j.lastError ? 'bad' : j.lastOkAt === null ? 'muted' : 'ok'} title={j.lastError ?? undefined}>
+            <Pill key={j.job} tone={jobTone(j)} title={jobTitle(j, health.now)}>
               {j.job} {j.lastOkAt === null ? 'never' : age(health.now - j.lastOkAt)}
             </Pill>
           ))}
