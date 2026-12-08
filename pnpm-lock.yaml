@@ -315,9 +315,18 @@ importers:
       '@alpha/db':
         specifier: workspace:*
         version: link:../db
+      '@alpha/plan':
+        specifier: workspace:*
+        version: link:../plan
+      '@alpha/risk':
+        specifier: workspace:*
+        version: link:../risk
       '@alpha/signals':
         specifier: workspace:*
         version: link:../signals
+      '@alpha/snapshot':
+        specifier: workspace:*
+        version: link:../snapshot
 
   packages/broker:
     dependencies:

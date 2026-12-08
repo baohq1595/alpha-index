@@ -35,10 +35,13 @@ describe('the ledger read back from a trading DB', () => {
     for (const g of got) {
       const w = byKey.get(`${g.instrument}|${g.openedAt}`)!;
       expect(w).toBeDefined();
-      expect(g).toEqual({
+      const { shortfallR, ...rest } = g;
+      expect(rest).toEqual({
         instrument: w.instrument, side: w.side, signalAt: w.signalAt, openedAt: w.openedAt, closedAt: w.closedAt, entry: w.entry, exit: w.exit,
         qty: w.qty, riskAmount: w.riskAmount, netR: w.netR, costR: { funding: w.costR.funding }, netR2x: w.netR2x,
       });
+      // implementation shortfall: fees and slippage both ways (a backtest trade has no delay cost)
+      expect(shortfallR).toBeCloseTo(w.costR.fees + w.costR.slippage, 12);
     }
     expect(got.some((t) => t.costR.funding < 0) && got.some((t) => t.costR.funding > 0)).toBe(true); // both funding signs
   });

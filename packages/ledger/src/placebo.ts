@@ -11,7 +11,11 @@
 //
 // The simulator is a plain-number copy of the backtest runner's rules (packages/backtest/src/runner.ts), so a
 // thousand repeats run in seconds instead of hours on the paper broker; a test replays real runner trades through it.
+// It runs on the family's own timeframe (`tf`: 1d, 4h, 1h; bars and the ATR of that timeframe, stops placed on the
+// finer `pathTf` bars as the runner does). The draw window is in days whatever the timeframe: by default 30 days
+// after the signal (180 bars on 4h, 720 on 1h), as the design's ±30 days; `before`/`after` in bars override it.
 //   entry: the open after the signal close, mid ± (half spread + extra) bps; stop: entry mid ∓ stopMult × ATR(signal)
+//          (with roundStop, rounded away from the entry to the tick as the plan builder does; R is that distance)
 //   each bar: stop reached → the first finer bar that reached it fills at the stop, or at its open if it gapped;
 //             last bar of a symbol that stops trading → exit at its close ('delisting');
 //             at the close: best close ratchets, trail = best ∓ trailMult × ATR(this close), rounded to the tick
@@ -20,7 +24,7 @@
 //             with maxHoldBars = n, exit at the close of the n-th bar counting the entry bar ('time')
 //   end of the window: exit at the last close ('time')
 //   costs: taker fee on both fills, funding = side × rate × mark / stop distance per settlement held
-import { D, floorToStep, type Decimal, type InstrumentId, type Tf } from '@alpha/core';
+import { D, floorToStep, TF_MS, type Decimal, type InstrumentId, type Tf } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { mean, percentileOf, rng } from './stats.ts';
 
@@ -30,6 +34,11 @@ export interface PlaceboTemplate {
   atrKey: string;
   /** the exit template's maxHoldBars (time exit); absent = none */
   maxHoldBars?: number;
+  /**
+   * the initial stop rounded away from the entry to the tick, as the plan builder places it (paper cards and backtests
+   * sized by the risk engine); absent = unrounded (the runner's 'fixed' sizing)
+   */
+  roundStop?: boolean;
 }
 
 export interface PlaceboOptions {
@@ -38,7 +47,9 @@ export interface PlaceboOptions {
   trades: ReadonlyArray<{ instrument: string; side: 'long' | 'short'; signalAt: number; netR: number }>;
   template: PlaceboTemplate;
   analysisVersion: string;
+  /** the family's timeframe: its bars, ATR frames, maxHoldBars and draw offsets are in this timeframe */
   tf?: Tf; // '1d'
+  /** finer bars that place a stop hit inside a bar (the runner's pathTf) */
   pathTf?: Tf; // '1h'
   from: number;
   to: number;
@@ -49,7 +60,7 @@ export interface PlaceboOptions {
   repeats?: number; // 1,000
   /** bars before and after the signal a placebo entry may be drawn from (the signal bar itself excluded) */
   before?: number; // 0
-  after?: number; // 30
+  after?: number; // 30 days of bars: 30 on 1d, 180 on 4h, 720 on 1h
   seed?: number;
 }
 
@@ -174,8 +185,15 @@ export function simulateTrade(
   if (s.openTime[e] !== s.closeTime[k]! + 1) return null; // a gap: the runner's next bar would be missing
   const sg = side === 'long' ? 1 : -1;
   const entryMid = s.open[e]!;
-  const dist = tpl.stopAtrMult * atr0;
+  let dist = tpl.stopAtrMult * atr0;
   let stop = entryMid - sg * dist;
+  if (tpl.roundStop && s.tick) {
+    // buildDraft: entry ∓ ATR × mult in Decimal, a long's stop floored to the tick, a short's raised to it
+    const raw = D(entryMid).minus(D(atr0).mul(tpl.stopAtrMult).mul(sg));
+    const down = floorToStep(raw, s.tick);
+    stop = (sg === 1 || down.eq(raw) ? down : down.plus(s.tick)).toNumber();
+    dist = Math.abs(entryMid - stop);
+  }
   if (stop <= 0) return null;
   let best = entryMid;
   let trailed = false;
@@ -218,6 +236,9 @@ export function simulateTrade(
   return done(s.close[o.lastBar]!, s.closeTime[o.lastBar]!, 'time', s.closeTime[o.lastBar]! + 1);
 }
 
+/** the default draw window, 30 days, in bars of the timeframe */
+export const placeboAfterBars = (tf: Tf): number => Math.round((30 * TF_MS['1d']) / TF_MS[tf]);
+
 /** a stable 32-bit hash, so each symbol's draws do not depend on the order symbols are processed in */
 function hash(str: string): number {
   let h = 2166136261;
@@ -227,10 +248,11 @@ function hash(str: string): number {
 
 export function runPlacebo(o: PlaceboOptions): PlaceboResult {
   const tf = o.tf ?? '1d';
-  const tfMs = tf === '1d' ? 86_400_000 : (() => { throw new Error(`placebo: ${tf} not supported yet`); })();
+  const tfMs = TF_MS[tf];
+  if (!tfMs || tfMs > TF_MS['1d']) throw new Error(`placebo: timeframe ${tf} is not supported`);
   const repeats = o.repeats ?? 1000;
   const before = o.before ?? 0;
-  const after = o.after ?? 30;
+  const after = o.after ?? placeboAfterBars(tf);
   if (before + after < 1) throw new Error('placebo: the draw window is empty');
   // offsets −before..−1 and 1..after, uniformly
   const offset = (u: number) => {

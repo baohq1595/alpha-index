@@ -12,7 +12,7 @@ import numpy as np
 from . import db
 from .daily import benchmark_returns, daily_series
 from .placebo import run_placebo
-from .stats import beta_alpha, block_bootstrap_ci, deflated_sharpe, describe, moments, promotion_gate, sharpe
+from .stats import beta_alpha, block_bootstrap_ci, deflated_sharpe, describe, moments, promotion_gate, sharpe, trial_sharpe_variance
 
 # packages/broker/src/costs.ts backtestExtraBps; the runner's half spread is 2 bps
 EXTRA_BPS = {"perp_core": 5}
@@ -36,7 +36,8 @@ def _num(x) -> float | None:
 
 
 def settings(v: db.Version, tcon, *, start: str | None = None, end: str | None = None, risk_pct: float | None = None,
-             n_trials: int | None = None, placebo: int | None = None, bootstrap: int | None = None, seed: int | None = None) -> dict:
+             n_trials: int | None = None, placebo: int | None = None, bootstrap: int | None = None, seed: int | None = None,
+             trial_sharpes: str | None = None) -> dict:
     """the same rules as export.ts resolveSettings"""
     f = _day(start) if start else v.created_at
     t = _day(end) - 1 if end else ((v.last_closed_at - 60_000) // db.DAY + 1) * db.DAY - 1
@@ -48,7 +49,21 @@ def settings(v: db.Version, tcon, *, start: str | None = None, end: str | None =
         "benchmark": f"{v.venue}:BTCUSDT", "fee_rate": 0.0005 if fee is None else fee,
         "slip_bps": HALF_SPREAD_BPS + EXTRA_BPS.get(v.universe, EXTRA_BPS_DEFAULT),
         "placebo": 1000 if placebo is None else placebo, "bootstrap": 10_000 if bootstrap is None else bootstrap, "seed": 1 if seed is None else seed,
+        "trial_sharpes": "".join((trial_sharpes or "").split()),
     }
+
+
+def parse_sharpes(s: str) -> list[float]:
+    """the --trial-sharpes list (export.ts parseSharpes): comma-separated numbers; empty for none"""
+    if not s:
+        return []
+    out = []
+    for x in s.split(","):
+        v = float(x) if x else math.nan
+        if not math.isfinite(v):
+            raise ValueError(f"--trial-sharpes: '{x}' is not a number")
+        out.append(v)
+    return out
 
 
 def version_report(tcon, mcon, v: db.Version, cfg: dict) -> dict:
@@ -69,18 +84,22 @@ def version_report(tcon, mcon, v: db.Version, cfg: dict) -> dict:
     days, _, ret = daily_series(trades, lambda i, ct: closes(i).get(ct), f, t, cfg["risk_pct"])
     sr = sharpe(ret)
     skew, kurt = moments(ret)
-    dsr = deflated_sharpe(sr, len(ret), skew, kurt, cfg["n_trials"])
+    # V[SR] across trials: the other versions' Sharpes given in the settings plus this version's own
+    trials = parse_sharpes(cfg["trial_sharpes"]) + [sr]
+    var_trials = trial_sharpe_variance(trials) if len(trials) >= 2 else None
+    dsr = deflated_sharpe(sr, len(ret), skew, kurt, cfg["n_trials"], var_trials)
     bench = benchmark_returns(days, lambda ct: closes(cfg["benchmark"]).get(ct))
     alpha = beta_alpha(ret, bench) if len(ret) >= 3 and np.any(bench != 0) else None
 
     placebo = None
     tpl = v.definition.get("exitTemplate") or {}
-    if isinstance(tpl.get("stop"), dict) and v.analysis_version and cfg["placebo"] > 0 and len(trades):
+    if isinstance(tpl.get("stop"), dict) and not tpl.get("targets") and v.analysis_version and cfg["placebo"] > 0 and len(trades):
         template = {
             "stop_atr_mult": tpl["stop"]["atrMult"], "trail_atr_mult": (tpl.get("trail") or {}).get("atrMult"),
-            "atr_key": tpl.get("atrKey") or "atr14",
+            "atr_key": tpl.get("atrKey") or "atr14", "max_hold_bars": tpl.get("maxHoldBars"),
         }
-        placebo = run_placebo(mcon, trades, template, v.analysis_version, f, t, cfg["placebo"], cfg["seed"], cfg["fee_rate"], cfg["slip_bps"])
+        tf = (v.definition.get("timeframes") or ["1d"])[0]  # the family's own timeframe, as export.ts passes it
+        placebo = run_placebo(mcon, trades, template, v.analysis_version, f, t, cfg["placebo"], cfg["seed"], cfg["fee_rate"], cfg["slip_bps"], tf=tf)
 
     gate = promotion_gate(d["n"], d["mean"], d["stdev"], ci["lo"], placebo["percentile"] if placebo else None,
                           alpha["alpha_annual"] if alpha else None, dsr["dsr"], d2["mean"])
@@ -94,6 +113,8 @@ def version_report(tcon, mcon, v: db.Version, cfg: dict) -> dict:
         "daily_days": len(ret), "sharpe_daily": _num(sr), "sharpe_annual": _num(sr * math.sqrt(365)), "skew": _num(skew),
         "kurtosis": _num(kurt), "mean_return": _num(np.mean(ret)), "total_return": _num(np.prod(1 + ret) - 1),
         "dsr": _num(dsr["dsr"]), "dsr_sr0": _num(dsr["sr0"]), "dsr_variance": _num(dsr["variance"]), "dsr_n_trials": cfg["n_trials"],
+        "dsr_variance_source": dsr["variance_source"], "dsr_trial_sharpes": len([x for x in trials if math.isfinite(x)]) if var_trials is not None else 0,
+        "dsr_trial_variance": _num(dsr["trial_variance"]),
         "alpha_daily": _num(a.get("alpha")), "alpha_annual": _num(a.get("alpha_annual")), "beta": _num(a.get("beta")),
         "alpha_se": _num(a.get("se_alpha")), "alpha_t": _num(a.get("t_alpha")), "beta_t": _num(a.get("t_beta")), "alpha_lags": a.get("lags"),
         "placebo_percentile": _num(p.get("percentile")), "placebo_mean_of_means": _num(p.get("mean_of_means")),

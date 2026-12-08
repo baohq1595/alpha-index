@@ -72,6 +72,17 @@ export const TRANSITIONS: Readonly<Record<FamilyStatus, readonly FamilyStatus[]>
   killed: [],
 };
 
+/**
+ * Moves only the kill rules make (design: "live Sharpe < 0.5× backtest → risk halved"): `live → live_half`. The owner
+ * cannot make them; a live family the owner wants smaller goes to `paper` or `paused` (open item 11, Dec 2026).
+ */
+export const KILL_RULE_TRANSITIONS: Readonly<Partial<Record<FamilyStatus, readonly FamilyStatus[]>>> = {
+  live: ['live_half'],
+};
+
+/** the actor name the ledger job's kill-rule moves are recorded under (audit rows) */
+export const KILL_RULE_ACTOR = 'ledger';
+
 export class FamilyTransitionError extends Error {
   readonly code = 'FAMILY_TRANSITION';
   constructor(version: string, from: FamilyStatus, to: FamilyStatus) {
@@ -80,9 +91,25 @@ export class FamilyTransitionError extends Error {
   }
 }
 
+/** Is `from → to` allowed; `killRule` also allows the moves only the kill rules make. */
+export function transitionAllowed(from: FamilyStatus, to: FamilyStatus, killRule = false): boolean {
+  return TRANSITIONS[from].includes(to) || (killRule && (KILL_RULE_TRANSITIONS[from]?.includes(to) ?? false));
+}
+
 export function changeFamilyStatus(repo: SignalRepo, version: string, to: FamilyStatus, actor: string, reason: string, now: number): void {
   const v = repo.version(version);
   if (!v) throw new Error(`unknown family version ${version}`);
-  if (!TRANSITIONS[v.status].includes(to)) throw new FamilyTransitionError(version, v.status, to);
+  if (!transitionAllowed(v.status, to)) throw new FamilyTransitionError(version, v.status, to);
   repo.setStatus(version, to, actor, reason, now);
+}
+
+/**
+ * A status change made by a kill rule (the daily ledger job): every owner-allowed move plus the kill-rule-only ones
+ * (`live → live_half`). Recorded under KILL_RULE_ACTOR with the reasons, like any status change (audit row).
+ */
+export function applyKillRuleStatus(repo: SignalRepo, version: string, to: FamilyStatus, reason: string, now: number): void {
+  const v = repo.version(version);
+  if (!v) throw new Error(`unknown family version ${version}`);
+  if (!transitionAllowed(v.status, to, true)) throw new FamilyTransitionError(version, v.status, to);
+  repo.setStatus(version, to, KILL_RULE_ACTOR, reason, now);
 }

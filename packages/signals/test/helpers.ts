@@ -136,6 +136,29 @@ export function breakoutFamily(version = 'breakout@1.0.0', params = { minBars: 2
   };
 }
 
+/**
+ * trend on 4h bars (test only, not a registered family): long when the 4h close breaks the previous 4h bar's 50-bar
+ * Donchian high, short below its low; trend's exit template (3 ATR(20) stop and trail). For 4h runner and placebo tests.
+ */
+export function trend4hFamily(version = 'trend4h@1.0.0', exitTemplate: SignalFamily<unknown>['exitTemplate'] = { stop: { atrMult: 3 }, atrKey: 'atr20', targets: [], trail: { atrMult: 3 } }): SignalFamily<Record<string, never>> {
+  return {
+    id: 'trend4h', version, description: 'test: trend on 4h bars', universe: 'perp_core', timeframes: ['4h'], analysisVersion: VERSION, params: {}, exitTemplate,
+    evaluate(_s, closed) {
+      const [prev, cur] = closed.frames('4h', 2);
+      const bar = closed.candles('4h', 1)[0];
+      if (!prev || !cur || !bar || cur.closeTime !== closed.t || prev.closeTime !== closed.t - TF_MS['4h']) return null;
+      const hi = prev.values.donchHi50;
+      const lo = prev.values.donchLo50;
+      const atr = cur.values.atr20;
+      if (typeof hi !== 'number' || typeof lo !== 'number' || typeof atr !== 'number' || !(atr > 0)) return null;
+      const close = bar.close.toNumber();
+      if (close > hi) return { side: 'long', reason: 'close_above_50bar_high' };
+      if (close < lo) return { side: 'short', reason: 'close_below_50bar_low' };
+      return null;
+    },
+  };
+}
+
 /** Deliberately leaky: it peeks at the next bar in whatever store is current. The lookahead check must catch it. */
 export function leakyFamily(store: () => MarketRepo): SignalFamily<Record<string, never>> {
   return {

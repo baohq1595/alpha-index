@@ -31,4 +31,24 @@ describe('kill rules', () => {
     expect(r.drawdownP95).toBeLessThan(12);
     expect(killRules({ netR: bad.slice(0, 5), dailyRet: [], ciHigh: 1, reference: ref }).flag).toBeNull(); // too few trades
   });
+  it('implementation shortfall: the median over half the backtest gross edge pauses, after 10 trades', () => {
+    // gross edge 0.12 R → limit 0.06 R. Shortfalls 0.01..0.11 (11 trades): median 0.06, not over the limit
+    const ref = { sharpeDaily: 0, tradeR: [5, -1], grossEdgeR: 0.12 };
+    const steps = Array.from({ length: 11 }, (_, k) => 0.01 * (k + 1));
+    const ok = killRules({ netR: [], dailyRet: [], ciHigh: 1, shortfallR: steps, reference: ref });
+    expect(ok.flag).toBeNull();
+    expect(ok.shortfallMedianR).toBeCloseTo(0.06, 12);
+    expect(ok.shortfallLimitR).toBeCloseTo(0.06, 12);
+    // one more costly fill moves the median to (0.06 + 0.07) / 2 = 0.065 > 0.06: pause
+    const bad = killRules({ netR: [], dailyRet: [], ciHigh: 1, shortfallR: [...steps, 0.5], reference: ref });
+    expect(bad.flag).toBe('pause');
+    expect(bad.shortfallMedianR).toBeCloseTo(0.065, 12);
+    expect(bad.reasons[0]).toMatch(/median implementation shortfall 0\.065 R is over 50% of the backtest's gross edge 0\.120 R/);
+    // fewer than 10 trades, no backtest edge, or a backtest with no gross edge: the rule does not run
+    expect(killRules({ netR: [], dailyRet: [], ciHigh: 1, shortfallR: Array(9).fill(1), reference: ref }).shortfallMedianR).toBeNull();
+    expect(killRules({ netR: [], dailyRet: [], ciHigh: 1, shortfallR: Array(20).fill(1), reference: { sharpeDaily: 0, tradeR: [1] } }).flag).toBeNull();
+    expect(killRules({ netR: [], dailyRet: [], ciHigh: 1, shortfallR: Array(20).fill(1), reference: { ...ref, grossEdgeR: -0.1 } }).flag).toBeNull();
+    // a kill flag still wins over the pause
+    expect(killRules({ netR: [], dailyRet: [], ciHigh: -0.1, shortfallR: [...steps, 0.5], reference: ref }).flag).toBe('kill');
+  });
 });

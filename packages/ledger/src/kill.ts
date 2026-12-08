@@ -1,13 +1,25 @@
 // Kill rules for a family's live (or paper) trades (design F1): checked daily by the ledger job.
 // - upper 95% CI of mean net R below 0 → kill;
 // - daily Sharpe below 0.25× the backtest's → kill; below 0.5× → half size;
-// - drawdown (cumulative net R) beyond the 95th percentile of drawdowns of reshuffled backtest trades → pause.
-// The Sharpe rules wait for MIN_SHARPE_DAYS of daily returns and the drawdown rule for MIN_DD_TRADES trades, so a
-// handful of early trades cannot trip them on noise alone.
-import { percentileSorted, rng, sharpe } from './stats.ts';
+// - drawdown (cumulative net R) beyond the 95th percentile of drawdowns of reshuffled backtest trades → pause;
+// - median implementation shortfall above 50% of the backtest's gross edge → pause.
+// The Sharpe rules wait for MIN_SHARPE_DAYS of daily returns, the drawdown and shortfall rules for MIN_DD_TRADES and
+// MIN_IS_TRADES trades, so a handful of early trades cannot trip them on noise alone.
+//
+// Implementation shortfall (Perold): what executing cost against the decision prices, per trade in R. The decision
+// price of each fill is the mid when the order was decided (the broker's slippage is fill vs that mid; gross PnL is
+// measured mid to mid), so shortfall = (fees in and out + slippage in and out) / risk + the journal's delay cost (the
+// move while the owner's tap was pending). Funding is a holding cost the backtest charges the same way, not execution.
+// Gross edge = the backtest's mean gross R per trade (before every cost). The rule pauses a family whose live execution
+// eats more than half of the edge the backtest found: the same bar as the promotion gate's 2× cost check (mean net R
+// > 0 at 2× costs holds exactly when costs are under half the gross edge), applied to the median live trade.
+import { median, percentileSorted, rng, sharpe } from './stats.ts';
 
 export const MIN_SHARPE_DAYS = 30;
 export const MIN_DD_TRADES = 10;
+export const MIN_IS_TRADES = 10;
+/** the design's "median implementation shortfall > 50% of gross edge" */
+export const IS_EDGE_SHARE = 0.5;
 
 export type KillFlag = 'kill' | 'pause' | 'half';
 
@@ -18,8 +30,10 @@ export interface KillInput {
   dailyRet: readonly number[];
   /** upper bound of the bootstrap 95% CI of mean net R */
   ciHigh: number;
-  /** the latest backtest of the same version: its daily Sharpe and its trades' net R */
-  reference?: { sharpeDaily: number; tradeR: readonly number[] };
+  /** implementation shortfall of the same trades, in R (fees + slippage + delay cost), any order */
+  shortfallR?: readonly number[];
+  /** the latest backtest of the same version: its daily Sharpe, its trades' net R and its mean gross R per trade */
+  reference?: { sharpeDaily: number; tradeR: readonly number[]; grossEdgeR?: number };
   repeats?: number;
   seed?: number;
 }
@@ -33,6 +47,9 @@ export interface KillResult {
   drawdownR: number;
   /** 95th percentile of that drawdown over reshuffled backtest trades of the same count */
   drawdownP95: number | null;
+  /** median implementation shortfall in R, and the limit it is held to (IS_EDGE_SHARE × the backtest's gross edge) */
+  shortfallMedianR: number | null;
+  shortfallLimitR: number | null;
 }
 
 /** worst peak-to-trough fall of the running sum, in R (≥ 0) */
@@ -81,6 +98,17 @@ export function killRules(i: KillInput): KillResult {
     drawdownP95 = reshuffledDrawdownP95(i.reference.tradeR, i.netR.length, i.repeats ?? 1000, i.seed ?? 1);
     if (drawdownR > drawdownP95) { flags.add('pause'); reasons.push(`drawdown ${drawdownR.toFixed(2)} R is beyond the backtest's 95th percentile ${drawdownP95.toFixed(2)} R`); }
   }
+  let shortfallMedianR: number | null = null;
+  let shortfallLimitR: number | null = null;
+  const edge = i.reference?.grossEdgeR;
+  if (i.shortfallR && i.shortfallR.length >= MIN_IS_TRADES && edge !== undefined && edge > 0) {
+    shortfallMedianR = median(i.shortfallR);
+    shortfallLimitR = IS_EDGE_SHARE * edge;
+    if (shortfallMedianR > shortfallLimitR) {
+      flags.add('pause');
+      reasons.push(`median implementation shortfall ${shortfallMedianR.toFixed(3)} R is over ${IS_EDGE_SHARE * 100}% of the backtest's gross edge ${edge.toFixed(3)} R`);
+    }
+  }
   const flag: KillFlag | null = flags.has('kill') ? 'kill' : flags.has('pause') ? 'pause' : flags.has('half') ? 'half' : null;
-  return { flag, reasons, sharpeRatio, drawdownR, drawdownP95 };
+  return { flag, reasons, sharpeRatio, drawdownR, drawdownP95, shortfallMedianR, shortfallLimitR };
 }

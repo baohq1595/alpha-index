@@ -170,7 +170,7 @@ export interface DsrInput {
   /** not excess: a normal has 3 */
   kurtosis: number;
   nTrials: number;
-  /** variance of the Sharpe ratios across the trials, per period; when unknown, the estimator's own variance is used */
+  /** variance of the Sharpe ratios across the trials, per period; floored at (and, when unknown, replaced by) the estimator's own variance */
   varianceOfTrialSharpes?: number;
 }
 
@@ -180,20 +180,40 @@ export interface Dsr {
   /** the variance of trial Sharpes used, and where it came from */
   variance: number;
   varianceSource: 'trials' | 'estimator';
+  /** the across-trial variance that was offered (null: none), even when the estimator floor was used instead */
+  trialVariance: number | null;
 }
 
 /**
  * Deflated Sharpe Ratio (Bailey & López de Prado 2014): the probability that the true Sharpe beats the best of N
  * zero-skill trials, after skew and fat tails. DSR = Φ((SR − SR₀)√(T − 1) / √(1 − γ₃SR + (γ₄ − 1)/4 SR²)).
- * Without the trials' Sharpes (one version per family so far) V is the estimator variance of SR itself,
- * (1 − γ₃SR + (γ₄ − 1)/4 SR²)/(T − 1): the spread pure noise would give a trial of this length.
+ * V is the variance of the Sharpes across the trials (`varianceOfTrialSharpes`, from trialSharpeVariance) floored at
+ * the estimator variance of SR itself, (1 − γ₃SR + (γ₄ − 1)/4 SR²)/(T − 1): the spread pure noise would give a trial
+ * of this length. Without the trials' Sharpes (one version so far) the floor is all there is.
+ *
+ * Why the floor (the design is silent): n_trials counts every variant tried, most of which have no stored Sharpe, while
+ * the observed versions are few and often near copies (trend@1.1.0 adds a gate to trend@1.0.0 and shares most trades).
+ * Two near-identical Sharpes give a variance near zero, SR₀ near zero, and a DSR higher than with no trial data at all.
+ * The floor keeps the deflation at least as strict as before; a wider spread across trials deflates more.
  */
 export function deflatedSharpe(i: DsrInput): Dsr {
   const term = srVarianceTerm(i.sr, i.skew, i.kurtosis);
-  const fromTrials = i.varianceOfTrialSharpes !== undefined;
-  const variance = fromTrials ? i.varianceOfTrialSharpes! : term / (i.T - 1);
+  const estimator = term / (i.T - 1);
+  const trial = i.varianceOfTrialSharpes;
+  const fromTrials = trial !== undefined && Number.isFinite(trial) && trial >= estimator;
+  const variance = fromTrials ? trial : estimator;
   const sr0 = expectedMaxSharpe(i.nTrials, variance);
-  return { dsr: phi(((i.sr - sr0) * Math.sqrt(i.T - 1)) / Math.sqrt(term)), sr0, variance, varianceSource: fromTrials ? 'trials' : 'estimator' };
+  return {
+    dsr: phi(((i.sr - sr0) * Math.sqrt(i.T - 1)) / Math.sqrt(term)), sr0, variance, varianceSource: fromTrials ? 'trials' : 'estimator',
+    trialVariance: trial !== undefined && Number.isFinite(trial) ? trial : null,
+  };
+}
+
+/** V[SR] across trials: the sample variance (n − 1) of the trials' daily Sharpes; undefined with fewer than two */
+export function trialSharpeVariance(sharpes: readonly number[]): number | undefined {
+  const xs = sharpes.filter(Number.isFinite);
+  if (xs.length < 2) return undefined;
+  return stdev(xs) ** 2;
 }
 
 export interface Alpha {

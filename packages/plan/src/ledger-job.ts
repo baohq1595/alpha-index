@@ -1,17 +1,19 @@
 // The daily ledger job (WP-18; design: Ledger stats at 00:10 UTC): per family version, the statistics, promotion gate
 // and kill rules on this database's closed trades (paper.db or live.db, never mixed), stored in family_stats.
-// Kill flags act only on live statuses (a live family that trips a rule is paused or killed); on paper they are
-// shown, not acted on, so a bad paper run is reported rather than silently stopped. `/scorecard` and the Ledger
+// Kill flags act only on live statuses: kill → killed, pause → paused, half → live_half (a `live` family only; a
+// `live_half` one already trades at half risk). Each move writes its audit row and alerts the owner. On paper the
+// flags are shown, not acted on, so a bad paper run is reported rather than silently stopped. `/scorecard` and the Ledger
 // screen read the stored rows.
-import { AppError, type InstrumentId, type Logger } from '@alpha/core';
+import { AppError, type InstrumentId, type Logger, type OutboundMessage } from '@alpha/core';
 import { ALL_VENUES, type FamilyStatsRow, type FamilyStatus, type LedgerRepo, type MarketRepo, type SignalRepo } from '@alpha/db';
 import type { BrokerStore, TradeRow } from '@alpha/broker';
-import { changeFamilyStatus, type SignalFamily } from '@alpha/signals';
+import { applyKillRuleStatus, changeFamilyStatus, type SignalFamily } from '@alpha/signals';
 import { DAY, familyReport, killRules, type FamilyReport, type KillResult, type ReportTrade } from '@alpha/ledger';
 import { escapeHtml } from '@alpha/notify';
 import { tradeInstrument } from './context.ts';
 
-export interface BacktestReference { sharpeDaily: number; tradeR: number[]; source: string }
+/** the latest backtest of a version: daily Sharpe, trades' net R, mean gross R per trade (the shortfall rule's edge) */
+export interface BacktestReference { sharpeDaily: number; tradeR: number[]; grossEdgeR?: number; source: string }
 
 export interface LedgerJobOptions {
   market: MarketRepo;
@@ -25,17 +27,33 @@ export interface LedgerJobOptions {
   benchmark: InstrumentId;
   /** the benchmark of a venue's own rows (BTC on that venue); default `benchmark` */
   benchmarkOf?: (venue: string) => InstrumentId;
-  /** the latest backtest of a version, for the Sharpe and drawdown kill rules */
+  /** the latest backtest of a version: the Sharpe, drawdown and shortfall kill rules, and V[SR] across the family's versions */
   reference?: (familyVersion: string) => BacktestReference | undefined;
   placeboRepeats?: number;
   bootstrapResamples?: number;
   log?: Logger;
+  /** the owner's alert for every status change a kill rule makes (the server's alert queue) */
+  notify?: (m: OutboundMessage) => void;
 }
 
 /** `row`, `report` and `kill` are every venue together; `venues` has one stats row per venue the version traded on. */
 export interface LedgerJobRow { familyVersionId: string; status: FamilyStatus; row: FamilyStatsRow; report: FamilyReport; kill: KillResult; action: FamilyStatus | null; venues: FamilyStatsRow[] }
 
 const LIVE: ReadonlySet<FamilyStatus> = new Set(['live', 'live_half']);
+
+/** what a kill flag does to a family in `status` (null: nothing; paper and research flags are shown only) */
+export function killAction(status: FamilyStatus, flag: KillResult['flag']): FamilyStatus | null {
+  if (!LIVE.has(status) || !flag) return null;
+  if (flag === 'kill') return 'killed';
+  if (flag === 'pause') return 'paused';
+  return status === 'live' ? 'live_half' : null; // half: live_half already trades at half risk
+}
+
+const ACTION_WORDS: Partial<Record<FamilyStatus, string>> = {
+  killed: 'This version is off for good; open trades keep their stops and exits.',
+  paused: 'No new trades; open trades are managed. Review it before moving it back to live_half.',
+  live_half: 'New trades now take half the normal risk (the family multiplier). Open trades are unchanged.',
+};
 
 /** A closed trade as the ledger statistics read it (the same terms the backtest runner reports). */
 export function reportTrade(t: TradeRow, signalAt: number): ReportTrade | null {
@@ -50,6 +68,8 @@ export function reportTrade(t: TradeRow, signalAt: number): ReportTrade | null {
     instrument: tradeInstrument(t), side: t.side, openedAt: t.openedAt, closedAt: t.closedAt, signalAt: signalAt || t.openedAt,
     entry: t.avgEntry.toNumber(), exit: t.avgExit.toNumber(), qty: t.qty.toNumber(), riskAmount: risk.toNumber(), netR: t.netR,
     costR: { funding: funding.div(risk).toNumber() }, netR2x: t.grossPnl.minus(total2x).div(risk).toNumber(),
+    // implementation shortfall: execution against the decision mids (slippage) plus fees, plus the wait for a tap
+    shortfallR: z(t.feeEntry).plus(z(t.feeExit)).plus(z(t.slipEntry)).plus(z(t.slipExit)).div(risk).toNumber() + (t.delayCostR ?? 0),
   };
 }
 
@@ -65,17 +85,24 @@ export function runLedgerJob(o: LedgerJobOptions): LedgerJobRow[] {
     if (!closed.length) continue;
     const fam = o.families.find((f) => f.version === v.id);
     const ref = o.reference?.(v.id);
+    // V[SR] across trials: the backtest daily Sharpes of the family's versions that have one, this version's included
+    const trialSharpes = o.reference ? o.signals.versions().filter((x) => x.familyId === v.familyId)
+      .map((x) => (x.id === v.id ? ref : o.reference!(x.id))?.sharpeDaily).filter((x): x is number => typeof x === 'number' && Number.isFinite(x)) : [];
     // every venue together (the row the kill rules act on), then one row per venue (WP-45: the gate per venue)
-    const all = statsRow(o, v.id, v.familyId, ALL_VENUES, closed.map((c) => c.r), fam, ref, asOfDay, o.benchmark);
+    const all = statsRow(o, v.id, v.familyId, ALL_VENUES, closed.map((c) => c.r), fam, ref, trialSharpes, asOfDay, o.benchmark);
     const venues = [...new Set(closed.map((c) => c.venue))].sort().map((venue) =>
-      statsRow(o, v.id, v.familyId, venue, closed.filter((c) => c.venue === venue).map((c) => c.r), fam, ref, asOfDay, o.benchmarkOf?.(venue) ?? o.benchmark).row);
+      statsRow(o, v.id, v.familyId, venue, closed.filter((c) => c.venue === venue).map((c) => c.r), fam, ref, trialSharpes, asOfDay, o.benchmarkOf?.(venue) ?? o.benchmark).row);
     o.ledger.upsertStats(all.row);
     for (const row of venues) o.ledger.upsertStats(row);
-    let action: FamilyStatus | null = null;
-    if (LIVE.has(v.status) && (all.kill.flag === 'kill' || all.kill.flag === 'pause')) {
-      action = all.kill.flag === 'kill' ? 'killed' : 'paused';
-      changeFamilyStatus(o.signals, v.id, action, 'ledger', all.kill.reasons.join('; '), o.now);
-      o.log?.warn({ family: v.id, to: action, reasons: all.kill.reasons }, 'ledger: kill rule acted');
+    const action = killAction(v.status, all.kill.flag);
+    if (action) {
+      const reasons = all.kill.reasons.join('; ');
+      applyKillRuleStatus(o.signals, v.id, action, reasons, o.now);
+      o.log?.warn({ family: v.id, from: v.status, to: action, reasons: all.kill.reasons }, 'ledger: kill rule acted');
+      o.notify?.({
+        html: `<b>Kill rule: ${escapeHtml(v.id)} ${v.status} → ${action}</b>\n${escapeHtml(reasons)}\n${ACTION_WORDS[action]}`,
+        severity: 'high', key: `family_status:${v.id}:${action}`, audience: 'owner',
+      });
     }
     out.push({ familyVersionId: v.id, status: v.status, row: all.row, report: all.report, kill: all.kill, action, venues });
   }
@@ -86,26 +113,27 @@ export function runLedgerJob(o: LedgerJobOptions): LedgerJobRow[] {
 /** The statistics, gate and kill rules of one family version on a set of its closed trades. */
 function statsRow(
   o: LedgerJobOptions, versionId: string, familyId: string, venue: string, trades: ReportTrade[], fam: SignalFamily<unknown> | undefined,
-  ref: BacktestReference | undefined, asOfDay: number, benchmark: InstrumentId,
+  ref: BacktestReference | undefined, trialSharpes: number[], asOfDay: number, benchmark: InstrumentId,
 ): { row: FamilyStatsRow; report: FamilyReport; kill: KillResult } {
   const tpl = fam?.exitTemplate;
-  const daily = fam?.timeframes[0] === '1d' && tpl && typeof tpl.stop === 'object';
   const from = Math.floor(Math.min(...trades.map((t) => t.openedAt)) / DAY) * DAY;
   const report = familyReport({
     trades, market: o.market, from, to: o.now, riskPct: o.riskPct, nTrials: o.signals.nTrials(familyId), benchmark,
-    bootstrap: { resamples: o.bootstrapResamples ?? 2000, seed: 1 }, keepReturns: true,
-    // the placebo simulator replays daily families with an ATR stop (open item: other timeframes)
-    ...(daily && fam && typeof tpl.stop === 'object' ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14', ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}) }, analysisVersion: fam.analysisVersion, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
+    bootstrap: { resamples: o.bootstrapResamples ?? 2000, seed: 1 }, keepReturns: true, trialSharpes: { sharpes: trialSharpes, includeOwn: false },
+    // the placebo simulator replays families with an ATR stop and no targets on their own timeframe; the desk's cards
+    // round the stop to the tick (buildDraft), so the simulator does too
+    ...(fam && tpl && typeof tpl.stop === 'object' && !tpl.targets.length ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14', roundStop: true, ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}) }, analysisVersion: fam.analysisVersion, tf: fam.timeframes[0]!, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
   });
   const sorted = [...trades].sort((a, b) => a.closedAt - b.closedAt);
   const dailyRet = report.daily.returns ?? [];
-  const kill = killRules({ netR: sorted.map((t) => t.netR), dailyRet, ciHigh: report.ci.hi, ...(ref ? { reference: ref } : {}) });
+  const shortfallR = trades.map((t) => t.shortfallR).filter((x): x is number => x !== undefined && Number.isFinite(x));
+  const kill = killRules({ netR: sorted.map((t) => t.netR), dailyRet, ciHigh: report.ci.hi, shortfallR, ...(ref ? { reference: ref } : {}) });
   const row: FamilyStatsRow = {
     familyVersionId: versionId, venue, asOfDay, n: report.describe.n, meanR: report.describe.mean, medianR: report.describe.median,
     trimmedMeanR: report.describe.trimmedMean10, winRate: report.describe.winRate, ciLow: report.ci.lo, ciHigh: report.ci.hi,
     placeboPctile: report.placebo?.percentile ?? null, betaAlphaAnn: report.alpha?.alphaAnnual ?? null, betaAlphaT: report.alpha?.tAlpha ?? null,
     dsr: report.dsr.dsr, meanR2xCost: report.costs2x.describe.mean, sharpeLive: report.daily.sharpe, gatePass: report.gate.pass, killFlag: kill.flag,
-    detail: { gate: report.gate, kill, nTrials: report.dsr.nTrials, days: report.daily.days, reference: ref ? { sharpeDaily: ref.sharpeDaily, trades: ref.tradeR.length, source: ref.source } : null },
+    detail: { gate: report.gate, kill, nTrials: report.dsr.nTrials, dsrVariance: { source: report.dsr.varianceSource, trialSharpes: report.dsr.trialSharpes, trialVariance: report.dsr.trialVariance }, days: report.daily.days, reference: ref ? { sharpeDaily: ref.sharpeDaily, trades: ref.tradeR.length, grossEdgeR: ref.grossEdgeR ?? null, source: ref.source } : null },
   };
   return { row, report, kill };
 }

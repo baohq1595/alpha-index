@@ -878,7 +878,7 @@ export function createRuntime(cfg: Config, deps: {
 
   /**
    * The latest backtest of a family version under DATA_DIR/backtests (folders `<family>_<version>_<from>_<to>_<run time>`):
-   * its daily Sharpe and its trades' net R, the reference for the Sharpe and drawdown kill rules. Runs without a
+   * its daily Sharpe, its trades' net R and mean gross R, the reference for the Sharpe, drawdown and shortfall kill rules. Runs without a
    * summary (stopped runs) are skipped.
    */
   function backtestReference(version: string): BacktestReference | undefined {
@@ -889,10 +889,14 @@ export function createRuntime(cfg: Config, deps: {
       try {
         const sum = JSON.parse(readFileSync(join(dir, run, 'summary.json'), 'utf8')) as { stats?: { daily?: { sharpe?: number } } };
         const csv = readFileSync(join(dir, run, 'trades.csv'), 'utf8').trim().split('\n');
-        const col = csv[0]!.split(',').indexOf('net_r');
-        const tradeR = csv.slice(1).map((l) => Number(l.split(',')[col])).filter(Number.isFinite);
+        const head = csv[0]!.split(',');
+        const column = (name: string) => { const c = head.indexOf(name); return c < 0 ? [] : csv.slice(1).map((l) => Number(l.split(',')[c])).filter(Number.isFinite); };
+        const tradeR = column('net_r');
+        const gross = column('gross_r'); // the implementation-shortfall rule's gross edge
         const sharpeDaily = sum.stats?.daily?.sharpe;
-        if (typeof sharpeDaily === 'number' && tradeR.length) return { sharpeDaily, tradeR, source: run };
+        if (typeof sharpeDaily === 'number' && tradeR.length) {
+          return { sharpeDaily, tradeR, ...(gross.length ? { grossEdgeR: gross.reduce((a, b) => a + b, 0) / gross.length } : {}), source: run };
+        }
       } catch (err) {
         log.warn({ run, err: (err as Error).message }, 'ledger: unreadable backtest run');
       }
@@ -1034,6 +1038,7 @@ export function createRuntime(cfg: Config, deps: {
       runLedgerJob({
         market, store: d.store, ledger, signals, families, now, riskPct: trading.riskConfig().config.baseRiskPct,
         benchmark: benchmarkOf(d.venue), benchmarkOf, reference: backtestReference, log,
+        notify: (m) => void alerts?.push(m),
       });
     });
     ledgerDay = day;
