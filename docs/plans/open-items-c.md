@@ -97,7 +97,7 @@ flag is what fixes the reading.
   Hyperliquid's ~20-level `l2Book` is flagged by the same rule.
 - New `storeDepthSample(market, instrument, book)` replaces the three copies of "depthStats + insert" in the server
   and the one in `tools/render-cost`.
-- **Market migration `0009_depth_capped.sql`** (coordinator: renumber; there is no 0008 here): `depth_samples` gains
+- **Market migration `0010_depth_capped.sql`** (coordinator: renumber; there is no 0008 here): `depth_samples` gains
   `depth_1pct_capped`, `depth_2pct_capped` (INTEGER, default 0). `MarketRepo.insertDepthSample(…, capped?)` and
   `depthAt` → `depth1PctCapped`, `depth2PctCapped`.
 - Snapshot: the liquidity block carries `depth1PctCapped: true` / `depth2PctCapped: true` only when set (an uncapped
@@ -108,7 +108,7 @@ flag is what fixes the reading.
 - `packages/db/test/db.test.ts`: the migration tests compare `user_version` with the last file's number instead of the
   file count, so a numbering gap (as here, until the merge) does not fail them.
 
-**Files.** `packages/db/migrations/market/0009_depth_capped.sql` (new), `packages/db/src/market-repo.ts`,
+**Files.** `packages/db/migrations/market/0010_depth_capped.sql` (new), `packages/db/src/market-repo.ts`,
 `apps/server/src/{depth,runtime}.ts` (shared: server wiring), `packages/snapshot/src/{types,build,render}.ts`,
 `tools/render-cost/src/cli.ts`; tests `apps/server/test/depth.test.ts` (+ fixture
 `apps/server/test/fixtures/btcusdt-depth-1000.json`, the recorded book), `packages/snapshot/test/snapshot.test.ts`,

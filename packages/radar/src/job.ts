@@ -34,6 +34,11 @@ export interface RadarJobOptions {
   feeRate: (venue: string, t: number) => number;
   /** members fetched in parallel (4) */
   concurrency?: number;
+  /**
+   * AR-5: long and short liquidations (USD) of an instrument in [from, to), as known at t; null when the collector
+   * did not cover the whole window (or does not run), which the Flush label reads as unknown, not zero
+   */
+  liquidations?: (i: InstrumentId, from: number, to: number, t: number) => { longUsd: number; shortUsd: number } | null;
 }
 
 async function forEachLimit<T>(items: T[], n: number, fn: (t: T) => Promise<void>): Promise<void> {
@@ -194,7 +199,7 @@ export class RadarJob {
       const cost = roundTripCostBps(f);
       const features = { ...f.features, mcap_usd: f.mcapUsd, oi_chg_24h_pct: f.oiChgPct24h, oi_usd: f.oiUsd, funding_8h: f.funding8h,
         spread_bps: f.spreadBps, depth2_usd: f.depth2PctUsd, turnover_mcap: tr, cost_bps: cost, floors_ok: failures.length ? 0 : 1,
-        listing_age_days: f.listingAgeDays, high: f.high ?? null };
+        listing_age_days: f.listingAgeDays, high: f.high ?? null, liq_long_1h_usd: f.liqLong1hUsd, liq_short_1h_usd: f.liqShort1hUsd ?? null };
       // final_at = when the radar knew it: the run just after the close (OI, funding and depth are sampled then)
       if (this.o.repo.insertFrame({ instrument: f.instrument as InstrumentId, tf, closeTime, version: RADAR_FEATURES_VERSION, features, finalAt: now })) res.frames++;
       const trig = failures.length ? null : trigger(f, this.c);
@@ -243,10 +248,13 @@ export class RadarJob {
     const depthOk = depth && now - depth.ts <= this.c.floors.depthMaxAgeMs;
     const cap = this.o.repo.marketCapAt(inst.id, now, this.c.band.capMaxAgeMs);
     const lst = this.o.listing(inst, closeTime);
+    // liquidations in the hour before the close (plan §2 liq_1h), on 1d closes too
+    const liq = shortable ? this.o.liquidations?.(inst.id, closeTime + 1 - H, closeTime + 1, now) ?? null : null;
     return {
       instrument: inst.id, canonical: inst.canonical, tf, closeTime, features: r.features, shortable, isAlpha: false,
       mcapUsd: cap ? Number(cap.mcapUsd) : null, oiChgPct24h: oiChg, oiUsd: oiNow ? oiNow.oiUsd.toNumber() : null,
-      funding8h: fundingRow ? fundingRow.rate.toNumber() * (8 / fundingRow.intervalH) : null, liqLong1hUsd: null,
+      funding8h: fundingRow ? fundingRow.rate.toNumber() * (8 / fundingRow.intervalH) : null,
+      liqLong1hUsd: liq ? liq.longUsd : null, liqShort1hUsd: liq ? liq.shortUsd : null,
       listingAgeDays: lst.listingAgeDays, delistNotice: lst.delistNotice,
       spreadBps: depthOk ? depth.spreadBps : null, depth2PctUsd: depthOk ? Number(depth.depth2PctUsd) : null,
       feeRate: this.o.feeRate(venue, closeTime), high: last.high.toNumber(),

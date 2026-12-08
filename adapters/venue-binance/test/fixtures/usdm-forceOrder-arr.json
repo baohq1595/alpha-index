@@ -1,0 +1,662 @@
+[
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699318154,
+"o": {
+"s": "POWERUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "2139",
+"p": "0.1386900",
+"ap": "0.1354145",
+"X": "FILLED",
+"l": "1245",
+"z": "2139",
+"T": 1796699317141,
+"ps": "POWERUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699321178,
+"o": {
+"s": "BLESSUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "4750",
+"p": "0.0200580",
+"ap": "0.0203976",
+"X": "FILLED",
+"l": "1438",
+"z": "4750",
+"T": 1796699320171,
+"ps": "BLESSUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699322210,
+"o": {
+"s": "STRKUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "14444.3",
+"p": "0.0615400",
+"ap": "0.0610000",
+"X": "FILLED",
+"l": "14353.2",
+"z": "14444.3",
+"T": 1796699321202,
+"ps": "STRKUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699326104,
+"o": {
+"s": "POWERUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "12558",
+"p": "0.1388900",
+"ap": "0.1357291",
+"X": "FILLED",
+"l": "691",
+"z": "12558",
+"T": 1796699325235,
+"ps": "POWERUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699326222,
+"o": {
+"s": "STRKUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "3302.0",
+"p": "0.0617300",
+"ap": "0.0611700",
+"X": "FILLED",
+"l": "211.0",
+"z": "3302.0",
+"T": 1796699325217,
+"ps": "STRKUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699327261,
+"o": {
+"s": "MOVRUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "65.86",
+"p": "0.626700",
+"ap": "0.599883",
+"X": "FILLED",
+"l": "55.19",
+"z": "65.86",
+"T": 1796699326252,
+"ps": "MOVRUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699327694,
+"o": {
+"s": "POWERUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "6760",
+"p": "0.1389592",
+"ap": "0.1356138",
+"X": "FILLED",
+"l": "4270",
+"z": "6760",
+"T": 1796699326686,
+"ps": "POWERUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699329114,
+"o": {
+"s": "POWERUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "1458",
+"p": "0.1389200",
+"ap": "0.1362205",
+"X": "FILLED",
+"l": "78",
+"z": "1458",
+"T": 1796699328205,
+"ps": "POWERUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699329114,
+"o": {
+"s": "BTWUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "6476",
+"p": "2.3456000",
+"ap": "2.2392309",
+"X": "FILLED",
+"l": "587",
+"z": "6476",
+"T": 1796699328106,
+"ps": "BTWUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699330587,
+"o": {
+"s": "POWERUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "15803",
+"p": "0.1391900",
+"ap": "0.1360530",
+"X": "FILLED",
+"l": "3618",
+"z": "15803",
+"T": 1796699329715,
+"ps": "POWERUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699331566,
+"o": {
+"s": "TSLLUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "0.68",
+"p": "9.08051",
+"ap": "8.86800",
+"X": "FILLED",
+"l": "0.68",
+"z": "0.68",
+"T": 1796699330556,
+"ps": "TSLLUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699331566,
+"o": {
+"s": "GPROUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "12.00",
+"p": "0.51302",
+"ap": "0.50100",
+"X": "FILLED",
+"l": "12.00",
+"z": "12.00",
+"T": 1796699330556,
+"ps": "GPROUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699331566,
+"o": {
+"s": "CYPHUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "3.93",
+"p": "1.56300",
+"ap": "1.52678",
+"X": "FILLED",
+"l": "3.09",
+"z": "3.93",
+"T": 1796699330556,
+"ps": "CYPHUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699331566,
+"o": {
+"s": "SNXXUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "0.35",
+"p": "17.53232",
+"ap": "17.27500",
+"X": "FILLED",
+"l": "0.35",
+"z": "0.35",
+"T": 1796699330556,
+"ps": "SNXXUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699331613,
+"o": {
+"s": "POWERUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "1625",
+"p": "0.1394000",
+"ap": "0.1358527",
+"X": "FILLED",
+"l": "454",
+"z": "1625",
+"T": 1796699330607,
+"ps": "POWERUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699334444,
+"o": {
+"s": "ETHUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "0.187",
+"p": "1432.61",
+"ap": "1426.07",
+"X": "FILLED",
+"l": "0.187",
+"z": "0.187",
+"T": 1796699333439,
+"ps": "ETHUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699338194,
+"o": {
+"s": "MOVRUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "10.49",
+"p": "0.633700",
+"ap": "0.605200",
+"X": "FILLED",
+"l": "10.49",
+"z": "10.49",
+"T": 1796699337190,
+"ps": "MOVRUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699346109,
+"o": {
+"s": "MOVRUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "10.02",
+"p": "0.646000",
+"ap": "0.619600",
+"X": "FILLED",
+"l": "10.02",
+"z": "10.02",
+"T": 1796699345104,
+"ps": "MOVRUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699348095,
+"o": {
+"s": "BLESSUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "28620",
+"p": "0.0199250",
+"ap": "0.0202178",
+"X": "FILLED",
+"l": "1600",
+"z": "28620",
+"T": 1796699347090,
+"ps": "BLESSUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699353132,
+"o": {
+"s": "BLESSUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "3709",
+"p": "0.0198650",
+"ap": "0.0202139",
+"X": "FILLED",
+"l": "70",
+"z": "3709",
+"T": 1796699352192,
+"ps": "BLESSUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699357084,
+"o": {
+"s": "BLESSUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "2734",
+"p": "0.0197840",
+"ap": "0.0201966",
+"X": "FILLED",
+"l": "975",
+"z": "2734",
+"T": 1796699356078,
+"ps": "BLESSUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699359109,
+"o": {
+"s": "BLESSUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "66020",
+"p": "0.0197600",
+"ap": "0.0202418",
+"X": "FILLED",
+"l": "6414",
+"z": "66020",
+"T": 1796699358158,
+"ps": "BLESSUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699363228,
+"o": {
+"s": "BTCUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "0.020",
+"p": "46409.40",
+"ap": "46565.80",
+"X": "FILLED",
+"l": "0.020",
+"z": "0.020",
+"T": 1796699362222,
+"ps": "BTCUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699363229,
+"o": {
+"s": "POWERUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "2000",
+"p": "0.1390000",
+"ap": "0.1356013",
+"X": "FILLED",
+"l": "798",
+"z": "2000",
+"T": 1796699362222,
+"ps": "POWERUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699363229,
+"o": {
+"s": "ZECUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "1.000",
+"p": "749.59",
+"ap": "756.91",
+"X": "FILLED",
+"l": "0.044",
+"z": "1.000",
+"T": 1796699362222,
+"ps": "ZECUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699363229,
+"o": {
+"s": "FIGHTUSDT",
+"S": "BUY",
+"o": "LIMIT",
+"f": "IOC",
+"q": "10000",
+"p": "0.0229480",
+"ap": "0.0224129",
+"X": "FILLED",
+"l": "5116",
+"z": "10000",
+"T": 1796699362222,
+"ps": "FIGHTUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699367095,
+"o": {
+"s": "ZETAUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "1619",
+"p": "0.050060",
+"ap": "0.050830",
+"X": "FILLED",
+"l": "942",
+"z": "1619",
+"T": 1796699366087,
+"ps": "ZETAUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699369088,
+"o": {
+"s": "FFUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "1402",
+"p": "0.0496000",
+"ap": "0.0508143",
+"X": "FILLED",
+"l": "358",
+"z": "1402",
+"T": 1796699368081,
+"ps": "FFUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699370077,
+"o": {
+"s": "BTCUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "0.050",
+"p": "46369.20",
+"ap": "46540.60",
+"X": "FILLED",
+"l": "0.050",
+"z": "0.050",
+"T": 1796699369072,
+"ps": "BTCUSDT",
+"st": 1
+}
+}
+},
+{
+"stream": "!forceOrder@arr",
+"data": {
+"e": "forceOrder",
+"E": 1796699370179,
+"o": {
+"s": "CUSDT",
+"S": "SELL",
+"o": "LIMIT",
+"f": "IOC",
+"q": "7456",
+"p": "0.0480900",
+"ap": "0.0488167",
+"X": "FILLED",
+"l": "2442",
+"z": "7456",
+"T": 1796699369176,
+"ps": "CUSDT",
+"st": 1
+}
+}
+}
+]

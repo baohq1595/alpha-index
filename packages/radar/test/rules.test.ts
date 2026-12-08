@@ -52,6 +52,7 @@ describe('labels (attention@1.0.0)', () => {
   it('flush: coin OI down 8%+ and price down', () => {
     expect(label(facts({ oiChgPct24h: -9 }, { ...spike, chg_pct: -4, trades_x: 3 }), false)).toBe('flush');
     expect(label(facts({ oiChgPct24h: -9, liqLong1hUsd: 0 }, { ...spike, chg_pct: -4, trades_x: 3 }), false)).toBe('unusual_volume');
+    expect(label(facts({ oiChgPct24h: -9, liqLong1hUsd: 40_000 }, { ...spike, chg_pct: -4, trades_x: 3 }), false)).toBe('flush');
   });
   it('blow-off needs a big up move, buyers, OI up and funding or a wick', () => {
     const base = { ...spike, move_atr: 3.5, taker_share: 0.65, trades_x: 3 };

@@ -30,6 +30,10 @@ export interface AlphaToken {
   marketCapUsd: Decimal | null;
   volume24hUsd: Decimal | null;
   holders: number | null;
+  /** trades in the last 24 h on Alpha (AR-5 snapshots); absent when the venue does not give it */
+  trades24h?: number | null;
+  /** the venue's `listingCex` flag as given (noisy, recorded for history only; see spike S4) */
+  listingCex?: boolean | null;
 }
 
 export interface AlphaTicker {

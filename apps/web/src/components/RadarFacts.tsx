@@ -84,6 +84,11 @@ export function RadarFacts({ instrument, epoch, onOpenTicket }: Props) {
           <Row k="Price move" v={`${signedPct(n('chg_pct'), 1)} · ${atr(n('move_atr'))}`} />
           <Row k="Coin open interest, 24 h" v={signedPct(n('oi_chg_24h_pct'), 1)} hint="in coins, not USD: new positions, not price" />
           <Row k="Funding per 8 h" v={fundingPct(n('funding_8h'))} />
+          <Row
+            k="Liquidations, last hour (long · short)"
+            v={n('liq_long_1h_usd') === null ? 'unknown' : `${usdShort(n('liq_long_1h_usd'))} · ${usdShort(n('liq_short_1h_usd'))}`}
+            hint="forced closes from the venue's live stream, a lower bound (one print per coin per second); unknown when the collector missed part of the hour"
+          />
           <Row k="Market cap · 24h volume" v={`${usdShort(n('mcap_usd'))} · ${usdShort(n('qv_24h'))}`} />
           <Row k="Turnover (24h vol / cap)" v={n('turnover_mcap') === null ? '—' : `${(n('turnover_mcap')! * 100).toFixed(0)}%`} />
           <Row k="Spread · ±2% depth" v={`${n('spread_bps') === null ? '—' : `${n('spread_bps')!.toFixed(1)} bp`} · ${usdShort(n('depth2_usd'))}`} />

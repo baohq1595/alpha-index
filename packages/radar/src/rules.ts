@@ -19,8 +19,10 @@ export interface RadarFacts {
   oiUsd: number | null;
   /** last funding, per 8 h, signed (positive = longs pay) */
   funding8h: number | null;
-  /** long liquidations over the last hour, USD; null = not collected (AR-5) */
+  /** long liquidations over the hour before the close, USD (a lower bound: the stream is sampled); null = unknown */
   liqLong1hUsd: number | null;
+  /** short liquidations over the same hour, USD; shown with the facts, no rule reads it */
+  liqShort1hUsd?: number | null;
   listingAgeDays: number | null;
   delistNotice: boolean;
   spreadBps: number | null;
@@ -92,7 +94,8 @@ export function label(f: RadarFacts, turnoverTopQuintile: boolean, c: RadarConfi
   // thin or possibly manipulated: big prints without more traders, or a spike on a coin nobody can short
   if ((x.avg_trade_x !== null && x.avg_trade_x >= L.pumpRisk.avgTradeX && x.trades_x !== null && x.trades_x < L.pumpRisk.tradesXBelow)
     || (!f.shortable && rvol >= L.pumpRisk.unshortableRvol)) return 'pump_risk';
-  // forced sellers out: coin OI down 8%+, price down, long liquidations (unknown until AR-5 collects them: not required)
+  // forced sellers out: coin OI down 8%+, price down, long liquidations (when the AR-5 collector covered the hour;
+  // unknown, as before AR-5 or across a stream gap, does not block the label)
   if (f.oiChgPct24h !== null && f.oiChgPct24h <= L.flush.oiChgPct && (x.chg_pct ?? 0) < 0 && (f.liqLong1hUsd === null || f.liqLong1hUsd > 0)) return 'flush';
   if (x.move_atr !== null && x.move_atr >= L.blowOff.moveAtr && (x.taker_share ?? 0) >= L.blowOff.takerShare && oiUp
     && ((f.funding8h ?? 0) >= L.blowOff.funding8h || (x.upper_wick ?? 0) >= L.blowOff.upperWick)) return 'blow_off';
