@@ -1,14 +1,16 @@
 """Placebo baseline (definition: docs/PROGRESS.md, "Family statistics (WP-18 core)"; packages/ledger/src/placebo.ts).
 
-For each real trade, an entry 1-30 daily bars after its signal on the same symbol and side, run under the family's exit
-template and the backtest costs; repeated (1,000 by default); the real mean's percentile among the repeat means.
+For each real trade, an entry 1-30 days after its signal (in bars of the family's timeframe: 30 on 1d, 180 on 4h, 720
+on 1h) on the same symbol and side, run under the family's exit template and the backtest costs; repeated (1,000 by
+default); the real mean's percentile among the repeat means.
 The draws come from the ledger's generator (seed XOR fnv1a(symbol) per symbol), so the sidecar draws the same bars.
 
 Exit rules (the backtest runner's): entry at the open after the signal close, stop at entry -/+ stopMult x ATR(signal);
 each bar: the stop reached -> the first hourly bar that reached it fills at the stop, or at its open if it gapped
-(no hourly bars -> the daily bar); last bar of a symbol that stops trading -> exit at its close; at the close the best
-close ratchets and trail = best -/+ trailMult x ATR(close): a trail through the close exits there, else it becomes the
-stop; end of the window -> exit at the last close. Costs: taker fee both sides, slippage per side, funding
+(no hourly bars -> the bar itself); last bar of a symbol that stops trading -> exit at its close; with maxHoldBars = n,
+exit at the close of the n-th bar counting the entry bar; at the close the best close ratchets and trail = best -/+
+trailMult x ATR(close), rounded to the tick toward the market in Decimal as the runner sends it: a trail through the
+close exits there, else it becomes the stop; end of the window -> exit at the last close. Costs: taker fee both sides, slippage per side, funding
 side x rate x mark per settlement held.
 """
 
@@ -17,6 +19,7 @@ from __future__ import annotations
 import math
 import sqlite3
 from bisect import bisect_right
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 import numpy as np
 
@@ -24,10 +27,24 @@ from . import db
 from .rng import Stream, fnv1a
 from .stats import percentile_of
 
+TF_MS = {"1h": 3_600_000, "4h": 4 * 3_600_000, "1d": db.DAY}
+
+
+def after_bars(tf: str) -> int:
+    """the default draw window, 30 days, in bars of the timeframe (placebo.ts placeboAfterBars)"""
+    return round(30 * db.DAY / TF_MS[tf])
+
+
+def _js_decimal(x: float) -> Decimal:
+    """decimal.js reads a JS number through its shortest string, as repr does in Python"""
+    return Decimal(repr(float(x)))
+
 
 class SymbolSeries:
     def __init__(self, con: sqlite3.Connection, instrument: str, analysis_version: str, atr_key: str, to: int, tf: str = "1d", path_tf: str = "1h"):
         self.con, self.instrument, self.path_tf = con, instrument, path_tf
+        row = con.execute("SELECT tick_size FROM instruments WHERE id=?", (instrument,)).fetchone()
+        self.tick: Decimal | None = Decimal(row["tick_size"]) if row else None
         c = db.candles(con, instrument, tf, 0, to)
         self.open_time = c["open_time"].tolist()
         self.close_time = c["close_time"].tolist()
@@ -110,12 +127,19 @@ def simulate_trade(s: SymbolSeries, k: int, side: str, tpl: dict, to: int, tf_ms
         close = s.close[d]
         if d == symbol_last and s.close_time[d] + tf_ms <= to:
             return done(close, s.close_time[d], "delisting", s.close_time[d] + 1)
+        if tpl.get("max_hold_bars") and d - e + 1 >= tpl["max_hold_bars"]:
+            return done(close, s.close_time[d], "time", s.close_time[d] + 1)
         if tpl["trail_atr_mult"] is not None:
             atr = s.atr[d]
             if atr is not None:
                 if (close > best) if sg == 1 else (close < best):
                     best = close
-                trail = best - sg * tpl["trail_atr_mult"] * atr
+                # rounded to the tick toward the market (a sell stop up, a buy stop down), in Decimal as placebo.ts does
+                off = _js_decimal(atr * tpl["trail_atr_mult"])
+                raw = _js_decimal(best) - off if sg == 1 else _js_decimal(best) + off
+                if s.tick is not None:
+                    raw = (raw / s.tick).to_integral_value(ROUND_CEILING if sg == 1 else ROUND_FLOOR) * s.tick
+                trail = float(raw)
                 if (trail > stop) if sg == 1 else (trail < stop):
                     if (trail >= close) if sg == 1 else (trail <= close):
                         return done(close, s.close_time[d], "trail", s.close_time[d] + 1)
@@ -124,8 +148,11 @@ def simulate_trade(s: SymbolSeries, k: int, side: str, tpl: dict, to: int, tf_ms
 
 
 def run_placebo(con: sqlite3.Connection, trades, tpl: dict, analysis_version: str, start: int, end: int, repeats: int, seed: int,
-                fee_rate: float, slip_bps: float, before: int = 0, after: int = 30) -> dict:
-    tf_ms = db.DAY
+                fee_rate: float, slip_bps: float, before: int = 0, after: int | None = None, tf: str = "1d", path_tf: str = "1h") -> dict:
+    if tf not in TF_MS:
+        raise ValueError(f"placebo: timeframe {tf} is not supported")
+    tf_ms = TF_MS[tf]
+    after = after_bars(tf) if after is None else after
     if before + after < 1:
         raise ValueError("placebo: the draw window is empty")
 
@@ -139,7 +166,7 @@ def run_placebo(con: sqlite3.Connection, trades, tpl: dict, analysis_version: st
     for t in trades.itertuples():
         by_symbol.setdefault(t.instrument, []).append((t.side, t.signal_at))
     for instrument in sorted(by_symbol):
-        s = SymbolSeries(con, instrument, analysis_version, tpl["atr_key"], end)
+        s = SymbolSeries(con, instrument, analysis_version, tpl["atr_key"], end, tf, path_tf)
         last_bar = len(s) - 1
         while last_bar >= 0 and s.close_time[last_bar] > end:
             last_bar -= 1

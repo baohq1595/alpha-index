@@ -1,5 +1,5 @@
 // One family's statistics and promotion-gate result from its closed trades (design: Statistics per family).
-import type { InstrumentId } from '@alpha/core';
+import type { InstrumentId, Tf } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
 import { benchmarkReturns, DAY, dailySeries, type MarkedTrade } from './daily.ts';
 import { runPlacebo, type PlaceboResult, type PlaceboTemplate } from './placebo.ts';
@@ -34,7 +34,7 @@ export interface FamilyReportOptions {
   trialSharpes?: { sharpes: readonly number[]; includeOwn: boolean };
   benchmark: InstrumentId;
   /** placebo settings; omit to skip the placebo (its gate check then fails) */
-  placebo?: { template: PlaceboTemplate; analysisVersion: string; repeats?: number; seed?: number; feeRate?: number; slipBps?: number; before?: number; after?: number };
+  placebo?: { template: PlaceboTemplate; analysisVersion: string; tf?: Tf; pathTf?: Tf; repeats?: number; seed?: number; feeRate?: number; slipBps?: number; before?: number; after?: number };
   bootstrap?: { resamples?: number; seed?: number };
   asOf?: number;
   /** also return the daily return series itself (the kill rules need it) */
@@ -91,6 +91,7 @@ export function familyReport(o: FamilyReportOptions): FamilyReport {
       from: o.from, to: o.to, asOf, repeats: o.placebo.repeats ?? 1000, seed: o.placebo.seed ?? 1,
       ...(o.placebo.feeRate !== undefined ? { feeRate: o.placebo.feeRate } : {}), ...(o.placebo.slipBps !== undefined ? { slipBps: o.placebo.slipBps } : {}),
       ...(o.placebo.before !== undefined ? { before: o.placebo.before } : {}), ...(o.placebo.after !== undefined ? { after: o.placebo.after } : {}),
+      ...(o.placebo.tf ? { tf: o.placebo.tf } : {}), ...(o.placebo.pathTf ? { pathTf: o.placebo.pathTf } : {}),
     });
     placebo = rest;
   }

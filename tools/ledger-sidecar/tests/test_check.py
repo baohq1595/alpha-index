@@ -53,6 +53,19 @@ def test_matches_with_other_settings(fixture_dbs):
     assert 0 < stats["placebo_drawn_per_repeat"] <= stats["n"]
 
 
+def test_every_statistic_matches_on_a_4h_family(fixture_dbs_4h, capsys):
+    # the placebo replays the family's own 4h bars on both sides (open item 11), stops placed on the 1h bars
+    code = main(["check", "--trading-db", str(fixture_dbs_4h["trading"]), "--market-db", str(fixture_dbs_4h["market"]),
+                 "--placebo", "200", "--bootstrap", "2000"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "59/59 pass" in out
+    py = ledger_report(str(fixture_dbs_4h["trading"]), str(fixture_dbs_4h["market"]), placebo=50, bootstrap=500)
+    stats = py["versions"][0]["stats"]
+    assert py["versions"][0]["version"] == "trend4h@1.0.0"
+    assert stats["n"] > 20 and stats["placebo_drawn_per_repeat"] > 0.9 * stats["n"]
+
+
 def test_a_difference_beyond_rounding_fails(fixture_dbs):
     py = ledger_report(str(fixture_dbs["trading"]), str(fixture_dbs["market"]), placebo=50, bootstrap=500)
     ts = copy.deepcopy(py)

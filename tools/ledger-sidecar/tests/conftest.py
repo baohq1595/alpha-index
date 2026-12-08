@@ -29,3 +29,14 @@ def fixture_dbs(tmp_path_factory) -> dict[str, Path]:
     d = tmp_path_factory.mktemp("ledger-fixture")
     subprocess.run(["node", "--import", "tsx", BUILD, str(d)], cwd=REPO_ROOT, check=True, capture_output=True)
     return {"trading": d / "trading.db", "market": d / "market.db"}
+
+
+@pytest.fixture(scope="session")
+def fixture_dbs_4h(tmp_path_factory) -> dict[str, Path]:
+    """the same, for a 4h family (build-fixture.ts --tf 4h): the placebo on 4h bars"""
+    reason = node_missing()
+    if reason:
+        pytest.skip(reason)
+    d = tmp_path_factory.mktemp("ledger-fixture-4h")
+    subprocess.run(["node", "--import", "tsx", BUILD, str(d), "--tf", "4h"], cwd=REPO_ROOT, check=True, capture_output=True)
+    return {"trading": d / "trading.db", "market": d / "market.db"}

@@ -96,9 +96,10 @@ def version_report(tcon, mcon, v: db.Version, cfg: dict) -> dict:
     if isinstance(tpl.get("stop"), dict) and v.analysis_version and cfg["placebo"] > 0 and len(trades):
         template = {
             "stop_atr_mult": tpl["stop"]["atrMult"], "trail_atr_mult": (tpl.get("trail") or {}).get("atrMult"),
-            "atr_key": tpl.get("atrKey") or "atr14",
+            "atr_key": tpl.get("atrKey") or "atr14", "max_hold_bars": tpl.get("maxHoldBars"),
         }
-        placebo = run_placebo(mcon, trades, template, v.analysis_version, f, t, cfg["placebo"], cfg["seed"], cfg["fee_rate"], cfg["slip_bps"])
+        tf = (v.definition.get("timeframes") or ["1d"])[0]  # the family's own timeframe, as export.ts passes it
+        placebo = run_placebo(mcon, trades, template, v.analysis_version, f, t, cfg["placebo"], cfg["seed"], cfg["fee_rate"], cfg["slip_bps"], tf=tf)
 
     gate = promotion_gate(d["n"], d["mean"], d["stdev"], ci["lo"], placebo["percentile"] if placebo else None,
                           alpha["alpha_annual"] if alpha else None, dsr["dsr"], d2["mean"])

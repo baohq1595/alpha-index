@@ -81,3 +81,39 @@ trail to the tick since 21831c0 and the sidecar does not. Fixed with item 3.
 
 Left: the trial Sharpes come from backtests on whatever window each was run on; a frozen common window (open item 11's
 in-sample/out-of-sample split) would make them comparable.
+
+## 3. Placebo for non-daily families (open items 10/11, backlog 5)
+
+What changed
+
+- `packages/ledger/src/placebo.ts`: `runPlacebo` takes the family's timeframe (`tf`: 1d, 4h, 1h; anything up to a
+  day). Bars, ATR frames, `maxHoldBars` and the draw offsets are in that timeframe; stops are placed on the finer
+  `pathTf` bars (default 1h, as the runner). The simulator itself (`simulateTrade`) was already timeframe-free.
+- `packages/ledger/src/report.ts`: `placebo.tf` / `placebo.pathTf` pass through.
+- The skips are gone: `tools/backtest/src/cli.ts` and `packages/plan/src/ledger-job.ts` run the placebo for every
+  family with an ATR stop, on `timeframes[0]`. `tools/ledger-check/src/export.ts` passes the version's timeframe.
+- Sidecar (`tools/ledger-sidecar/src/ledger_sidecar/placebo.py`, `report.py`): the same timeframe handling, plus two
+  rules the TS simulator had and the sidecar lacked: `maxHoldBars` (retail_ls) and the trail rounded to the tick toward
+  the market in Decimal (since 21831c0). That second gap was why `placebo_mean_of_means` failed the parity check on
+  `main` (7e-6); it passes again.
+
+Decisions where the design is silent
+
+- The draw window stays in days whatever the timeframe: 1-30 days after the signal (`placeboAfterBars`: 30 bars on 1d,
+  180 on 4h, 720 on 1h), the design's ±30 days with the existing "after only" deviation. `before`/`after` in bars
+  still override it.
+- Level-stop families (`stop: 'level'`) still get no placebo: the simulator has no levels (item 4 adds level stops to
+  the runner, not to the placebo).
+
+Tests
+
+- `packages/ledger/test/placebo.test.ts`: a 4h trend (test family `trend4hFamily()` in `packages/signals/test/helpers.ts`)
+  backtested by the runner on BTC 1h bars resampled to 4h (1h path bars kept) and the ETH 4h recording; the simulator
+  replays every trade to the same exit reason, exit time within 60 s, exit price and net R within 0.001 R (the daily
+  test's tolerance), stops inside a 4h bar included. Same for a 4h `maxHoldBars: 6` template. The 4h placebo draws
+  nearly every trade and a one-bar window gives one mean.
+- `tools/ledger-sidecar/tests/test_check.py`: a 4h fixture (`build-fixture.ts --tf 4h`) passes all 59 TS/Python
+  checks, placebo included.
+
+Left: none for the item. Backlog 5 (a valid placebo for pattern_4h, an ATR-stop 4h family) now needs only a rerun of
+its backtest in the evaluation session; the gate's placebo check then has a value.

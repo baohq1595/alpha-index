@@ -6,10 +6,10 @@
 //           --to (exclusive day, as in `pnpm backtest`) else the end of the UTC day of the last exit (an exit a minute
 //           or less after midnight belongs to the day before, as in dailySeries)
 //   n_trials: --n-trials else families.n_trials of the same DB (at least 1); benchmark: <venue>:BTCUSDT
-//   placebo: the version's exitTemplate, taker fee from fee_schedule at the window start, slippage 2 + backtest extra bps
+//   placebo: the version's exitTemplate on its first timeframe, taker fee from fee_schedule at the window start, slippage 2 + backtest extra bps
 //   trial_sharpes: --trial-sharpes (comma-separated daily Sharpes of the family's other versions) else none; the
 //           version's own daily Sharpe is added, and V[SR] across them (floored at the estimator's) feeds the DSR
-import type { InstrumentId, VenueId } from '@alpha/core';
+import type { InstrumentId, Tf, VenueId } from '@alpha/core';
 import { MarketRepo, openDbReadOnly, TradingRepo } from '@alpha/db';
 import { backtestExtraBps, type Universe } from '@alpha/broker';
 import { DAY, familyReport, ledgerTrades, ledgerVersions, type FamilyReport, type LedgerVersion } from '@alpha/ledger';
@@ -73,6 +73,7 @@ export function exportLedger(o: ExportOptions): LedgerExport {
               placebo: {
                 template: { stopAtrMult: stop.atrMult, trailAtrMult: tpl!.trail?.atrMult ?? null, atrKey: tpl!.atrKey ?? 'atr14', ...(tpl!.maxHoldBars ? { maxHoldBars: tpl!.maxHoldBars } : {}) },
                 analysisVersion: v.analysisVersion, repeats: settings.placebo as number, seed: settings.seed as number,
+                ...(Array.isArray(v.definition.timeframes) && v.definition.timeframes[0] ? { tf: v.definition.timeframes[0] as Tf } : {}),
                 feeRate: settings.fee_rate as number, slipBps: settings.slip_bps as number,
               },
             }
