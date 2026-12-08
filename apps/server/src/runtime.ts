@@ -713,7 +713,10 @@ export function createRuntime(cfg: Config, deps: {
       list: () => {
         const now = clock.now();
         const venuesOn = [...venues.keys()].filter((id) => VENUE_KINDS[id] === 'usdm');
-        const lists = venuesOn.map((venue) => ({ venue, band: market.universeAt(smallCapUniverse(venue), now).length, ...radarView.list(now, { venue, candidate: radarCandidate, delisting }) }));
+        const lists = venuesOn.map((venue) => {
+          const band = new Set(market.universeAt(smallCapUniverse(venue), now));
+          return { venue, band: band.size, ...radarView.list(now, { venue, candidate: radarCandidate, delisting, inBand: (i) => band.has(i) }) };
+        });
         return {
           enabled: !!radarJob, featuresVersion: 'radar@1.0.0', labelsVersion: 'attention@1.0.0', now,
           band: { enterLo: RADAR_CONFIG.band.enterLo, enterHi: RADAR_CONFIG.band.enterHi }, watchRiskCapPct: RADAR_CONFIG.protection.watchRiskCapPct,

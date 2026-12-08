@@ -186,6 +186,8 @@ describe('radar job', () => {
     expect(top).toMatchObject({ label: 'blow_off', labelName: 'Blow-off', rank: 1, mcapUsd: 40e6, shortable: true });
     expect(top.status).toMatchObject({ kind: 'blocked', longsOnly: true });
     expect(list.rows[1]!.status).toEqual({ kind: 'watch' });
+    // a coin that left the band is not listed, even with a frame at this close and an event in the last 24 h
+    expect(view.list(clock.now(), { inBand: (i) => i !== `${VENUE}:AAAUSDT` }).rows.map((x) => x.instrument)).toEqual([`${VENUE}:BBBUSDT`]);
     const p = view.protection(`${VENUE}:AAAUSDT` as InstrumentId, clock.now(), { shortable: true, depth2PctUsd: 120_000 })!;
     expect(p.chase).toMatchObject({ label: 'Blow-off', until: clock.now() + DAY });
     expect(p.shortStopMin!.toNumber()).toBeCloseTo(1.15 + 0.5 * 0.02, 12);

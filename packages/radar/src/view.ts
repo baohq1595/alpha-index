@@ -93,7 +93,7 @@ export class RadarView {
    * The radar list at the last 1h close at or before t: the band's top N by same-hour RVOL among coins passing the
    * floors, plus every coin with an event in the last 24 h. Sorted: events first (newest), then rank.
    */
-  list(t: number, o: { venue?: string; candidate?: CandidateLookup; delisting?: (i: InstrumentId) => boolean } = {}): { closeTime: number | null; rows: RadarListRow[] } {
+  list(t: number, o: { venue?: string; candidate?: CandidateLookup; delisting?: (i: InstrumentId) => boolean; inBand?: (i: InstrumentId) => boolean } = {}): { closeTime: number | null; rows: RadarListRow[] } {
     const close = this.repo.lastFrameClose('1h', RADAR_FEATURES_VERSION, t);
     if (close === null) return { closeTime: null, rows: [] };
     const frames = this.repo.framesAt('1h', close, RADAR_FEATURES_VERSION).filter((f) => (!o.venue || f.instrument.startsWith(`${o.venue}:`)) && f.finalAt <= t);
@@ -108,6 +108,8 @@ export class RadarView {
     const byInst = new Map(frames.map((f) => [f.instrument, f]));
     const rows: RadarListRow[] = [];
     for (const i of show) {
+      // only coins in today's band: a frame or event from before a band change (or a coin that left) is not listed
+      if (o.inBand && !o.inBand(i)) continue;
       const f = byInst.get(i)?.features ?? latestEvent.get(i)?.facts as AttentionFrameRow['features'] | undefined;
       if (!f) continue;
       const e = latestEvent.get(i) ?? null;
