@@ -1,5 +1,10 @@
 // Backtest one family over the stored history (WP-12).
 //   pnpm backtest -- --family trend@1.0.0 [--venue binance-usdm] [--from 2021-01-01] [--to <date>] [--data-dir ./data]
+//     [--sizing risk|fixed]
+// Sizing (recorded in summary.json `sizing` and summary.md): 'risk' (default since Dec 2026) builds each card as the
+// paper desk does and sizes it through the risk engine with the risk config of <data-dir>/paper.db (read-only; the
+// default config when there is none): heat cap, one position per instrument, multipliers, cost cap, loss limits,
+// leverage. 'fixed' is the old runner (--risk-pct of equity, no caps), so reports before Dec 2026 stay comparable.
 // Needs the candle backfill and the analysis backfill of the family's timeframe. Writes a run folder under
 // <data-dir>/backtests/: backtest.db (signals, trades, orders, fills, funding), trades.csv, summary.json, summary.md.
 // The summary carries the family statistics and the promotion gate (WP-18). n_trials comes from <data-dir>/paper.db
@@ -9,15 +14,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { InstrumentId, VenueCapabilities } from '@alpha/core';
-import { DEFAULT_FEES, MarketRepo, openDb, SignalRepo } from '@alpha/db';
+import { DEFAULT_FEES, MarketRepo, openDb, openDbReadOnly, SignalRepo, TradingRepo } from '@alpha/db';
 import { backtestExtraBps, type Universe } from '@alpha/broker';
-import { runBacktest, summarize, type BacktestResult, type Summary } from '@alpha/backtest';
+import { runBacktest, summarize, type BacktestResult, type Sizing, type Summary } from '@alpha/backtest';
 import { familyReport, type FamilyReport } from '@alpha/ledger';
 import { ALL_FAMILIES, type SignalFamily } from '@alpha/signals';
 import { binanceVenueCapabilities, VENUE_ID } from '@alpha/adapter-venue-binance';
 
 const CAPABILITIES: Record<string, VenueCapabilities> = { [VENUE_ID.usdm]: binanceVenueCapabilities.usdm };
-const USAGE = 'usage: pnpm backtest -- --family trend@1.0.0 [--venue binance-usdm] [--from 2021-01-01] [--to 2026-12-01] [--data-dir ./data]';
+const USAGE = 'usage: pnpm backtest -- --family trend@1.0.0 [--venue binance-usdm] [--from 2021-01-01] [--to 2026-12-01] [--data-dir ./data] [--sizing risk|fixed]';
 const day = (s: string) => Date.parse(s.length === 10 ? `${s}T00:00:00Z` : s);
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 
@@ -28,12 +33,14 @@ async function main(): Promise<void> {
     options: {
       family: { type: 'string' }, venue: { type: 'string', default: VENUE_ID.usdm }, from: { type: 'string', default: '2021-01-01' },
       to: { type: 'string' }, 'data-dir': { type: 'string', default: './data' }, 'risk-pct': { type: 'string', default: '0.5' },
-      placebo: { type: 'string', default: '1000' }, bootstrap: { type: 'string', default: '10000' },
+      placebo: { type: 'string', default: '1000' }, bootstrap: { type: 'string', default: '10000' }, sizing: { type: 'string', default: 'risk' },
     },
     strict: true,
   });
   const family = ALL_FAMILIES.find((f) => f.version === values.family);
   if (!family) throw new Error(`unknown family ${values.family ?? '(none)'}; known: ${ALL_FAMILIES.map((f) => f.version).join(', ')}\n${USAGE}`);
+  const sizing = values.sizing as Sizing;
+  if (sizing !== 'risk' && sizing !== 'fixed') throw new Error(`--sizing ${values.sizing}: risk or fixed\n${USAGE}`);
   const caps = CAPABILITIES[values.venue];
   if (!caps) throw new Error(`no capabilities for venue ${values.venue}`);
   const from = day(values.from);
@@ -51,9 +58,16 @@ async function main(): Promise<void> {
 
   const t0 = Date.now();
   let lastLog = 0;
-  const riskPct = Number(values['risk-pct']);
+  // the paper desk's risk config (read-only); without a paper.db the runner seeds the default
+  const paperDb = join(dataDir, 'paper.db');
+  const riskConfig = sizing === 'risk' && existsSync(paperDb) ? (() => {
+    const db = openDbReadOnly(paperDb, 'trading');
+    try { return new TradingRepo(db).riskConfig(); } finally { db.close(); }
+  })() : undefined;
+  // daily returns are R × risk %: the fixed risk, or the config's base risk (multipliers lower single trades)
+  const riskPct = sizing === 'fixed' ? Number(values['risk-pct']) : (riskConfig?.config.baseRiskPct ?? 0.5);
   const res = await runBacktest({
-    market, trading, family, venue: values.venue, capabilities: caps, from, to, riskPct,
+    market, trading, family, venue: values.venue, capabilities: caps, from, to, riskPct, sizing, ...(riskConfig ? { riskConfig } : {}),
     onProgress: (p) => {
       if (Date.now() - lastLog < 10_000) return;
       lastLog = Date.now();
@@ -65,7 +79,7 @@ async function main(): Promise<void> {
   const t1 = Date.now();
   const stats = statsFor(res, family, market, { dataDir, riskPct, placebo: Number(values.placebo), bootstrap: Number(values.bootstrap) });
   const statsSecs = (Date.now() - t1) / 1000;
-  writeFileSync(join(runDir, 'summary.json'), JSON.stringify({ ...s, stats, family: res.family, venue: res.venue, from: iso(from), to: iso(to), runSeconds: secs, statsSeconds: statsSecs }, null, 2));
+  writeFileSync(join(runDir, 'summary.json'), JSON.stringify({ ...s, stats, family: res.family, venue: res.venue, from: iso(from), to: iso(to), sizing: res.sizing, riskConfigVersion: res.riskConfigVersion, riskConfigSource: riskConfig ? 'paper.db' : sizing === 'risk' ? 'default' : null, riskRejections: res.riskRejections, runSeconds: secs, statsSeconds: statsSecs }, null, 2));
   writeFileSync(join(runDir, 'trades.csv'), tradesCsv(res));
   const md = summaryMd(res, s, secs) + statsMd(stats, statsSecs, family.timeframes[0]!);
   writeFileSync(join(runDir, 'summary.md'), md);
@@ -77,7 +91,6 @@ async function main(): Promise<void> {
 /** the WP-18 statistics: the placebo replays the family's own exit template at the runner's costs */
 function statsFor(res: BacktestResult, family: SignalFamily<unknown>, market: MarketRepo, o: { dataDir: string; riskPct: number; placebo: number; bootstrap: number }): FamilyReport {
   const tpl = family.exitTemplate;
-  if (typeof tpl.stop !== 'object') throw new Error(`${family.version}: the placebo needs an ATR stop`);
   const paperDb = join(o.dataDir, 'paper.db');
   const nTrials = existsSync(paperDb) ? new SignalRepo(openDb(paperDb, 'trading')).nTrials(family.id) : 1;
   const taker = DEFAULT_FEES.find((f) => f.venue === res.venue && f.liquidity === 'taker');
@@ -86,12 +99,18 @@ function statsFor(res: BacktestResult, family: SignalFamily<unknown>, market: Ma
   return familyReport({
     trades: res.trades, market, from: res.from, to: res.to, riskPct: o.riskPct, nTrials,
     benchmark: `${res.venue}:BTCUSDT` as InstrumentId,
-    // on the family's own timeframe (bars, ATR, maxHoldBars), stops placed on 1h bars as the runner does
-    placebo: {
-      template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14', ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}) },
-      analysisVersion: family.analysisVersion, tf: family.timeframes[0]!, repeats: o.placebo, seed: 1,
-      feeRate: taker ? Number(taker.rate) : 0.0005, slipBps: 2 + backtestExtraBps(family.universe as Universe),
-    },
+    // on the family's own timeframe (bars, ATR, maxHoldBars), stops placed on 1h bars as the runner does; the simulator
+    // has no levels and no targets, so a level stop or a target leaves the placebo out (its gate check fails)
+    ...(typeof tpl.stop === 'object' && !tpl.targets.length ? {
+      placebo: {
+        template: {
+          stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14',
+          ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}), ...(res.sizing === 'risk' ? { roundStop: true } : {}),
+        },
+        analysisVersion: family.analysisVersion, tf: family.timeframes[0]!, repeats: o.placebo, seed: 1,
+        feeRate: taker ? Number(taker.rate) : 0.0005, slipBps: 2 + backtestExtraBps(family.universe as Universe),
+      },
+    } : {}),
     bootstrap: { resamples: o.bootstrap, seed: 1 }, trialSharpes: { sharpes: others, includeOwn: true },
   });
 }
@@ -112,12 +131,19 @@ function latestBacktestSharpe(dataDir: string, version: string): number | undefi
   return undefined;
 }
 
+function riskRange(r: BacktestResult): string {
+  if (!r.trades.length) return 'n/a';
+  const p = r.trades.map((t) => t.riskPct);
+  return `${Math.min(...p).toFixed(2)}% to ${Math.max(...p).toFixed(2)}%`;
+}
+
 function tradesCsv(r: BacktestResult): string {
-  const head = 'instrument,side,signal_at,opened_at,closed_at,entry,exit,qty,initial_stop,exit_reason,risk_amount,net_pnl,gross_r,net_r,net_r_2x,fee_r,slip_r,funding_r';
+  const head = 'instrument,side,signal_at,opened_at,closed_at,entry,exit,qty,initial_stop,exit_reason,risk_amount,net_pnl,gross_r,net_r,net_r_2x,fee_r,slip_r,funding_r,targets,risk_pct,leverage';
   const rows = r.trades.map((t) => [
     t.instrument, t.side, new Date(t.signalAt).toISOString(), new Date(t.openedAt).toISOString(), new Date(t.closedAt).toISOString(),
     t.entry, t.exit, t.qty, t.initialStop, t.exitReason, t.riskAmount.toFixed(4), t.netPnl.toFixed(4), t.grossR.toFixed(4), t.netR.toFixed(4),
     t.netR2x.toFixed(4), t.costR.fees.toFixed(4), t.costR.slippage.toFixed(4), t.costR.funding.toFixed(4),
+    t.targets.join(' '), t.riskPct.toFixed(4), t.leverage ?? '',
   ].join(','));
   return [head, ...rows].join('\n') + '\n';
 }
@@ -130,7 +156,10 @@ function summaryMd(r: BacktestResult, s: Summary, secs: number): string {
     `- Net R: total ${s.sumNetR}, per trade ${s.avgNetR}. Gross R ${s.sumGrossR}.`,
     `- At 2x costs: total ${s.sumNetR2x} R.`,
     `- Cost per trade in R: fees ${s.avgCostR.fees}, slippage ${s.avgCostR.slippage}, funding ${s.avgCostR.funding}, total ${s.avgCostR.total}.`,
-    `- Worst drawdown: ${s.maxDrawdownR} R. Equity ${s.equityStart} to ${s.equityEnd} at ${r.trades[0] ? (r.trades[0].riskAmount / s.equityStart * 100).toFixed(2) : '0.5'}% risk per trade.`,
+    r.sizing === 'risk'
+      ? `- Sizing: risk engine (risk_config v${r.riskConfigVersion}), risk per trade ${riskRange(r)} of equity after multipliers; refused cards: ${Object.entries(r.riskRejections).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`
+      : `- Sizing: fixed ${r.trades[0] ? r.trades[0].riskPct.toFixed(2) : '0.5'}% of equity, no caps (the runner before Dec 2026).`,
+    `- Worst drawdown: ${s.maxDrawdownR} R. Equity ${s.equityStart} to ${s.equityEnd}.`,
     `- Exits: ${Object.entries(s.exitReasons).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}.`,
     `- Signals ${s.signals}; not taken: ${Object.entries(s.skipped).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`,
     `- Run time: ${secs.toFixed(0)} s.`,
@@ -155,7 +184,7 @@ function statsMd(r: FamilyReport, secs: number, tf: string): string {
     `- At 2x costs: mean ${f(r.costs2x.describe.mean)}, CI ${f(r.costs2x.ci.lo)} to ${f(r.costs2x.ci.hi)}.`,
     r.placebo
       ? `- Placebo (random entries on ${tf} bars 1–30 days after each signal, same symbol, side, exits and costs): real mean at the ${f(r.placebo.percentile, 1)}th percentile; placebo mean ${f(r.placebo.meanOfMeans)}.`
-      : '- Placebo: not run (no trades).',
+      : '- Placebo: not run (no trades, or a level stop or targets the simulator does not replay).',
     `- Daily returns on equity (${r.daily.days} days): Sharpe ${f(r.daily.sharpeAnnual, 2)} a year, skew ${f(r.daily.skew, 2)}, kurtosis ${f(r.daily.kurtosis, 1)}, compounded ${pct(r.daily.totalReturn)}.`,
     `- Deflated Sharpe: ${f(r.dsr.dsr)} with n_trials ${r.dsr.nTrials} (SR0 ${f(r.dsr.sr0, 4)} a day, variance from ${r.dsr.varianceSource}${r.dsr.trialSharpes ? `; ${r.dsr.trialSharpes} trial Sharpes, across-trial variance ${f(r.dsr.trialVariance, 6)}` : ''}).`,
     r.alpha

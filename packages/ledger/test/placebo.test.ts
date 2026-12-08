@@ -27,7 +27,7 @@ beforeAll(async () => {
   const rows = [];
   for (let t = hist[0]!.candles[0]!.openTime; t <= TO + DAY; t += 8 * HOUR) rows.push({ instrument: btc, fundingTime: t, rate: D('0.0001'), intervalH: 8 });
   repo.insertFunding(rows, 0);
-  bt = await runBacktest({ market: repo, trading: openDb(':memory:', 'trading'), family: trend, venue: 'binance-usdm', capabilities: capabilities(), from: FROM, to: TO, asOf: Number.MAX_SAFE_INTEGER - 1 });
+  bt = await runBacktest({ market: repo, trading: openDb(':memory:', 'trading'), family: trend, venue: 'binance-usdm', capabilities: capabilities(), from: FROM, to: TO, asOf: Number.MAX_SAFE_INTEGER - 1, sizing: 'fixed' });
 }, 120_000);
 
 describe('the placebo simulator', () => {
@@ -54,7 +54,7 @@ describe('the placebo simulator', () => {
 
   it('replays a time-exit template (maxHoldBars, no trail) to the runner\'s exits', async () => {
     const held = { ...trend, version: 'trend@9.0.0', exitTemplate: { stop: trend.exitTemplate.stop, atrKey: 'atr20', targets: [], maxHoldBars: 3 } };
-    const res = await runBacktest({ market: repo, trading: openDb(':memory:', 'trading'), family: held, venue: 'binance-usdm', capabilities: capabilities(), from: FROM, to: TO, asOf: Number.MAX_SAFE_INTEGER - 1 });
+    const res = await runBacktest({ market: repo, trading: openDb(':memory:', 'trading'), family: held, venue: 'binance-usdm', capabilities: capabilities(), from: FROM, to: TO, asOf: Number.MAX_SAFE_INTEGER - 1, sizing: 'fixed' });
     const tpl: PlaceboTemplate = { stopAtrMult: 3, trailAtrMult: null, atrKey: 'atr20', maxHoldBars: 3 };
     expect(res.trades.filter((t) => t.exitReason === 'time').length).toBeGreaterThan(10);
     let worst = 0;
@@ -68,6 +68,28 @@ describe('the placebo simulator', () => {
       worst = Math.max(worst, Math.abs(sim.netR - t.netR));
     }
     expect(worst).toBeLessThan(0.001);
+  }, 120_000);
+
+  it('replays risk-sized runner trades (tick-rounded stops) with roundStop to the same exits (open item 12)', async () => {
+    const res = await runBacktest({ market: repo, trading: openDb(':memory:', 'trading'), family: trend, venue: 'binance-usdm', capabilities: capabilities(), from: FROM, to: TO, asOf: Number.MAX_SAFE_INTEGER - 1 });
+    expect(res.sizing).toBe('risk');
+    expect(res.trades.length).toBeGreaterThan(15);
+    const tpl: PlaceboTemplate = { ...TPL, roundStop: true };
+    let worst = 0;
+    let worstPlain = 0;
+    for (const t of res.trades) {
+      const s = new SymbolSeries(repo, t.instrument, { tf: '1d', pathTf: '1h', analysisVersion: VERSION, atrKey: 'atr20', to: TO, asOf: Number.MAX_SAFE_INTEGER });
+      let lastBar = s.length - 1;
+      while (s.closeTime[lastBar]! > TO) lastBar--;
+      const i = s.indexOfClose(t.signalAt)!;
+      const sim = simulateTrade(s, i, t.side, tpl, { ...SIM, to: TO, lastBar })!;
+      expect(sim.exitReason).toBe(t.exitReason);
+      expect(t.closedAt - sim.exitAt).toBeLessThan(60_000);
+      worst = Math.max(worst, Math.abs(sim.netR - t.netR));
+      worstPlain = Math.max(worstPlain, Math.abs(simulateTrade(s, i, t.side, TPL, { ...SIM, to: TO, lastBar })!.netR - t.netR));
+    }
+    expect(worst).toBeLessThan(0.001);
+    expect(worstPlain).toBeGreaterThan(worst); // without the rounding R is measured on a slightly different distance
   }, 120_000);
 
   it('fills a stop at the first hourly bar that reached it, at its open when it gapped through', () => {
@@ -197,7 +219,7 @@ describe('the placebo simulator on 4h bars (open item 11)', () => {
   };
 
   it('replays every real 4h runner trade (stop placed on 1h bars, trail on 4h closes) to the same exit and net R', async () => {
-    const res = await runBacktest({ market: repo4, trading: openDb(':memory:', 'trading'), family: trend4h, venue: 'binance-usdm', capabilities: capabilities(), from: FROM4, to: TO4, asOf: Number.MAX_SAFE_INTEGER - 1 });
+    const res = await runBacktest({ market: repo4, trading: openDb(':memory:', 'trading'), family: trend4h, venue: 'binance-usdm', capabilities: capabilities(), from: FROM4, to: TO4, asOf: Number.MAX_SAFE_INTEGER - 1, sizing: 'fixed' });
     expect(res.trades.length).toBeGreaterThan(20);
     expect(new Set(res.trades.map((t) => t.instrument)).size).toBe(2);
     expect(res.trades.some((t) => t.exitReason === 'trail')).toBe(true);
@@ -217,7 +239,7 @@ describe('the placebo simulator on 4h bars (open item 11)', () => {
 
   it('replays a 4h time-exit template (maxHoldBars counted in 4h bars)', async () => {
     const held = trend4hFamily('trend4h@2.0.0', { stop: { atrMult: 3 }, atrKey: 'atr20', targets: [], maxHoldBars: 6 });
-    const res = await runBacktest({ market: repo4, trading: openDb(':memory:', 'trading'), family: held, venue: 'binance-usdm', capabilities: capabilities(), from: FROM4, to: TO4, asOf: Number.MAX_SAFE_INTEGER - 1 });
+    const res = await runBacktest({ market: repo4, trading: openDb(':memory:', 'trading'), family: held, venue: 'binance-usdm', capabilities: capabilities(), from: FROM4, to: TO4, asOf: Number.MAX_SAFE_INTEGER - 1, sizing: 'fixed' });
     expect(res.trades.filter((t) => t.exitReason === 'time').length).toBeGreaterThan(10);
     for (const t of res.trades) expect(t.closedAt - t.openedAt).toBeLessThan(6 * H4 + 60_000);
     expect(replay(res, { stopAtrMult: 3, trailAtrMult: null, atrKey: 'atr20', maxHoldBars: 6 })).toBeLessThan(0.001);

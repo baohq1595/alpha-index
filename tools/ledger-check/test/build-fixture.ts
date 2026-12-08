@@ -51,7 +51,7 @@ export async function buildFixture(dir: string, tf: '1d' | '4h' = '1d'): Promise
   const trading = openDb(tradingDb, 'trading');
   const bt = await runBacktest({
     market, trading, family: win.family, venue: 'binance-usdm', capabilities: capabilities(), from: win.from, to: win.to,
-    asOf: Number.MAX_SAFE_INTEGER - 1,
+    asOf: Number.MAX_SAFE_INTEGER - 1, sizing: 'fixed', // the fixture predates risk-engine sizing; its numbers stay put
   });
   trading.close();
   market.db.close();

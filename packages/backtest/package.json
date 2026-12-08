@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@alpha/analysis": "workspace:*", "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/broker": "workspace:*", "@alpha/signals": "workspace:*" }
+  "dependencies": { "@alpha/analysis": "workspace:*", "@alpha/core": "workspace:*", "@alpha/db": "workspace:*", "@alpha/broker": "workspace:*", "@alpha/signals": "workspace:*", "@alpha/risk": "workspace:*", "@alpha/plan": "workspace:*", "@alpha/snapshot": "workspace:*" }
 }

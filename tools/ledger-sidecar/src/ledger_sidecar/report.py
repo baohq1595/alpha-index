@@ -93,7 +93,7 @@ def version_report(tcon, mcon, v: db.Version, cfg: dict) -> dict:
 
     placebo = None
     tpl = v.definition.get("exitTemplate") or {}
-    if isinstance(tpl.get("stop"), dict) and v.analysis_version and cfg["placebo"] > 0 and len(trades):
+    if isinstance(tpl.get("stop"), dict) and not tpl.get("targets") and v.analysis_version and cfg["placebo"] > 0 and len(trades):
         template = {
             "stop_atr_mult": tpl["stop"]["atrMult"], "trail_atr_mult": (tpl.get("trail") or {}).get("atrMult"),
             "atr_key": tpl.get("atrKey") or "atr14", "max_hold_bars": tpl.get("maxHoldBars"),

@@ -120,8 +120,9 @@ function statsRow(
   const report = familyReport({
     trades, market: o.market, from, to: o.now, riskPct: o.riskPct, nTrials: o.signals.nTrials(familyId), benchmark,
     bootstrap: { resamples: o.bootstrapResamples ?? 2000, seed: 1 }, keepReturns: true, trialSharpes: { sharpes: trialSharpes, includeOwn: false },
-    // the placebo simulator replays families with an ATR stop on their own timeframe (level stops: not simulated)
-    ...(fam && tpl && typeof tpl.stop === 'object' ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14', ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}) }, analysisVersion: fam.analysisVersion, tf: fam.timeframes[0]!, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
+    // the placebo simulator replays families with an ATR stop and no targets on their own timeframe; the desk's cards
+    // round the stop to the tick (buildDraft), so the simulator does too
+    ...(fam && tpl && typeof tpl.stop === 'object' && !tpl.targets.length ? { placebo: { template: { stopAtrMult: tpl.stop.atrMult, trailAtrMult: tpl.trail?.atrMult ?? null, atrKey: tpl.atrKey ?? 'atr14', roundStop: true, ...(tpl.maxHoldBars ? { maxHoldBars: tpl.maxHoldBars } : {}) }, analysisVersion: fam.analysisVersion, tf: fam.timeframes[0]!, repeats: o.placeboRepeats ?? 200, seed: 1 } } : {}),
   });
   const sorted = [...trades].sort((a, b) => a.closedAt - b.closedAt);
   const dailyRet = report.daily.returns ?? [];

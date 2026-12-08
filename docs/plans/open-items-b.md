@@ -117,3 +117,57 @@ Tests
 
 Left: none for the item. Backlog 5 (a valid placebo for pattern_4h, an ATR-stop 4h family) now needs only a rerun of
 its backtest in the evaluation session; the gate's placebo check then has a value.
+
+## 4. Backtest runner sized through the risk engine (open items 10, 12)
+
+What changed
+
+- `packages/backtest/src/runner.ts`: new option `sizing: 'risk' | 'fixed'` (default `'risk'`).
+  - Both modes build the card the paper desk would build: `@alpha/plan` `buildDraft` on the family's exit template
+    (ATR or level stop, `r` or level targets, the levels the scanner saw at the signal close).
+  - `'risk'`: the draft goes through `@alpha/risk` `checkDraft` with the paper desk's risk config (`riskConfig`
+    option; the CLI reads it from paper.db). Heat cap, one position per instrument, daily/weekly loss limits, the
+    entry cap, minimum stop, volatility/drawdown/family multipliers and leverage all apply. A refused card is skipped
+    as `risk_<first code>`; every code is counted in `riskRejections`.
+  - `'fixed'`: the old sizing (`riskPct` of equity, no caps) and the old unrounded ATR stop, so earlier reports can be
+    reproduced.
+  - Targets: tp1 and tp2 rest as the paper broker places them (tp1 floor(qty/2), tp2 the rest). Inside a bar the
+    runner walks the finer path bars; a target fills when a bar trades through it, at the target price (maker).
+  - `BacktestTrade` gains `targets`, `stopLevel`, `riskPct`, `leverage`; `BacktestResult` gains `sizing`,
+    `riskConfigVersion`, `riskRejections`.
+- `tools/backtest/src/cli.ts`: `--sizing risk|fixed` (default risk). `summary.json` records `sizing`,
+  `riskConfigVersion`, `riskConfigSource`, `riskRejections`; `summary.md` has a Sizing line; `trades.csv` gains
+  `targets`, `risk_pct`, `leverage`. The daily-return series uses `baseRiskPct` in risk mode.
+- `packages/ledger/src/placebo.ts`: `PlaceboTemplate.roundStop` rounds the initial stop to the tick away from the entry
+  (as `buildDraft`), so the placebo replays risk-sized trades. Used by the CLI in risk mode and by the ledger job.
+- Placebo is skipped when the template has targets (the simulator has none): `tools/backtest/src/cli.ts`,
+  `packages/plan/src/ledger-job.ts`, `tools/ledger-check/src/export.ts`, sidecar `report.py` (parity).
+- `packages/backtest/package.json`: depends on `@alpha/risk`, `@alpha/plan`, `@alpha/snapshot` (lockfile updated).
+
+Decisions where the design is silent
+
+- Risk mode uses `buildDraft`'s tick-rounded stop (what the desk trades); fixed mode keeps the unrounded stop.
+- No historic order book: the liquidity/book-share check sees an unlimited book. Listing age falls back to the first
+  stored bar. No radar facts. Family status is passed as `paper`.
+- The account state is always `ACTIVE`: the REDUCING state is not simulated; the loss limits still apply through the
+  account's realised loss today and this week (in R) and the drawdown from peak realised equity.
+- Open loss for the account is marked at the bar's open; equity for sizing is realised equity.
+- A stop and a target reachable in the same finer bar: the stop goes first (conservative). Without finer bars the
+  daily bar is the finer bar.
+
+Tests
+
+- `packages/backtest/test/runner.test.ts` (risk mode): the first card by hand (tick-rounded 3 ATR stop, 0.5% × min(1,
+  25/vol90) with vol90 recomputed from 90 log returns, qty floored to the step); heat cap at 0.75% stops any two
+  same-direction trades overlapping while the default 3% lets them; one position per instrument; a 1R target fills at
+  its own tick-rounded price with gross R = 1 up to a tick; two targets fill tp1 floor(qty/2) at 1R and tp2 the rest
+  at 2R (checked against the broker's fills); level stops sit 0.1 ATR beyond the level, tick-rounded; a later bar never
+  changes an earlier closed trade. The existing tests run with `sizing: 'fixed'` and still pass unchanged.
+- `packages/ledger/test/placebo.test.ts`: the simulator with `roundStop` replays risk-sized runner trades to the same
+  exits within 0.001 R.
+
+Left
+
+- REDUCING and depth are not simulated (above). The placebo has no targets or level stops, so families using either
+  get no placebo value.
+- Reports written before this change have no `sizing` field: read them as `fixed`.

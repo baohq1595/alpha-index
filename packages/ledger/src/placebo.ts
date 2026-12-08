@@ -15,6 +15,7 @@
 // finer `pathTf` bars as the runner does). The draw window is in days whatever the timeframe: by default 30 days
 // after the signal (180 bars on 4h, 720 on 1h), as the design's ±30 days; `before`/`after` in bars override it.
 //   entry: the open after the signal close, mid ± (half spread + extra) bps; stop: entry mid ∓ stopMult × ATR(signal)
+//          (with roundStop, rounded away from the entry to the tick as the plan builder does; R is that distance)
 //   each bar: stop reached → the first finer bar that reached it fills at the stop, or at its open if it gapped;
 //             last bar of a symbol that stops trading → exit at its close ('delisting');
 //             at the close: best close ratchets, trail = best ∓ trailMult × ATR(this close), rounded to the tick
@@ -33,6 +34,11 @@ export interface PlaceboTemplate {
   atrKey: string;
   /** the exit template's maxHoldBars (time exit); absent = none */
   maxHoldBars?: number;
+  /**
+   * the initial stop rounded away from the entry to the tick, as the plan builder places it (paper cards and backtests
+   * sized by the risk engine); absent = unrounded (the runner's 'fixed' sizing)
+   */
+  roundStop?: boolean;
 }
 
 export interface PlaceboOptions {
@@ -179,8 +185,15 @@ export function simulateTrade(
   if (s.openTime[e] !== s.closeTime[k]! + 1) return null; // a gap: the runner's next bar would be missing
   const sg = side === 'long' ? 1 : -1;
   const entryMid = s.open[e]!;
-  const dist = tpl.stopAtrMult * atr0;
+  let dist = tpl.stopAtrMult * atr0;
   let stop = entryMid - sg * dist;
+  if (tpl.roundStop && s.tick) {
+    // buildDraft: entry ∓ ATR × mult in Decimal, a long's stop floored to the tick, a short's raised to it
+    const raw = D(entryMid).minus(D(atr0).mul(tpl.stopAtrMult).mul(sg));
+    const down = floorToStep(raw, s.tick);
+    stop = (sg === 1 || down.eq(raw) ? down : down.plus(s.tick)).toNumber();
+    dist = Math.abs(entryMid - stop);
+  }
   if (stop <= 0) return null;
   let best = entryMid;
   let trailed = false;
