@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { D, ManualClock, type InstrumentId } from '@alpha/core';
+import { D, ManualClock, type InstrumentId, type OutboundMessage } from '@alpha/core';
 import { LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
 import { registerFamilies, trend } from '@alpha/signals';
 import { book, capabilities, FakeVenueData, instrument, VENUE } from '../../broker/test/helpers.ts';
 import { loadBars } from '../../signals/test/helpers.ts';
-import { ledgerFamilies, ownerStatusChange, runLedgerJob, scorecardHtml } from '../src/index.ts';
+import { killAction, ledgerFamilies, ownerStatusChange, runLedgerJob, scorecardHtml } from '../src/index.ts';
 
 const inst = instrument();
 const I = inst.id as InstrumentId;
@@ -92,6 +92,42 @@ describe('daily ledger job', () => {
     expect(r!.action).toBe('killed');
     expect(w.signals.version('trend@1.0.0')!.status).toBe('killed');
   }, 60_000);
+
+  it('a live family whose Sharpe falls under 0.5× the backtest\'s is moved to live_half, audited and alerted', async () => {
+    const w = await world(40, (k) => (k % 3 === 0 ? 0.985 : 1.012));
+    const base = runLedgerJob(opts(w))[0]!;
+    const live = base.row.sharpeLive!;
+    expect(base.kill.flag).toBeNull();
+    expect(base.report.daily.days).toBeGreaterThanOrEqual(30);
+    expect(live).toBeGreaterThan(0);
+    w.signals.setStatus('trend@1.0.0', 'live', 'test', 'test', 0);
+    const sent: OutboundMessage[] = [];
+    // the backtest's Sharpe 2.5× the live one: ratio 0.4 (half); its trades lose far worse runs, so no drawdown pause
+    const reference = () => ({ sharpeDaily: live / 0.4, tradeR: [-3, -3, 1, 1], source: 'test' });
+    const [r] = runLedgerJob({ ...opts(w), reference, notify: (m) => sent.push(m) });
+    expect(r!.kill.flag).toBe('half');
+    expect(r!.kill.sharpeRatio).toBeCloseTo(0.4, 10);
+    expect(r!.action).toBe('live_half');
+    expect(w.signals.version('trend@1.0.0')!.status).toBe('live_half');
+    const a = w.store.db.prepare("SELECT actor, detail_json FROM audit_log WHERE action='family.status' ORDER BY id DESC LIMIT 1").get() as { actor: string; detail_json: string };
+    expect(a.actor).toBe('ledger');
+    expect(JSON.parse(a.detail_json)).toMatchObject({ from: 'live', to: 'live_half', reason: expect.stringMatching(/0\.40× the backtest's \(< 0\.5×\): half size/) });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ severity: 'high', audience: 'owner', key: 'family_status:trend@1.0.0:live_half' });
+    expect(sent[0]!.html).toMatch(/Kill rule: trend@1\.0\.0 live → live_half[\s\S]*half the normal risk/);
+    // the next day the same flag on live_half does nothing more (it already trades at half risk)
+    const [again] = runLedgerJob({ ...opts(w), reference, notify: (m) => sent.push(m) });
+    expect([again!.kill.flag, again!.action, sent.length]).toEqual(['half', null, 1]);
+  }, 60_000);
+
+  it('maps each kill flag to the status move it makes', () => {
+    expect(killAction('live', 'half')).toBe('live_half');
+    expect(killAction('live_half', 'half')).toBeNull();
+    expect(killAction('live', 'pause')).toBe('paused');
+    expect(killAction('live_half', 'kill')).toBe('killed');
+    expect(killAction('paper', 'kill')).toBeNull();
+    expect(killAction('live', null)).toBeNull();
+  });
 
   it('only the gate opens live: the owner cannot move a family to live_half without a passing stats row', async () => {
     const w = await world(3, (k) => (k % 2 ? 1.03 : 0.99));

@@ -971,6 +971,7 @@ export function createRuntime(cfg: Config, deps: {
       runLedgerJob({
         market, store: d.store, ledger, signals, families, now, riskPct: trading.riskConfig().config.baseRiskPct,
         benchmark: benchmarkOf(d.venue), benchmarkOf, reference: backtestReference, log,
+        notify: (m) => void alerts?.push(m),
       });
     });
     ledgerDay = day;

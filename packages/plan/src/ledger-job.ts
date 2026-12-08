@@ -1,12 +1,13 @@
 // The daily ledger job (WP-18; design: Ledger stats at 00:10 UTC): per family version, the statistics, promotion gate
 // and kill rules on this database's closed trades (paper.db or live.db, never mixed), stored in family_stats.
-// Kill flags act only on live statuses (a live family that trips a rule is paused or killed); on paper they are
-// shown, not acted on, so a bad paper run is reported rather than silently stopped. `/scorecard` and the Ledger
+// Kill flags act only on live statuses: kill → killed, pause → paused, half → live_half (a `live` family only; a
+// `live_half` one already trades at half risk). Each move writes its audit row and alerts the owner. On paper the
+// flags are shown, not acted on, so a bad paper run is reported rather than silently stopped. `/scorecard` and the Ledger
 // screen read the stored rows.
-import { AppError, type InstrumentId, type Logger } from '@alpha/core';
+import { AppError, type InstrumentId, type Logger, type OutboundMessage } from '@alpha/core';
 import { ALL_VENUES, type FamilyStatsRow, type FamilyStatus, type LedgerRepo, type MarketRepo, type SignalRepo } from '@alpha/db';
 import type { BrokerStore, TradeRow } from '@alpha/broker';
-import { changeFamilyStatus, type SignalFamily } from '@alpha/signals';
+import { applyKillRuleStatus, changeFamilyStatus, type SignalFamily } from '@alpha/signals';
 import { DAY, familyReport, killRules, type FamilyReport, type KillResult, type ReportTrade } from '@alpha/ledger';
 import { escapeHtml } from '@alpha/notify';
 import { tradeInstrument } from './context.ts';
@@ -30,12 +31,28 @@ export interface LedgerJobOptions {
   placeboRepeats?: number;
   bootstrapResamples?: number;
   log?: Logger;
+  /** the owner's alert for every status change a kill rule makes (the server's alert queue) */
+  notify?: (m: OutboundMessage) => void;
 }
 
 /** `row`, `report` and `kill` are every venue together; `venues` has one stats row per venue the version traded on. */
 export interface LedgerJobRow { familyVersionId: string; status: FamilyStatus; row: FamilyStatsRow; report: FamilyReport; kill: KillResult; action: FamilyStatus | null; venues: FamilyStatsRow[] }
 
 const LIVE: ReadonlySet<FamilyStatus> = new Set(['live', 'live_half']);
+
+/** what a kill flag does to a family in `status` (null: nothing; paper and research flags are shown only) */
+export function killAction(status: FamilyStatus, flag: KillResult['flag']): FamilyStatus | null {
+  if (!LIVE.has(status) || !flag) return null;
+  if (flag === 'kill') return 'killed';
+  if (flag === 'pause') return 'paused';
+  return status === 'live' ? 'live_half' : null; // half: live_half already trades at half risk
+}
+
+const ACTION_WORDS: Partial<Record<FamilyStatus, string>> = {
+  killed: 'This version is off for good; open trades keep their stops and exits.',
+  paused: 'No new trades; open trades are managed. Review it before moving it back to live_half.',
+  live_half: 'New trades now take half the normal risk (the family multiplier). Open trades are unchanged.',
+};
 
 /** A closed trade as the ledger statistics read it (the same terms the backtest runner reports). */
 export function reportTrade(t: TradeRow, signalAt: number): ReportTrade | null {
@@ -71,11 +88,15 @@ export function runLedgerJob(o: LedgerJobOptions): LedgerJobRow[] {
       statsRow(o, v.id, v.familyId, venue, closed.filter((c) => c.venue === venue).map((c) => c.r), fam, ref, asOfDay, o.benchmarkOf?.(venue) ?? o.benchmark).row);
     o.ledger.upsertStats(all.row);
     for (const row of venues) o.ledger.upsertStats(row);
-    let action: FamilyStatus | null = null;
-    if (LIVE.has(v.status) && (all.kill.flag === 'kill' || all.kill.flag === 'pause')) {
-      action = all.kill.flag === 'kill' ? 'killed' : 'paused';
-      changeFamilyStatus(o.signals, v.id, action, 'ledger', all.kill.reasons.join('; '), o.now);
-      o.log?.warn({ family: v.id, to: action, reasons: all.kill.reasons }, 'ledger: kill rule acted');
+    const action = killAction(v.status, all.kill.flag);
+    if (action) {
+      const reasons = all.kill.reasons.join('; ');
+      applyKillRuleStatus(o.signals, v.id, action, reasons, o.now);
+      o.log?.warn({ family: v.id, from: v.status, to: action, reasons: all.kill.reasons }, 'ledger: kill rule acted');
+      o.notify?.({
+        html: `<b>Kill rule: ${escapeHtml(v.id)} ${v.status} → ${action}</b>\n${escapeHtml(reasons)}\n${ACTION_WORDS[action]}`,
+        severity: 'high', key: `family_status:${v.id}:${action}`, audience: 'owner',
+      });
     }
     out.push({ familyVersionId: v.id, status: v.status, row: all.row, report: all.report, kill: all.kill, action, venues });
   }

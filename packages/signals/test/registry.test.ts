@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FrozenFamilyError } from '@alpha/db';
-import { changeFamilyStatus, FamilyTransitionError, registerFamilies, validateFamily } from '../src/index.ts';
+import { applyKillRuleStatus, changeFamilyStatus, FamilyTransitionError, KILL_RULE_ACTOR, registerFamilies, transitionAllowed, validateFamily } from '../src/index.ts';
 import { breakoutFamily, signalRepo } from './helpers.ts';
 
 describe('family versions', () => {
@@ -73,5 +73,21 @@ describe('family lifecycle', () => {
     expect(repo.version('breakout@1.0.0')!.status).toBe('paused');
     changeFamilyStatus(repo, 'breakout@1.0.0', 'paper', 'owner', 'back on paper', 4);
     expect(repo.version('breakout@1.0.0')!.status).toBe('paper');
+  });
+  it('live → live_half is a kill-rule move only (risk halved), audited under the ledger actor', () => {
+    const repo = signalRepo();
+    registerFamilies(repo, [breakoutFamily()], 1);
+    repo.setStatus('breakout@1.0.0', 'live', 'test', 'setup', 2);
+    expect(transitionAllowed('live', 'live_half')).toBe(false);
+    expect(transitionAllowed('live', 'live_half', true)).toBe(true);
+    expect(() => changeFamilyStatus(repo, 'breakout@1.0.0', 'live_half', 'owner', 'halve', 3)).toThrow(/live → live_half/);
+    applyKillRuleStatus(repo, 'breakout@1.0.0', 'live_half', 'daily Sharpe 0.40× the backtest', 4);
+    expect(repo.version('breakout@1.0.0')!.status).toBe('live_half');
+    const a = repo.db.prepare("SELECT actor, detail_json FROM audit_log WHERE action='family.status' ORDER BY id DESC LIMIT 1").get() as { actor: string; detail_json: string };
+    expect(a.actor).toBe(KILL_RULE_ACTOR);
+    expect(JSON.parse(a.detail_json)).toEqual({ version: 'breakout@1.0.0', from: 'live', to: 'live_half', reason: 'daily Sharpe 0.40× the backtest' });
+    // the owner-allowed moves stay open to the kill rules; nothing else does
+    applyKillRuleStatus(repo, 'breakout@1.0.0', 'paused', 'drawdown', 5);
+    expect(() => applyKillRuleStatus(repo, 'breakout@1.0.0', 'live', 'no', 6)).toThrow(FamilyTransitionError);
   });
 });
