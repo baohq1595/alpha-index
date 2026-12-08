@@ -2,11 +2,16 @@ import { join } from 'node:path';
 import type { Clock, Config, InstrumentId, Logger } from '@alpha/core';
 import type { TradingRepo } from '@alpha/db';
 import type { BrokerStore } from '@alpha/broker';
-import { BinanceUsdmExecution, endpoints, RateLimiter, SignedClient, type BannedEvent, type FetchFn } from '@alpha/adapter-venue-binance';
+import { BinanceUsdmExecution, endpoints, RateLimiter, SignedClient, VENUE_ID, type BannedEvent, type BinanceKind, type FetchFn } from '@alpha/adapter-venue-binance';
 import { agentWallet, HyperliquidExecution, type HyperliquidExecutionOptions } from '@alpha/adapter-venue-hyperliquid';
 import { hyperliquidGuard, liveGuard, type ApiRestrictions, type LiveGuardResult } from './live-guard.ts';
 
 const SAPI_BASE = 'https://api.binance.com';
+
+/** The Binance markets among EXECUTION_VENUES (none: a Hyperliquid-only live desk, open item 30). */
+export function binanceExecutionMarkets(cfg: Pick<Config, 'EXECUTION_VENUES'>): BinanceKind[] {
+  return (Object.keys(VENUE_ID) as BinanceKind[]).filter((k) => cfg.EXECUTION_VENUES.includes(VENUE_ID[k]));
+}
 
 /**
  * The live guard against this process's config and DB (WP-33). Key restrictions are read from api.binance.com with
@@ -14,6 +19,7 @@ const SAPI_BASE = 'https://api.binance.com';
  */
 export async function runLiveGuard(cfg: Config, o: { trading: TradingRepo; clock: Clock; log: Logger; fetch?: FetchFn }): Promise<LiveGuardResult> {
   const meta = o.trading.riskConfigMeta();
+  const markets = binanceExecutionMarkets(cfg);
   const restrictions = (key: string, secret: string) => () => {
     const limiter = new RateLimiter({ venue: 'binance-sapi', clock: o.clock, weightLimit: 6000, logger: o.log });
     const c = new SignedClient({ venue: 'binance-sapi', baseUrl: SAPI_BASE, apiKey: key, secret, limiter, logger: o.log, timePath: '/api/v3/time', ...(o.fetch ? { fetch: o.fetch } : {}) });
@@ -21,10 +27,10 @@ export async function runLiveGuard(cfg: Config, o: { trading: TradingRepo; clock
   };
   return liveGuard({
     liveConfirm: cfg.LIVE_CONFIRM, testnet: cfg.BINANCE_TESTNET, tradingDbPath: join(cfg.DATA_DIR, `${cfg.MODE}.db`),
-    restBase: endpoints('usdm', cfg.BINANCE_TESTNET).rest,
+    restBases: Object.fromEntries(markets.map((m) => [m, endpoints(m, cfg.BINANCE_TESTNET).rest])),
     riskConfig: { version: meta?.version ?? 0, changedBy: meta?.changedBy ?? 'seed', startingEquityUsd: o.trading.riskConfig().config.startingEquityUsd },
     keys: { trade: !!(cfg.BINANCE_TRADE_KEY && cfg.BINANCE_TRADE_SECRET), read: !!(cfg.BINANCE_READ_KEY && cfg.BINANCE_READ_SECRET) },
-    ...(cfg.BINANCE_TESTNET || !cfg.BINANCE_TRADE_KEY || !cfg.BINANCE_TRADE_SECRET ? {} : {
+    ...(!markets.length || cfg.BINANCE_TESTNET || !cfg.BINANCE_TRADE_KEY || !cfg.BINANCE_TRADE_SECRET ? {} : {
       restrictions: {
         trade: restrictions(cfg.BINANCE_TRADE_KEY, cfg.BINANCE_TRADE_SECRET),
         read: restrictions(cfg.BINANCE_READ_KEY ?? '', cfg.BINANCE_READ_SECRET ?? ''),

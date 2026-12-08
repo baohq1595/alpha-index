@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { agentWallet } from '@alpha/adapter-venue-hyperliquid';
 import { createLogger, loadConfig } from '@alpha/core';
-import { openDb } from '@alpha/db';
+import { openDb, TradingRepo } from '@alpha/db';
 import { BrokerStore } from '@alpha/broker';
 import { hyperliquidGuard, liveGuard, type ApiRestrictions, type HyperliquidGuardInput, type LiveGuardInput } from '../src/live-guard.ts';
-import { hyperliquidLive, runHyperliquidGuard } from '../src/live-desk.ts';
+import { binanceExecutionMarkets, hyperliquidLive, runHyperliquidGuard, runLiveGuard } from '../src/live-desk.ts';
 
 const good: ApiRestrictions = { ipRestrict: true, enableWithdrawals: false, enableFutures: true, enableReading: true };
 const input = (over: Partial<LiveGuardInput> = {}): LiveGuardInput => ({
-  liveConfirm: 'I_UNDERSTAND', testnet: false, tradingDbPath: '/data/live.db', restBase: 'https://fapi.binance.com',
+  liveConfirm: 'I_UNDERSTAND', testnet: false, tradingDbPath: '/data/live.db', restBases: { usdm: 'https://fapi.binance.com' },
   riskConfig: { version: 2, changedBy: 'owner', startingEquityUsd: '1000' }, keys: { trade: true, read: true },
   restrictions: { trade: async () => good, read: async () => ({ ...good, ipRestrict: false, enableFutures: false }) },
   ...over,
@@ -22,7 +22,7 @@ describe('live guard (WP-33)', () => {
   it('reports every failure at once: confirm, DB, seeded risk config, host, key restrictions', async () => {
     const r = await liveGuard(input({
       liveConfirm: 'yes', tradingDbPath: '/data/paper.db', riskConfig: { version: 1, changedBy: 'seed', startingEquityUsd: '0' },
-      restBase: 'https://demo-fapi.binance.com',
+      restBases: { usdm: 'https://demo-fapi.binance.com' },
       restrictions: { trade: async () => ({ ipRestrict: false, enableWithdrawals: true, enableFutures: false }), read: async () => ({ ...good, enableWithdrawals: true }) },
     }));
     expect(r.ok).toBe(false);
@@ -31,7 +31,7 @@ describe('live guard (WP-33)', () => {
       'live must use its own trading DB (live.db), not paper.db',
       'risk_config v1 is the seeded default; the owner must set the starting capital (a new risk_config version)',
       'risk_config.startingEquityUsd must be above 0',
-      'BINANCE_TESTNET=false but the execution host is demo-fapi.binance.com (expected fapi.binance.com)',
+      'BINANCE_TESTNET=false but the usdm execution host is demo-fapi.binance.com (expected fapi.binance.com)',
       'trade key can withdraw: turn withdrawals off',
       'trade key has no IP allow-list: restrict it to the desk IP',
       'trade key cannot trade futures',
@@ -40,15 +40,62 @@ describe('live guard (WP-33)', () => {
   });
 
   it('testnet: the key check is skipped with a warning, and a live host is refused', async () => {
-    const ok = await liveGuard(input({ testnet: true, restBase: 'https://demo-fapi.binance.com', restrictions: undefined }));
+    const ok = await liveGuard(input({ testnet: true, restBases: { usdm: 'https://demo-fapi.binance.com' }, restrictions: undefined }));
     expect([ok.ok, ok.warnings.length]).toEqual([true, 1]);
     const bad = await liveGuard(input({ testnet: true, restrictions: undefined }));
-    expect(bad.failures).toEqual(['BINANCE_TESTNET=true but the execution host is fapi.binance.com (expected demo-fapi.binance.com or testnet.binancefuture.com)']);
+    expect(bad.failures).toEqual(['BINANCE_TESTNET=true but the usdm execution host is fapi.binance.com (expected demo-fapi.binance.com or testnet.binancefuture.com)']);
   });
 
   it('a restrictions call that fails is a failure, not a pass', async () => {
     const r = await liveGuard(input({ restrictions: { trade: async () => { throw new Error('HTTP 401 -2015'); }, read: async () => good } }));
     expect(r.failures).toEqual(['trade key restrictions could not be read: HTTP 401 -2015']);
+  });
+
+  it('no Binance execution market (Hyperliquid only): no Binance key, host or restriction check (open item 30)', async () => {
+    let asked = 0;
+    const count = async () => { asked++; return good; };
+    const r = await liveGuard(input({ restBases: {}, keys: { trade: false, read: false }, restrictions: { trade: count, read: count } }));
+    expect(r).toEqual({ ok: true, failures: [], warnings: [] });
+    expect(asked).toBe(0);
+    // the common checks still run
+    const bad = await liveGuard(input({ restBases: {}, keys: { trade: false, read: false }, tradingDbPath: '/data/paper.db' }));
+    expect(bad.failures).toEqual(['live must use its own trading DB (live.db), not paper.db']);
+    // with a Binance market the keys are required again
+    const keyless = await liveGuard(input({ keys: { trade: false, read: false } }));
+    expect(keyless.failures).toContain('BINANCE_TRADE_KEY and BINANCE_TRADE_SECRET are required');
+  });
+
+  it('spot as an execution market: its own host per network, and the trade key must allow spot', async () => {
+    const spot = { ...good, enableFutures: false, enableSpotAndMarginTrading: true };
+    expect(await liveGuard(input({ restBases: { spot: 'https://api.binance.com' }, restrictions: { trade: async () => spot, read: async () => good } }))).toEqual({ ok: true, failures: [], warnings: [] });
+    const r = await liveGuard(input({ restBases: { usdm: 'https://fapi.binance.com', spot: 'https://demo-api.binance.com' }, restrictions: { trade: async () => good, read: async () => good } }));
+    expect(r.failures).toEqual([
+      'BINANCE_TESTNET=false but the spot execution host is demo-api.binance.com (expected api.binance.com)',
+      'trade key cannot trade spot',
+    ]);
+    expect((await liveGuard(input({ testnet: true, restBases: { spot: 'https://demo-api.binance.com' }, restrictions: undefined }))).ok).toBe(true);
+  });
+
+  it('from config: the Binance markets that execute', () => {
+    const cfg = (ex: string) => loadConfig({ ADMIN_TOKEN: 'x'.repeat(32), NOTIFIERS: '', VENUES: 'binance-usdm,binance-spot,hyperliquid', EXECUTION_VENUES: ex });
+    expect(binanceExecutionMarkets(cfg('hyperliquid'))).toEqual([]);
+    expect(binanceExecutionMarkets(cfg('binance-spot,hyperliquid'))).toEqual(['spot']);
+    expect(binanceExecutionMarkets(cfg('binance-usdm,binance-spot'))).toEqual(['usdm', 'spot']);
+  });
+
+  it('runLiveGuard on a Hyperliquid-only live config: passes with no Binance key and never calls Binance', async () => {
+    const trading = new TradingRepo(openDb(':memory:', 'trading'));
+    trading.seedDefaults(0);
+    trading.putRiskConfig({ ...trading.riskConfig().config, startingEquityUsd: '1000' }, 'owner', 1);
+    const cfg = loadConfig({
+      ADMIN_TOKEN: 'x'.repeat(32), NOTIFIERS: '', MODE: 'live', LIVE_CONFIRM: 'I_UNDERSTAND', DATA_DIR: '/data', BINANCE_TESTNET: 'false',
+      VENUES: 'binance-usdm,hyperliquid', EXECUTION_VENUES: 'hyperliquid',
+      HYPERLIQUID_ACCOUNT_ADDRESS: ACCOUNT, HYPERLIQUID_AGENT_KEY: `0x${'ab'.repeat(32)}`,
+    });
+    let calls = 0;
+    const r = await runLiveGuard(cfg, { trading, clock: { now: () => NOW }, log: silent, fetch: async () => { calls++; throw new Error('no Binance call expected'); } });
+    expect(r).toEqual({ ok: true, failures: [], warnings: [] });
+    expect(calls).toBe(0);
   });
 });
 
