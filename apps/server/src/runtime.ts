@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import {
   DAY_MS, lastClosedBarClose, newId, NewsBlockSchema, ZERO, splitInstrumentId, type ChartRenderer, type Clock, type Config, type ContextSource, type Decimal, type InstrumentId, type Level, type Logger,
   type CommandReply, type InboundCommand, type MarketEvent, type Notifier, type MarketTopic, type Tf, type Unsubscribe, type VenueData, type VenueExecution,
-  type AnalysisEngine, type Instrument, barOpen,
+  type AnalysisEngine, type Instrument, barOpen, TF_MS,
 } from '@alpha/core';
 import { AnnouncementRepo, AttentionRepo, AuditRepo, CollectorRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
 import { LABEL_NAMES, oiStopScale, RADAR_CONFIG, RadarJob, RadarView, smallCapUniverse, type AttentionLabel } from '@alpha/radar';
@@ -40,6 +40,7 @@ import { BackupJob, type BackupTarget } from './backup.ts';
 import { CommandOffsite } from '@alpha/adapter-backup-command';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
+const CHART_FILL_RETRY_MS = 30_000;
 /** watched until the first backfill has built perp_core, per venue kind */
 const FALLBACK_WATCH: Record<VenueKind, string[]> = { usdm: ['BTCUSDT', 'ETHUSDT'], spot: ['BTCUSDT', 'ETHUSDT'], hyperliquid: ['BTC', 'ETH'] };
 /** what the server streams and analyses on a venue; the web picker lists it */
@@ -244,6 +245,38 @@ export function createRuntime(cfg: Config, deps: {
     // venues without listing times (Hyperliquid, Binance spot): the first daily candle stands for the listing
     const listedAt = data instanceof HyperliquidVenueData || kind === 'spot' ? (i: InstrumentId) => data.listedAt(i) : undefined;
     venues.set(id, { data, sync: new CandleSync({ venue: data, repo: market, clock, freshness, logger: log }), scanner, watch: [], lastEventAt: null, connected: false, ...(listedAt ? { listedAt } : {}) });
+  }
+
+  /**
+   * Chart fill: bring one instrument's stored bars up to the last closed bar on demand (GET /api/candles). The bar
+   * loop syncs only the watch list, so a radar or ticket coin had stale 4h bars and no 15m bars. A separate
+   * CandleSync without the freshness tracker, so a charted coin never becomes a tracked (and later stale) feed.
+   * One fetch at a time per instrument and timeframe; a fetch that failed or wrote nothing waits 30 s.
+   */
+  const chartSyncs = new Map<string, CandleSync>();
+  const chartFills = new Map<string, Promise<void>>();
+  const chartTried = new Map<string, number>();
+  function fillCandles(instrument: InstrumentId, tf: Tf): Promise<void> {
+    const venueId = splitInstrumentId(instrument).venue;
+    const v = venues.get(venueId);
+    if (!v) return Promise.resolve();
+    const key = `${instrument}|${tf}`;
+    const running = chartFills.get(key);
+    if (running) return running;
+    const range = market.candleRange(instrument, tf);
+    if (range && range.last >= barOpen(tf, clock.now()) - TF_MS[tf]) return Promise.resolve(); // up to date: no call
+    // a fetch that failed or brought nothing (a halted or delisted coin) is not repeated for 30 s
+    if (clock.now() - (chartTried.get(key) ?? -Infinity) < CHART_FILL_RETRY_MS) return Promise.resolve();
+    let sync = chartSyncs.get(venueId);
+    if (!sync) chartSyncs.set(venueId, (sync = new CandleSync({ venue: v.data, repo: market, clock, logger: log })));
+    const p = sync.syncOne(instrument, tf)
+      .then((r) => {
+        if (r.written) log.info({ instrument, tf, fetched: r.fetched, written: r.written }, 'chart candle fill');
+        else chartTried.set(key, clock.now());
+      }, (err: unknown) => { chartTried.set(key, clock.now()); throw err; })
+      .finally(() => chartFills.delete(key));
+    chartFills.set(key, p);
+    return p;
   }
 
   const job = async (name: string, fn: () => Promise<void>) => {
@@ -1269,7 +1302,7 @@ export function createRuntime(cfg: Config, deps: {
       const webRouter = buildRouter('web', webOwner);
       const runWeb = (command: string, args: string) => webRouter.handle(webCommand(webOwner, command, args, clock.now()));
       const app = createApp({
-        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision,
+        mode: cfg.MODE, adminToken: cfg.ADMIN_TOKEN, clock, log, market, trading, hub, feeds, chat, vision, fillCandles,
         analysisHealthy: () => analysis.healthy(), jobs: currentJobs,
         snapshotSources,
         ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as FamilyStatus, reason, clock.now()) },

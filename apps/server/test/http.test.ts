@@ -27,6 +27,7 @@ const freshened: string[] = [];
 const INBOX_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const chatSeen: Array<{ conversationId: string; symbol: string | null; text: string }> = [];
 const visionSeen: Array<{ instrument: string; mime: string; bytes: number }> = [];
+const fillSeen: string[] = [];
 
 beforeAll(async () => {
   const market = new MarketRepo(openDb(':memory:', 'market'));
@@ -49,6 +50,17 @@ beforeAll(async () => {
     snapshotSources: { market, analysisVersion: 'analysis@1.0.0', levels: () => [], risk: () => ({ state: 'ACTIVE', heatPct: 0, heatCapPct: 3, newEntry: 'ALLOWED' }) },
     feeds: () => [{ venue: 'v1', connected: true, lastEventAgeMs: 120, stale: [] }],
     analysisHealthy: () => true,
+    // the chart fill: 4h bars arrive from the "venue" on the first live read; 15m fails
+    fillCandles: async (instrument, tf) => {
+      fillSeen.push(`${instrument}|${tf}`);
+      if (tf === '15m') throw new Error('venue down');
+      if (tf === '4h' && !market.candleRange(instrument, '4h')) {
+        market.insertCandles([{
+          instrument, tf: '4h', openTime: T - 4 * 3_600_000, closeTime: T - 1,
+          open: D('100'), high: D('110'), low: D('90'), close: D('104.5'), volume: D('1'), quoteVolume: D('100'),
+        }], T);
+      }
+    },
     ledger: { families: () => ledgerFamilies(signals, ledger), setStatus: (v, to, reason) => ownerStatusChange(signals, ledger, v, to as 'paper', reason, clock.now()) },
     testnet: testnetRunner({ repoRoot: fakeRepo(), log: createLogger({ level: 'silent' }), now: () => clock.now() }),
     panic: async (actor) => { panicSeen.push(actor); return { state: 'HALTED', flat: true, openTrades: 0, ms: 12 }; },
@@ -122,6 +134,19 @@ describe('internal API', () => {
     expect(b.candles.map((c: { c: string }) => c.c)).toEqual(['100.5', '101.5', '102.5']);
     expect((await get(`/api/candles/${encodeURIComponent(inst.id)}?tf=2h`)).status).toBe(400);
     expect((await get(`/api/candles/${encodeURIComponent('v1:NOPE')}?tf=1h`)).status).toBe(404);
+  });
+
+  it('GET /api/candles fills missing bars before a live read, never for a history read, and survives a failed fill', async () => {
+    const id = encodeURIComponent(inst.id);
+    fillSeen.length = 0;
+    const live = await (await get(`/api/candles/${id}?tf=4h`)).json();
+    expect(live.candles.map((c: { c: string }) => c.c)).toEqual(['104.5']);
+    expect(fillSeen).toEqual([`${inst.id}|4h`]);
+    await get(`/api/candles/${id}?tf=4h&to=${T}`);
+    expect(fillSeen).toEqual([`${inst.id}|4h`]); // a read with `to` is history: no fill
+    const r = await get(`/api/candles/${id}?tf=15m`);
+    expect(r.status).toBe(200); // the fill failed: the chart gets what is stored
+    expect((await r.json()).candles).toEqual([]);
   });
 
   it('GET /api/snapshot renders the plan view', async () => {

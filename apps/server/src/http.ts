@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { AppError, isTf, lastClosedBarClose, toCanonical, type Clock, type InstrumentId, type Logger } from '@alpha/core';
+import { AppError, isTf, lastClosedBarClose, toCanonical, type Clock, type InstrumentId, type Logger, type Tf } from '@alpha/core';
 import type { MarketRepo, TradingRepo } from '@alpha/db';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { Ticket, TicketPrice } from '@alpha/plan';
@@ -23,7 +23,7 @@ export interface ServerDeps {
   analysisHealthy(): boolean;
   openTrades?(): number;
   /** job rows to show; default every row in the trading DB */
-  jobs?(): Array<{ job: string; lastOkAt: number | null; lastError: string | null }>;
+  jobs?(): Array<{ job: string; lastOkAt: number | null; lastError: string | null; lastErrorAt?: number | null }>;
   /** the edge ledger (WP-18): family versions with their latest stats, and owner status changes */
   ledger?: {
     families(): unknown[];
@@ -33,6 +33,11 @@ export interface ServerDeps {
    * The chat copilot (WP-25): runs one turn and calls `send` for each event (a tool call, a drafted card, the answer).
    * Absent when the server has no LLM wiring.
    */
+  /**
+   * Fill the stored closed bars of one instrument and timeframe up to the last closed bar, from the venue, before the
+   * live chart reads them. Absent in tests without a venue.
+   */
+  fillCandles?(instrument: InstrumentId, tf: Tf): Promise<void>;
   chat?: {
     turn(req: { conversationId: string; symbol: string | null; text: string }, send: (event: string, data: unknown) => void): Promise<void>;
     history(conversationId: string): Array<{ role: 'user' | 'assistant'; content: string; ts: number }>;
@@ -82,6 +87,8 @@ export interface ServerDeps {
 }
 
 const MAX_CANDLES = 1_500;
+/** how long the live chart waits for missing bars from the venue before it gets what is stored */
+const CANDLE_FILL_WAIT_MS = 8_000;
 /**
  * `/api/snapshot` reads at the close of the latest closed bar of this timeframe (the finest the desk analyses; every
  * longer bar closes on one of its closes), so it shows what a scan at that close sees (open item 8).
@@ -155,7 +162,7 @@ export function createApp(d: ServerDeps): express.Express {
     res.json({
       ok: analysis.healthy && feeds.every((f) => f.connected && f.stale.length === 0),
       mode: d.mode, tradingState, now: d.clock.now(), feeds,
-      jobs: (d.jobs?.() ?? d.trading.jobs()).map(({ job, lastOkAt, lastError }) => ({ job, lastOkAt, lastError })),
+      jobs: (d.jobs?.() ?? d.trading.jobs()).map(({ job, lastOkAt, lastError, lastErrorAt }) => ({ job, lastOkAt, lastError, lastErrorAt: lastErrorAt ?? null })),
       analysis,
     });
   });
@@ -164,14 +171,26 @@ export function createApp(d: ServerDeps): express.Express {
     res.json({ universes: d.market.universesAt(d.clock.now()) });
   });
 
-  app.get('/api/candles/:instrument', guard, (req, res) => {
+  app.get('/api/candles/:instrument', guard, async (req, res) => {
     const id = instrumentParam(req);
     const tf = String(req.query.tf ?? '1h');
     if (!isTf(tf)) throw new HttpError(400, 'BAD_QUERY', `unknown tf ${tf}`);
     if (!d.market.instrument(id)) throw new HttpError(404, 'NOT_FOUND', `unknown instrument ${id}`);
-    const now = d.clock.now();
     const from = intQuery(req.query.from, 'from');
-    const to = intQuery(req.query.to, 'to') ?? now;
+    const toQuery = intQuery(req.query.to, 'to');
+    // the live chart (no `to`): bring the stored bars up to the last closed bar first. The bar loop syncs only the
+    // watch list, so a coin opened from the radar or a ticket would otherwise show stale 4h bars and no 15m at all.
+    // A slow or failed fetch never blocks the chart: it gets what is stored.
+    if (toQuery === undefined && d.fillCandles) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        d.fillCandles(id, tf).catch((err: unknown) => d.log.warn({ instrument: id, tf, err: (err as Error).message }, 'chart candle fill failed')),
+        new Promise((r) => { timer = setTimeout(r, CANDLE_FILL_WAIT_MS); }),
+      ]);
+      clearTimeout(timer);
+    }
+    const now = d.clock.now();
+    const to = toQuery ?? now;
     const rows = from === undefined ? d.market.lastCandles(id, tf, 500, to) : d.market.candles(id, tf, from, to).slice(-MAX_CANDLES);
     res.json({
       instrument: id, tf,

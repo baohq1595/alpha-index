@@ -531,6 +531,13 @@ flake), [`-e`](plans/open-items-e.md) (AR-5 liquidations and Alpha snapshots, an
   gone.
 - Checks on the merged branch (all six lanes): `pnpm check` 119 files, 1,085 tests, exit 0; web 49; worker pytest 24; sidecar 14;
   web build OK.
+- Owner report 8 Dec (charts): a coin outside the watch list (a radar or ticket coin) showed 4h bars that stopped on
+  4 Dec and no 15m bars, because the bar loop syncs only the watch list. `GET /api/candles` now fills the stored bars
+  up to the last closed bar from the venue before a live read (`fillCandles` in the runtime: one fetch per instrument
+  and timeframe at a time, its own `CandleSync` without the freshness tracker, 30 s back-off after a failed or empty
+  fetch, 8 s wait, then whatever is stored). Checked on a scratch server: EDENUSDT 4h, 15m and 1h filled; a cut 4h
+  series refilled 19 bars with no gap. Job chips are red only while the latest run failed; a recovered job keeps its
+  last error in the tooltip (`lastErrorAt` in `/api/health`).
 - Not in this build: AR-8 event study (evaluation session) and AR-9 radar families (wait on AR-8); an unlock provider
   (S6: paid keys only).
 
