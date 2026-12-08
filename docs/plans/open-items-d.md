@@ -3,6 +3,30 @@
 Branch `oi-d`, cut from `main` at `59de2b0`. One commit per item. `docs/PROGRESS.md` is not edited here; the
 coordinator moves what matters into it at merge.
 
+## Item 3: snapshot reference price at a bar close (open item 8)
+
+**Changed.** `GET /api/snapshot/:instrument` takes `at=close|now` (default `close`).
+
+- `at=close`: `t` = the close of the latest closed 15m bar (`lastClosedBarClose('15m', now)`; every longer bar
+  closes on a 15m close), `asOf` = now, and the snapshot sources **without the live mark**. So the reference price is
+  that bar's close and the whole snapshot equals what a scan at that close builds (`snapshot(src, i, close,
+  close + 15 s)` with the scanner's sources).
+- `at=now`: the old read (`t` = now, live mark as the reference), for a caller that wants the price now.
+- A bad `at` is a 400.
+
+**Decisions.**
+- The bar timeframe is fixed at 15m (`SNAPSHOT_BAR_TF` in `apps/server/src/http.ts`), the finest the desk analyses.
+- Dropping the live mark is what "matches the scan" needs: the scanner's sources have no mark. The web desk already
+  shows the live price from the SSE stream (`Desk.tsx` prefers `lastPrice` over `snap.pxRef`).
+- Between a close and the candle sync (about 10 s), the bar is not stored yet, so the reference is the bar before,
+  with `pxRefAt` showing it. A scan at that moment would skip the bar (`stale_candles`).
+
+**Files.** `apps/server/src/http.ts`; new test `apps/server/test/snapshot-api.test.ts` (4 tests: before the bar is
+stored, equal to the scan's snapshot once stored while the old `asOf = t` read gives the previous close, stays on the
+close until the next one, `at=now` and the 400). The web client still calls `?view=plan` and gets the close view.
+
+**Left.** PROGRESS open item 8 can be closed. The design's API table (`design.md`) lists the route without `at`.
+
 ## Item 5: flaky `pnpm test` (`Timeout calling "onTaskUpdate"`)
 
 **Cause.** A vitest worker talks to the main process over an RPC (birpc) whose calls time out after 60 s
