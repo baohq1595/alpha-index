@@ -120,6 +120,38 @@ describe('daily ledger job', () => {
     expect([again!.kill.flag, again!.action, sent.length]).toEqual(['half', null, 1]);
   }, 60_000);
 
+  it('implementation shortfall: a live family whose fills cost over half the backtest gross edge is paused', async () => {
+    const w = await world(12, (k) => (k % 3 === 0 ? 0.985 : 1.012));
+    // every trade: 5 bps taker fee and 1 bp slippage each way, on a stop 5% away: (2 × 0.0005 + 2 × 0.0001) / 0.05 = 0.024 R
+    const t = runLedgerJob(opts(w))[0]!;
+    const sharpe = t.row.sharpeLive!;
+    w.signals.setStatus('trend@1.0.0', 'live', 'test', 'test', 0);
+    const ref = (grossEdgeR: number) => () => ({ sharpeDaily: sharpe / 2, tradeR: [-3, -3, 1, 1], grossEdgeR, source: 'test' });
+    const fine = runLedgerJob({ ...opts(w), reference: ref(0.06) })[0]!; // limit 0.03 R
+    expect(fine.kill.shortfallMedianR).toBeCloseTo(0.024, 3);
+    expect([fine.kill.flag, fine.action]).toEqual([null, null]);
+    const [r] = runLedgerJob({ ...opts(w), reference: ref(0.04) }); // limit 0.02 R
+    expect(r!.kill).toMatchObject({ flag: 'pause', shortfallLimitR: 0.02 });
+    expect(r!.action).toBe('paused');
+    expect(w.signals.version('trend@1.0.0')!.status).toBe('paused');
+    expect((w.ledger.latest('trend@1.0.0')[0]!.detail.reference as { grossEdgeR: number }).grossEdgeR).toBe(0.04);
+  }, 60_000);
+
+  it('V[SR] across trials: the deflated Sharpe uses the backtest Sharpes of every version of the family', async () => {
+    const w = await world(12, (k) => (k % 3 === 0 ? 0.985 : 1.012));
+    const alone = runLedgerJob(opts(w))[0]!;
+    expect(alone.report.dsr).toMatchObject({ varianceSource: 'estimator', trialSharpes: 0, trialVariance: null });
+    // a second version of the family with its own backtest: two trials, Sharpes 0 and 1 → variance 0.5 (over the estimator's ≈ 1/(T − 1) of a 2-week series)
+    registerFamilies(w.signals, [{ ...trend, version: 'trend@9.0.0', exitTemplate: { ...trend.exitTemplate, stop: { atrMult: 2 } } }], 0);
+    const sharpes: Record<string, number> = { 'trend@1.0.0': 0, 'trend@9.0.0': 1 };
+    const reference = (v: string) => ({ sharpeDaily: sharpes[v]!, tradeR: [1, -1], source: v });
+    const [r] = runLedgerJob({ ...opts(w), reference });
+    expect(r!.report.dsr).toMatchObject({ varianceSource: 'trials', trialSharpes: 2, nTrials: 2 });
+    expect(r!.report.dsr.variance).toBeCloseTo(0.5, 12);
+    expect(r!.row.dsr!).toBeLessThan(alone.row.dsr!);
+    expect(w.ledger.latest('trend@1.0.0')[0]!.detail.dsrVariance).toMatchObject({ source: 'trials', trialSharpes: 2 });
+  }, 60_000);
+
   it('maps each kill flag to the status move it makes', () => {
     expect(killAction('live', 'half')).toBe('live_half');
     expect(killAction('live_half', 'half')).toBeNull();

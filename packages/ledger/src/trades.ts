@@ -39,6 +39,7 @@ export function ledgerVersions(db: Db): LedgerVersion[] {
 /**
  * The closed trades of one version, by open time then id. Net R is the stored trades.net_r; net R at 2× costs is
  * gross PnL less every adverse cost term doubled (costs.ts scaleCosts), as the backtest runner reports it.
+ * shortfallR: fees and slippage in and out over the risk, plus the journal's delay cost (kill.ts).
  * instrument: `<venue>:<symbol>` (trades keep the venue symbol). signalAt: the card's signal bar when the trade came from a card, else the version's latest signal on the symbol
  * before the entry (a backtest enters at the open after its signal close), else one ms before the entry.
  */
@@ -60,6 +61,7 @@ export function ledgerTrades(db: Db, versionId: string): ReportTrade[] {
       entry: D(r.avg_entry as string).toNumber(), exit: D(r.avg_exit as string).toNumber(), qty: D(r.qty as string).toNumber(),
       riskAmount: risk.toNumber(), netR: r.net_r as number, costR: { funding: dec('funding_total').div(risk).toNumber() },
       netR2x: dec('gross_pnl').minus(total2x).div(risk).toNumber(),
+      shortfallR: dec('fee_entry').plus(dec('fee_exit')).plus(dec('slip_entry')).plus(dec('slip_exit')).div(risk).toNumber() + ((r.delay_cost_r as number | null) ?? 0),
     };
   });
 }

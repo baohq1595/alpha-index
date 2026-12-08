@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe as group, expect, it } from 'vitest';
 import {
   betaAlpha, blockBootstrapCi, deflatedSharpe, describe, expectedMaxSharpe, median, moments, percentileOf, percentileSorted,
-  promotionGate, rng, sharpe, topShare, trimmedMean,
+  promotionGate, rng, sharpe, topShare, trialSharpeVariance, trimmedMean,
 } from '../src/index.ts';
 
 const REF = JSON.parse(readFileSync(new URL('./fixtures/stats-reference.json', import.meta.url), 'utf8')) as {
@@ -86,6 +86,29 @@ group('deflated Sharpe ratio', () => {
     expect(out.sr0 * Math.sqrt(250)).toBeCloseTo(1.7898, 3); // SR₀ annualised
     expect(out.dsr).toBeCloseTo(0.9004, 3);
     expect(out.varianceSource).toBe('trials');
+  });
+
+  it('V[SR] across trials: the sample variance of the trial Sharpes, floored at the estimator variance (hand-checked)', () => {
+    expect(trialSharpeVariance([0.02, 0.04, 0.06])).toBeCloseTo(0.0004, 15); // (0.02² + 0 + 0.02²) / 2
+    expect(trialSharpeVariance([0.05])).toBeUndefined();
+    expect(trialSharpeVariance([0.05, Number.NaN])).toBeUndefined();
+    // SR 0.05 a day over T = 1001 normal returns: term 1 + (3 − 1)/4 × 0.05² = 1.00125, estimator variance 0.00100125
+    const base = { sr: 0.05, T: 1001, skew: 0, kurtosis: 3, nTrials: 2 };
+    // trials 0.00 and 0.10: variance 0.005 > the estimator's. N = 2: Φ⁻¹(1/2) = 0, Φ⁻¹(1 − 1/(2e)) = 0.900453, so
+    // SR₀ = √0.005 × 0.577216 × 0.900453 = 0.036752 and DSR = Φ((0.05 − 0.036752) √1000 / √1.00125) = 0.66227
+    const wide = deflatedSharpe({ ...base, varianceOfTrialSharpes: trialSharpeVariance([0, 0.1]) });
+    expect(wide.varianceSource).toBe('trials');
+    expect(wide.variance).toBeCloseTo(0.005, 15);
+    expect(wide.sr0).toBeCloseTo(0.0367523, 6);
+    expect(wide.dsr).toBeCloseTo(0.662271, 5);
+    // near-identical trials (variance 0.0004 < 0.00100125): the estimator floor, SR₀ = √0.00100125 × 0.519762 = 0.016446
+    const close = deflatedSharpe({ ...base, varianceOfTrialSharpes: trialSharpeVariance([0.02, 0.04, 0.06]) });
+    expect(close.varianceSource).toBe('estimator');
+    expect(close.variance).toBeCloseTo(0.00100125, 15);
+    expect(close.trialVariance).toBeCloseTo(0.0004, 15);
+    expect(close.sr0).toBeCloseTo(0.0164464, 6);
+    expect(close.dsr).toBeCloseTo(0.855518, 5);
+    expect(close.dsr).toBe(deflatedSharpe(base).dsr); // the same as with no trial data
   });
 
   it('with one trial is the probabilistic Sharpe against zero, and more trials only lower it', () => {

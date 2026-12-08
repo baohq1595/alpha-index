@@ -3,8 +3,9 @@
 // Needs the candle backfill and the analysis backfill of the family's timeframe. Writes a run folder under
 // <data-dir>/backtests/: backtest.db (signals, trades, orders, fills, funding), trades.csv, summary.json, summary.md.
 // The summary carries the family statistics and the promotion gate (WP-18). n_trials comes from <data-dir>/paper.db
-// (the family registry) when it exists, else 1.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+// (the family registry) when it exists, else 1. V[SR] across trials (deflated Sharpe): this run's daily Sharpe and the
+// latest backtest of every other version of the family in <data-dir>/backtests (floored at the estimator variance).
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { InstrumentId, VenueCapabilities } from '@alpha/core';
@@ -80,6 +81,8 @@ function statsFor(res: BacktestResult, family: SignalFamily<unknown>, market: Ma
   const paperDb = join(o.dataDir, 'paper.db');
   const nTrials = existsSync(paperDb) ? new SignalRepo(openDb(paperDb, 'trading')).nTrials(family.id) : 1;
   const taker = DEFAULT_FEES.find((f) => f.venue === res.venue && f.liquidity === 'taker');
+  const others = ALL_FAMILIES.filter((f) => f.id === family.id && f.version !== family.version)
+    .map((f) => latestBacktestSharpe(o.dataDir, f.version)).filter((x): x is number => x !== undefined);
   // the placebo simulator replays daily bars only (open item 12): on a 4h family it would simulate daily trades with the
   // daily ATR, a number that means nothing, so it is not run and its gate check fails
   const daily = family.timeframes[0] === '1d';
@@ -93,8 +96,24 @@ function statsFor(res: BacktestResult, family: SignalFamily<unknown>, market: Ma
         feeRate: taker ? Number(taker.rate) : 0.0005, slipBps: 2 + backtestExtraBps(family.universe as Universe),
       },
     } : {}),
-    bootstrap: { resamples: o.bootstrap, seed: 1 },
+    bootstrap: { resamples: o.bootstrap, seed: 1 }, trialSharpes: { sharpes: others, includeOwn: true },
   });
+}
+
+/** the daily Sharpe in the latest finished backtest of a version (<data-dir>/backtests/<id>_<version>_*), if any */
+function latestBacktestSharpe(dataDir: string, version: string): number | undefined {
+  const dir = join(dataDir, 'backtests');
+  if (!existsSync(dir)) return undefined;
+  const runs = readdirSync(dir).filter((n) => n.startsWith(`${version.replace('@', '_')}_`) && existsSync(join(dir, n, 'summary.json'))).sort().reverse();
+  for (const run of runs) {
+    try {
+      const sr = (JSON.parse(readFileSync(join(dir, run, 'summary.json'), 'utf8')) as { stats?: { daily?: { sharpe?: number } } }).stats?.daily?.sharpe;
+      if (typeof sr === 'number' && Number.isFinite(sr)) return sr;
+    } catch {
+      // an unreadable run is skipped, as the server's backtest reference does
+    }
+  }
+  return undefined;
 }
 
 function tradesCsv(r: BacktestResult): string {
@@ -142,7 +161,7 @@ function statsMd(r: FamilyReport, secs: number, tf: string): string {
       ? `- Placebo (random entries 1–30 days after each signal, same symbol, side, exits and costs): real mean at the ${f(r.placebo.percentile, 1)}th percentile; placebo mean ${f(r.placebo.meanOfMeans)}.`
       : `- Placebo: not run (${tf === '1d' ? 'no trades' : 'the placebo replays daily families only'}).`,
     `- Daily returns on equity (${r.daily.days} days): Sharpe ${f(r.daily.sharpeAnnual, 2)} a year, skew ${f(r.daily.skew, 2)}, kurtosis ${f(r.daily.kurtosis, 1)}, compounded ${pct(r.daily.totalReturn)}.`,
-    `- Deflated Sharpe: ${f(r.dsr.dsr)} with n_trials ${r.dsr.nTrials} (SR0 ${f(r.dsr.sr0, 4)} a day, variance from ${r.dsr.varianceSource}).`,
+    `- Deflated Sharpe: ${f(r.dsr.dsr)} with n_trials ${r.dsr.nTrials} (SR0 ${f(r.dsr.sr0, 4)} a day, variance from ${r.dsr.varianceSource}${r.dsr.trialSharpes ? `; ${r.dsr.trialSharpes} trial Sharpes, across-trial variance ${f(r.dsr.trialVariance, 6)}` : ''}).`,
     r.alpha
       ? `- Alpha vs BTC: ${pct(r.alpha.alphaAnnual)} a year (Newey–West t ${f(r.alpha.tAlpha, 2)}, ${r.alpha.lags} lags); beta ${f(r.alpha.beta)} (t ${f(r.alpha.tBeta, 2)}).`
       : '- Alpha vs BTC: n/a (no BTC closes in the window).',

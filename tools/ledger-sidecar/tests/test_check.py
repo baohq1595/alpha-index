@@ -23,7 +23,7 @@ def sha(p) -> str:
 class Args:
     def __init__(self, dbs, **kw):
         self.trading_db, self.market_db, self.node = str(dbs["trading"]), str(dbs["market"]), "node"
-        for k in ("family", "from_", "to", "risk_pct", "n_trials", "placebo", "bootstrap", "seed"):
+        for k in ("family", "from_", "to", "risk_pct", "n_trials", "placebo", "bootstrap", "seed", "trial_sharpes"):
             setattr(self, k, kw.get(k))
 
 
@@ -32,20 +32,24 @@ def test_every_statistic_matches_on_the_fixture(fixture_dbs, capsys):
     code = main(["check", "--trading-db", str(fixture_dbs["trading"]), "--market-db", str(fixture_dbs["market"])])
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "55/55 pass" in out
+    assert "59/59 pass" in out
     assert {k: sha(p) for k, p in fixture_dbs.items()} == before  # neither side wrote to the DBs
 
 
 def test_matches_with_other_settings(fixture_dbs):
     # several trials (SR0 > 0), another seed, fewer draws, an explicit window and risk
-    kw = {"n_trials": 5, "seed": 7, "placebo": 200, "bootstrap": 2000, "from_": "2021-06-01", "to": "2025-11-01", "risk_pct": 1.0}
+    # and two other versions' Sharpes far apart, so V[SR] across trials (not the estimator floor) sets SR0
+    kw = {"n_trials": 5, "seed": 7, "placebo": 200, "bootstrap": 2000, "from_": "2021-06-01", "to": "2025-11-01", "risk_pct": 1.0,
+          "trial_sharpes": "0.5,-0.4"}
     ts = run_ts(Args(fixture_dbs, **kw))
     py = ledger_report(str(fixture_dbs["trading"]), str(fixture_dbs["market"]), start=kw["from_"], end=kw["to"],
-                       **{k: kw[k] for k in ("n_trials", "seed", "placebo", "bootstrap", "risk_pct")})
+                       **{k: kw[k] for k in ("n_trials", "seed", "placebo", "bootstrap", "risk_pct", "trial_sharpes")})
     rows = compare(ts, py)
     assert all(r["pass"] for r in rows), [r for r in rows if not r["pass"]]
     stats = py["versions"][0]["stats"]
     assert stats["dsr_sr0"] > 0
+    assert (stats["dsr_variance_source"], stats["dsr_trial_sharpes"]) == ("trials", 3)
+    assert stats["dsr_variance"] == pytest.approx(stats["dsr_trial_variance"])
     assert 0 < stats["placebo_drawn_per_repeat"] <= stats["n"]
 
 

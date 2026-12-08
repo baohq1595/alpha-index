@@ -65,15 +65,26 @@ def moments(ret: np.ndarray) -> tuple[float, float]:
 def deflated_sharpe(sr: float, T: int, skew: float, kurt: float, n_trials: int, var_trials: float | None = None) -> dict:
     """
     Bailey & Lopez de Prado (2014): DSR = Phi((SR - SR0) sqrt(T-1) / sqrt(1 - g3 SR + (g4-1)/4 SR^2)), with
-    SR0 = sqrt(V) ((1-gamma) Phi^-1(1 - 1/N) + gamma Phi^-1(1 - 1/(N e))), SR0 = 0 for one trial, and V the trials'
-    variance when given, else the estimator's own variance (1 - g3 SR + (g4-1)/4 SR^2)/(T-1).
+    SR0 = sqrt(V) ((1-gamma) Phi^-1(1 - 1/N) + gamma Phi^-1(1 - 1/(N e))), SR0 = 0 for one trial. V is the variance of
+    the trials' Sharpes when given, floored at the estimator's own variance (1 - g3 SR + (g4-1)/4 SR^2)/(T-1), which is
+    also V when no trial variance is known (packages/ledger/src/stats.ts deflatedSharpe).
     """
     term = 1 - skew * sr + (kurt - 1) / 4 * sr * sr
-    variance = var_trials if var_trials is not None else term / (T - 1)
+    estimator = term / (T - 1)
+    trial = var_trials if var_trials is not None and math.isfinite(var_trials) else None
+    from_trials = trial is not None and trial >= estimator
+    variance = trial if from_trials else estimator
     sr0 = 0.0
     if n_trials > 1:
         sr0 = math.sqrt(variance) * ((1 - EULER_GAMMA) * st.norm.ppf(1 - 1 / n_trials) + EULER_GAMMA * st.norm.ppf(1 - 1 / (n_trials * math.e)))
-    return {"dsr": float(st.norm.cdf((sr - sr0) * math.sqrt(T - 1) / math.sqrt(term))), "sr0": float(sr0), "variance": float(variance)}
+    return {"dsr": float(st.norm.cdf((sr - sr0) * math.sqrt(T - 1) / math.sqrt(term))), "sr0": float(sr0), "variance": float(variance),
+            "variance_source": "trials" if from_trials else "estimator", "trial_variance": None if trial is None else float(trial)}
+
+
+def trial_sharpe_variance(sharpes: list[float]) -> float | None:
+    """V[SR] across trials: the sample variance (n - 1) of the trials' daily Sharpes; None with fewer than two"""
+    xs = [x for x in sharpes if math.isfinite(x)]
+    return float(np.var(xs, ddof=1)) if len(xs) >= 2 else None
 
 
 def beta_alpha(y: np.ndarray, x: np.ndarray, periods_per_year: int = 365) -> dict:
