@@ -72,6 +72,24 @@ export const ConfigSchema = z
     TZ_DISPLAY: z.string().default('Asia/Ho_Chi_Minh'),
     LLM_GLOBAL_DAILY_CAP_USD: z.coerce.number().positive().default(2),
     LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+    // Backups (design: Observability and operations): VACUUM INTO snapshots of the trading DB every hour (kept: the
+    // newest BACKUP_HOURLY_KEEP plus the first of each of BACKUP_DAILY_KEEP days) and of market.db once a day (the
+    // newest BACKUP_MARKET_KEEP; 0 = none). Each snapshot passes a read-only integrity check before it counts.
+    BACKUP: bool,
+    // empty = DATA_DIR/backups
+    BACKUP_DIR: z.string().default(''),
+    BACKUP_HOURLY_KEEP: z.coerce.number().int().min(1).default(48),
+    BACKUP_DAILY_KEEP: z.coerce.number().int().min(0).default(30),
+    BACKUP_MARKET_KEEP: z.coerce.number().int().min(0).default(1),
+    // Off-machine copy, off unless both commands are set: argv templates run without a shell. The encrypt command
+    // reads its key or recipients from a file ({in} snapshot, {out} encrypted file); the upload command copies {in}
+    // (named {name}) away. Never put a key or password in these values.
+    BACKUP_OFFSITE_ENCRYPT_CMD: z.string().default(''),
+    BACKUP_OFFSITE_UPLOAD_CMD: z.string().default(''),
+    // the UTC hour after which the day's off-machine copy runs
+    BACKUP_OFFSITE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(1),
+    // also ship the newest market.db snapshot, on Sundays (UTC); it can be rebuilt from the venues, so off by default
+    BACKUP_OFFSITE_MARKET: z.enum(['true', 'false', '1', '0']).default('false').transform((s) => s === 'true' || s === '1'),
   })
   .superRefine((c, ctx) => {
     const need = (key: keyof typeof c, why: string) => {
@@ -87,6 +105,9 @@ export const ConfigSchema = z
     if (c.NOTIFIERS.includes('telegram')) {
       need('TELEGRAM_BOT_TOKEN', 'when NOTIFIERS includes telegram');
       need('OWNER_TELEGRAM_USER_ID', 'when NOTIFIERS includes telegram');
+    }
+    if (!c.BACKUP_OFFSITE_ENCRYPT_CMD.trim() !== !c.BACKUP_OFFSITE_UPLOAD_CMD.trim()) {
+      ctx.addIssue({ code: 'custom', path: ['BACKUP_OFFSITE_ENCRYPT_CMD'], message: 'set both BACKUP_OFFSITE_ENCRYPT_CMD and BACKUP_OFFSITE_UPLOAD_CMD, or neither' });
     }
     if (c.GEMINI_BACKEND === 'api-key') need('GEMINI_API_KEY', 'when GEMINI_BACKEND=api-key');
     if (c.GEMINI_BACKEND === 'vertex') need('GEMINI_VERTEX_KEY_FILE', 'when GEMINI_BACKEND=vertex');

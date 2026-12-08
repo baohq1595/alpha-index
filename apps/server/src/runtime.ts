@@ -33,6 +33,8 @@ import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
 import { parseCommandText, webCommand, WebInbox } from './inbox.ts';
 import { depthStats } from './depth.ts';
+import { BackupJob, type BackupTarget } from './backup.ts';
+import { CommandOffsite } from '@alpha/adapter-backup-command';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
 /** watched until the first backfill has built perp_core, per venue kind */
@@ -56,6 +58,8 @@ const RADAR_TICK_MS = 60_000;
 const RADAR_DEPTH_MAX_AGE_MS = 10 * 60_000;
 const RECONCILE_MS = 30_000; // design: reconciliation every 30 s (live)
 const TIME_SYNC_MS = 10 * 60_000; // S9
+/** the backup job looks for a database whose slot passed without a snapshot every minute */
+const BACKUP_TICK_MS = 60_000;
 /** while new entries are refused for clock skew, the offset is measured again this often (so the refusal clears soon) */
 const SKEW_RECHECK_MS = 60_000;
 const HL_BUDGET_POLL_MS = 5 * 60_000; // WP-44/46: the Hyperliquid address budget, read every 5 minutes
@@ -243,6 +247,29 @@ export function createRuntime(cfg: Config, deps: {
       log.warn({ job: name, err: (err as Error).message }, 'job failed');
     }
   };
+
+  /**
+   * Backups (design: hourly VACUUM INTO, 48 hourly and 30 daily kept, a nightly encrypted copy off the machine): the
+   * trading DB this process writes every hour, market.db once a day (it is rebuilt from the venues if lost, and is
+   * gigabytes). The off-machine step runs only when both of its commands are configured.
+   */
+  const backupDir = cfg.BACKUP_DIR || join(cfg.DATA_DIR, 'backups');
+  const backupTargets: BackupTarget[] = [
+    { name: cfg.MODE, path: join(cfg.DATA_DIR, `${cfg.MODE}.db`), every: 'hour', policy: { hourly: cfg.BACKUP_HOURLY_KEEP, daily: cfg.BACKUP_DAILY_KEEP }, check: 'full', offsite: 'nightly' },
+    ...(cfg.BACKUP_MARKET_KEEP > 0 ? [{ name: 'market', path: join(cfg.DATA_DIR, 'market.db'), every: 'day' as const, policy: { hourly: 0, daily: cfg.BACKUP_MARKET_KEEP }, check: 'quick' as const, offsite: cfg.BACKUP_OFFSITE_MARKET ? 'weekly' as const : false as const }] : []),
+  ];
+  const offsiteOn = !!(cfg.BACKUP_OFFSITE_ENCRYPT_CMD.trim() && cfg.BACKUP_OFFSITE_UPLOAD_CMD.trim());
+  const backups = cfg.BACKUP ? new BackupJob({
+    dir: backupDir, targets: backupTargets, clock, log, job,
+    lastOk: (name) => trading.jobs().find((j) => j.job === name)?.lastOkAt ?? null,
+    alert: (html, key) => void alerts?.push({ html, severity: 'high', key, audience: 'owner' }),
+    ...(offsiteOn ? {
+      offsite: {
+        step: new CommandOffsite({ encryptCmd: cfg.BACKUP_OFFSITE_ENCRYPT_CMD, uploadCmd: cfg.BACKUP_OFFSITE_UPLOAD_CMD, workDir: join(backupDir, 'offsite-tmp') }),
+        hourUtc: cfg.BACKUP_OFFSITE_HOUR_UTC,
+      },
+    } : {}),
+  }) : undefined;
 
   async function loadInstruments(id: string, v: VenueRt): Promise<void> {
     const items = await v.data.instruments();
@@ -1154,6 +1181,11 @@ export function createRuntime(cfg: Config, deps: {
       void auditTick();
       timers.push(setInterval(() => void auditTick(), 60_000));
       if (radarJob) timers.push(setInterval(() => void radarTick(), RADAR_TICK_MS));
+      if (backups) {
+        log.info({ dir: backupDir, dbs: backupTargets.map((t) => `${t.name}:${t.every}`), offsite: offsiteOn }, 'backups on');
+        void backups.tick();
+        timers.push(setInterval(() => void backups.tick(), BACKUP_TICK_MS));
+      }
       if (context.length) {
         log.info({ sources: context.map((c) => c.id) }, 'context sources');
         void contextTick();

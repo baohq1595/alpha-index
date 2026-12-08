@@ -20,7 +20,8 @@
     "replay-eval": "tsx tools/replay-eval/src/cli.ts",
     "vision-smoke": "tsx tools/vision-smoke/src/cli.ts",
     "unlocks-import": "tsx tools/backfill/src/unlocks-cli.ts",
-    "ledger-check": "uv run --frozen --project tools/ledger-sidecar ledger-sidecar check"
+    "ledger-check": "uv run --frozen --project tools/ledger-sidecar ledger-sidecar check",
+    "backup": "tsx tools/backup/src/cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -51,6 +51,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
 
+  adapters/backup-command:
+    dependencies:
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   adapters/chart-canvas:
     dependencies:
       '@alpha/contract-tests':
@@ -185,6 +191,9 @@ importers:
       '@alpha/adapter-analysis-talib-py':
         specifier: workspace:*
         version: link:../../adapters/analysis-talib-py
+      '@alpha/adapter-backup-command':
+        specifier: workspace:*
+        version: link:../../adapters/backup-command
       '@alpha/adapter-chart-canvas':
         specifier: workspace:*
         version: link:../../adapters/chart-canvas
@@ -573,6 +582,15 @@ importers:
       '@alpha/signals':
         specifier: workspace:*
         version: link:../../packages/signals
+
+  tools/backup:
+    dependencies:
+      '@alpha/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@alpha/db':
+        specifier: workspace:*
+        version: link:../../packages/db
 
   tools/contract-tests:
     dependencies:

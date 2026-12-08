@@ -3,6 +3,75 @@
 Branch `oi-d`, cut from `main` at `59de2b0`. One commit per item. `docs/PROGRESS.md` is not edited here; the
 coordinator moves what matters into it at merge.
 
+## Item 1: backup job
+
+**Rule (design, Observability and operations).** Hourly `VACUUM INTO` snapshots, 48 hourly and 30 daily kept, a
+nightly encrypted copy off the machine, a restore check, health in `job_runs`, an alert on failure.
+
+**How.**
+- `packages/db/src/backup.ts` (exported from `@alpha/db`):
+  - `snapshotDb()` runs `VACUUM INTO` from a read-only connection in a worker thread (a multi-GB `market.db` never
+    holds the server's event loop). The copy is written as `<name>-YYYYMMDDTHHMMZ.db.tmp`, checked, then renamed, so
+    a file with the snapshot name has always passed its check. A live WAL database is fine: the copy is one read
+    transaction and leaves out a write still open (tested).
+  - `checkSnapshot()` is the restore check: open read-only, `PRAGMA integrity_check` (`quick_check` for market),
+    `user_version` (the schema it restores to) and the table count. A file too damaged to open is `ok: false`.
+  - `retained()` / `pruneSnapshots()`: the newest N, plus the first snapshot of each of the newest D UTC days that
+    have one (a gap of missing days does not eat history). `.db.tmp` leftovers older than an hour are deleted.
+    Files the job did not name (`paper-pre-r5.db`, other databases) are never touched.
+- `apps/server/src/backup.ts`, `BackupJob`, ticked every minute from `runtime.ts`:
+  - each target has a slot (hourly at :30, daily at 02:30 UTC, away from the bar closes); when the newest file on
+    disk is older than the current slot start, it takes a snapshot. A restart reads the slot from the files, so
+    there is no extra state. The first tick after a start takes one at once if the slot has none.
+  - targets: the trading DB this process writes (`${MODE}.db`) every hour with the full check, 48 + 30 kept;
+    `market.db` once a day with the quick check, `BACKUP_MARKET_KEEP` kept (default 1, 0 = not backed up).
+  - each run is a `job_runs` row (`backup:paper`, `backup:market`, `backup-offsite`), shown by `/status` and
+    `/api/health`. A failure is a `high` owner alert (key `backup:<db>`, "Backup failed") and a retry after 15 min,
+    not every minute.
+  - off-machine step: once a UTC day after `BACKUP_OFFSITE_HOUR_UTC`, the newest snapshot of each nightly target
+    (and market's on Sundays when `BACKUP_OFFSITE_MARKET=true`). "Done today" is the `backup-offsite` row's last ok,
+    so a restart does not ship twice. Failure: alert "Off-machine backup failed" (key `backup-offsite`), retry 15 min.
+- `adapters/backup-command` (new package `@alpha/adapter-backup-command`, child processes stay in `adapters/`):
+  `CommandOffsite` runs `BACKUP_OFFSITE_ENCRYPT_CMD` then `BACKUP_OFFSITE_UPLOAD_CMD` with `execFile` (no shell),
+  filling `{in}`, `{out}`, `{name}`. It refuses at startup a template without its placeholders or with a key written
+  into it (`AGE-SECRET-KEY`, `-pass pass:`/`env:`, a bare `-pass`, `-k`, `--passphrase`). The encrypted file goes to
+  `<BACKUP_DIR>/offsite-tmp/` and is deleted after the upload either way. Errors carry the step, exit code and the
+  stderr tail. Off unless both commands are set; the config refuses one without the other.
+- Config (`packages/core/src/config.ts`, `.env.example`): `BACKUP` (default on), `BACKUP_DIR` (empty =
+  `DATA_DIR/backups`), `BACKUP_HOURLY_KEEP` 48, `BACKUP_DAILY_KEEP` 30, `BACKUP_MARKET_KEEP` 1,
+  `BACKUP_OFFSITE_ENCRYPT_CMD`, `BACKUP_OFFSITE_UPLOAD_CMD`, `BACKUP_OFFSITE_HOUR_UTC` 1, `BACKUP_OFFSITE_MARKET` false.
+- `pnpm backup` (new `tools/backup`): `list`, `check <file> [--quick]`, `snapshot [--db x]` with the same folders
+  and names as the job. Used by `docs/runbooks/restore-from-backup.md`.
+
+**Decisions.**
+- `market.db` daily, keep 1, not hourly: it is several GB (6.4 GB on the Mac) and is rebuilt from the venues if lost.
+  Its first snapshot runs right after the first start with this code: a full copy plus a quick check, in a worker,
+  needing that much free disk. Set `BACKUP_MARKET_KEEP=0` where disk is short.
+- Only the trading DB of the running mode is backed up by the job. The other mode's DB (e.g. `paper.db` on a live
+  server) is not written by this process; `pnpm backup snapshot --db paper` copies it by hand.
+- The restore check runs on every snapshot before it counts (full for the trading DB, quick for market), not in a
+  separate job.
+- A key never goes in config: the encrypt command reads it from a file (age recipients file, `openssl -pass file:`).
+
+**Tests.** `packages/db/test/backup.test.ts` (6: names, WAL copy without the open write and the check, `BACKUP_EXISTS`
+and `BACKUP_MISSING`, a damaged copy and a non-database fail the check, 48 + 30 pruning over 40 days, day gaps and
+`.tmp` cleanup, keep 1). `apps/server/test/backup.test.ts` (8, fake clock, temp DBs: slots, one snapshot per slot and a
+restart, pruning across three days of hourly runs, failure → job error + alert + 15 min retry, market daily keep 1,
+off-machine once a day / weekly on Sunday / no double ship after a restart, off-machine failure and retry, foreign
+files ignored). `adapters/backup-command/test/command.test.ts` (5: parsing, refused templates, encrypt + upload with no
+local copy left, failure messages, a real openssl round trip with a key file).
+
+**Smoke (scratch server, empty temp `DATA_DIR`, port 8794, `NOTIFIERS=`, no keys).** "backups on" logged; snapshots
+`backups/paper/paper-20261208T0340Z.db` (check ok, schema 7) and `backups/market/market-…` within a second of start;
+`/api/health` jobs `backup:paper` and `backup:market` ok with no error.
+
+**Shared files changed.** `apps/server/src/runtime.ts` (targets, job, timer), `packages/core/src/config.ts`,
+`.env.example`, `packages/db/src/index.ts`, `apps/server/package.json` (new dependency), root `package.json` (`backup`
+script), `pnpm-lock.yaml`.
+
+**Left.** No `pre-<commit>` snapshot before an update (the deploy plan's update step can call `pnpm backup snapshot`).
+The design's alert table has no backup rows. Restoring is by hand (runbook), not a command.
+
 ## Item 2: clock-skew refusal (500 ms)
 
 **Rule.** In live mode, no new entry on an execution venue while the local clock is more than 500 ms off that

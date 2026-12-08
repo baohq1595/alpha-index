@@ -12,3 +12,4 @@ export * from './news-repo.ts';
 export * from './chat-repo.ts';
 export * from './inbox-repo.ts';
 export * from './attention-repo.ts';
+export * from './backup.ts';
