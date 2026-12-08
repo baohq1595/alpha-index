@@ -150,8 +150,24 @@ const views = (s: Snapshot) => ({
 
 describe('renderer golden files', () => {
   const s = snapshot(sources(seed()), inst.id, T);
-  it('is render 10', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=10 \|/));
+  it('is render 11', () => expect(render(s, 'plan').text).toMatch(/^## SNAPSHOT \S+ perp \| render_v=11 \|/));
   for (const [name, text] of Object.entries(views(s))) it(name, () => golden(name, text));
+});
+
+describe('capped depth bands (open item 13, render 11)', () => {
+  it('a band the sampled book did not reach prints as "≥"; an uncapped sample keeps the snapshot and its hash as before', () => {
+    const base = snapshot(sources(seed()), inst.id, T);
+    expect(base.liquidity).not.toHaveProperty('depth1PctCapped');
+    // a later sample at the same values, the 2% band capped
+    const capped = snapshot(sources(seed((m) => m.insertDepthSample(inst.id, T - 2_000, '0.0012345', 6, '41000', '95000', { d2: true }))), inst.id, T);
+    expect(capped.liquidity).toMatchObject({ depth2PctCapped: true });
+    expect(capped.liquidity).not.toHaveProperty('depth1PctCapped');
+    const line = (s: Snapshot) => render(s, 'plan').text.split('\n').find((l) => l.startsWith('liq:'))!;
+    expect(line(capped)).toContain('depth_1pct=$41k depth_2pct=≥$95k');
+    const plain = snapshot(sources(seed((m) => m.insertDepthSample(inst.id, T - 2_000, '0.0012345', 6, '41000', '95000'))), inst.id, T);
+    expect(line(plain)).toBe(line(base).replace('08:15:00Z', '08:15:02Z'));
+    expect(plain.liquidity).toEqual({ ...base.liquidity, asOf: T - 2_000 });
+  });
 });
 
 describe('context sources (WP-39)', () => {
@@ -217,7 +233,7 @@ describe('overlay: what the chart draws is what the view prints', () => {
     expect(o.events.map((e) => e.kind)).toEqual(['sweep_low', 'bos_up', 'choch_down']);
     expect(o.events.map((e) => e.kind)).not.toContain('swing_low');
     expect(render(s, 'plan').text).toContain('L2 sup -1.90% (1h) | L1 res +2.40% (4h,3 touches)');
-    expect(RENDER_VERSION).toBe(10);
+    expect(RENDER_VERSION).toBe(11);
   });
 });
 

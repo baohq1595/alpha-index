@@ -105,7 +105,11 @@ export interface Snapshot {
    * unless all 90 days have samples). Absent when the day of t has no sample.
    */
   positioning?: Block<{ day: number; hours: number; globalLs: number; globalLsZ90d: number | null }>;
-  liquidity: Block<{ spreadBps: number; depth1PctUsd: Decimal; depth2PctUsd: Decimal }>;
+  /**
+   * `depth…Capped` (present only when true): the sampled book did not reach that band, so the value is a lower bound
+   * and views print it as "≥" (open item 13).
+   */
+  liquidity: Block<{ spreadBps: number; depth1PctUsd: Decimal; depth2PctUsd: Decimal; depth1PctCapped?: true; depth2PctCapped?: true }>;
   events: Block<EventFacts>;
   /** market-wide sentiment from the configured context sources (WP-39); absent when no source has a block at t */
   sentiment?: Block<SentimentBlock>;

@@ -17,7 +17,7 @@ import { forEachLimit } from '@alpha/marketdata';
 import { BinanceVenueData } from '@alpha/adapter-venue-binance';
 import { DEFAULT_COMMAND, TalibPyEngine } from '@alpha/adapter-analysis-talib-py';
 import { countTokens } from 'gpt-tokenizer';
-import { depthStats } from '../../../apps/server/src/depth.ts';
+import { storeDepthSample } from '../../../apps/server/src/depth.ts';
 
 const VERSION = 'analysis@1.0.0';
 const WINDOW = 1_000;
@@ -78,9 +78,7 @@ async function main(): Promise<void> {
     }
     repo.insertFunding(await venue.funding(id, now - 31 * 86_400_000, now), now);
     repo.insertOi([await venue.openInterest(id)]);
-    const book = await venue.book(id, 500);
-    const s = depthStats(book);
-    if (s) repo.insertDepthSample(id, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
+    storeDepthSample(repo, id, await venue.book(id, 1000));
   }
 
   // the real worker, bar by bar over the last runBars closes of each timeframe

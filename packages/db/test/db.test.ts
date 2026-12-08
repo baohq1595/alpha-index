@@ -26,9 +26,9 @@ describe('migrations', () => {
   it('apply on empty files and set user_version', () => {
     const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
     const m = openDb(join(dir, 'market.db'), 'market');
-    expect(schemaVersion(m)).toBe(loadMigrations('market').length);
+    expect(schemaVersion(m)).toBe(loadMigrations('market').at(-1)!.version);
     const t = openDb(join(dir, 'paper.db'), 'trading');
-    expect(schemaVersion(t)).toBe(loadMigrations('trading').length);
+    expect(schemaVersion(t)).toBe(loadMigrations('trading').at(-1)!.version);
     expect((m.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode).toBe('wal');
     m.close();
     t.close();
@@ -39,7 +39,7 @@ describe('migrations', () => {
     const all = loadMigrations('market');
     openDb(path, 'market', all.slice(0, 1)).close();
     const db = openDb(path, 'market', all);
-    expect(schemaVersion(db)).toBe(all.length);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
     db.close();
   });
   it('apply market 0003 on a copy of the 0002 schema, collapsing duplicate unlock rows', () => {
@@ -52,7 +52,7 @@ describe('migrations', () => {
     ins.run(2);
     old.close();
     const db = openDb(path, 'market', all);
-    expect(schemaVersion(db)).toBe(all.length);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
     expect(db.prepare('SELECT count(*) n, min(ingested_at) first FROM unlocks').get()).toEqual({ n: 1, first: 1 });
     db.close();
   });
@@ -62,7 +62,7 @@ describe('migrations', () => {
     const all = loadMigrations('trading');
     openDb(path, 'trading', all.slice(0, 1)).close();
     const db = openDb(path, 'trading', all);
-    expect(schemaVersion(db)).toBe(all.length);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
     expect(cols('family_versions')).toContain('analysis_version');
     expect(cols('signals')).toContain('tf');
@@ -77,7 +77,7 @@ describe('migrations', () => {
       verdict, drafted_by, snapshot_hash, risk_config_version, created_at, expires_at) VALUES ('c1','v1:BTCUSDT','v1','long','px','px','[]','100','95','[]','ok','owner','h',1,0,1)`).run();
     old.close();
     const db = openDb(path, 'trading', all);
-    expect(schemaVersion(db)).toBe(all.length);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
     expect(db.prepare("SELECT status, nonce FROM plan_cards WHERE id='c1'").get()).toEqual({ status: 'pending', nonce: null });
     db.close();
   });
@@ -87,7 +87,7 @@ describe('migrations', () => {
     const all = loadMigrations('trading');
     openDb(path, 'trading', all.slice(0, 3)).close();
     const db = openDb(path, 'trading', all);
-    expect(schemaVersion(db)).toBe(all.length);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
     expect((db.prepare('PRAGMA table_info(family_stats)').all() as Array<{ name: string }>).map((c) => c.name)).toContain('detail_json');
     db.close();
   });
@@ -101,7 +101,7 @@ describe('migrations', () => {
     old.prepare("INSERT INTO family_stats (family_version_id, as_of_day, n, mean_r, gate_pass, detail_json) VALUES ('f@1.0.0', 86400000, 12, 0.3, 0, '{}')").run();
     old.close();
     const db = openDb(path, 'trading', all);
-    expect(schemaVersion(db)).toBe(all.length);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
     expect(db.prepare('SELECT family_version_id, venue, as_of_day, n, mean_r FROM family_stats').all()).toEqual([{ family_version_id: 'f@1.0.0', venue: '*', as_of_day: 86400000, n: 12, mean_r: 0.3 }]);
     // a venue row for the same day is a separate row
     db.prepare("INSERT INTO family_stats (family_version_id, venue, as_of_day, n, gate_pass) VALUES ('f@1.0.0', 'hyperliquid', 86400000, 4, 0)").run();
@@ -114,7 +114,7 @@ describe('migrations', () => {
     const all = loadMigrations('trading');
     openDb(path, 'trading', all.slice(0, 4)).close();
     const db = openDb(path, 'trading', all);
-    expect(schemaVersion(db)).toBe(all.length);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((r) => r.name);
     expect(tables).toEqual(expect.arrayContaining(['llm_memo', 'briefs', 'audits', 'chat_messages']));
     expect(() => db.prepare("INSERT INTO briefs (id, slot, t, render_version, text, source, created_at) VALUES ('b1', 'noon', 0, 7, 'x', 'llm', 0)").run()).toThrow(/CHECK/);

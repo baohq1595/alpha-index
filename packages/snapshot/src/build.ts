@@ -159,7 +159,11 @@ function mtfRow(tf: MtfRow['tf'], f: AnalysisFrame): MtfRow {
 function liquidity(m: MarketRepo, instrument: InstrumentId, t: number, maxAge: number, venue: string): Snapshot['liquidity'] {
   const d = m.depthAt(instrument, t);
   if (!d) return { asOf: 0, src: venue, stale: true, spreadBps: 0, depth1PctUsd: D(0), depth2PctUsd: D(0) };
-  return { asOf: d.ts, src: venue, stale: t - d.ts > maxAge, spreadBps: d.spreadBps, depth1PctUsd: D(d.depth1PctUsd), depth2PctUsd: D(d.depth2PctUsd) };
+  return {
+    asOf: d.ts, src: venue, stale: t - d.ts > maxAge, spreadBps: d.spreadBps, depth1PctUsd: D(d.depth1PctUsd), depth2PctUsd: D(d.depth2PctUsd),
+    // only when set, so an uncapped snapshot (and its hash) is what it was before the flag existed
+    ...(d.depth1PctCapped ? { depth1PctCapped: true as const } : {}), ...(d.depth2PctCapped ? { depth2PctCapped: true as const } : {}),
+  };
 }
 
 function derivBlock(m: MarketRepo, instrument: InstrumentId, t: number, maxAge: number, venue: string): Snapshot['deriv'] {

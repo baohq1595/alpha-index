@@ -22,8 +22,9 @@ import type { Block, CandleRow, MtfRow, Snapshot, View } from './types.ts';
  * after the events line; no line for a coin with no on-chain block (every perp-only coin).
  * 10 (attention radar): an `attention:` line after the on-chain line in the plan and triage views, with the latest
  * radar event of the last 24 h (label and trading facts); no line for a coin without one.
+ * 11 (open item 13): a depth band the sampled book did not reach prints as `depth_1pct=≥$10.8M` (a lower bound).
  */
-export const RENDER_VERSION = 10;
+export const RENDER_VERSION = 11;
 export const PLAN_LEVELS = 8;
 const SWING_KINDS = new Set<StructureEvent['kind']>(['swing_high', 'swing_low']);
 
@@ -143,7 +144,7 @@ function derivLines(s: Snapshot): string[] {
 }
 
 const liqLine = (s: Snapshot): string =>
-  `liq: spread=${s.liquidity.spreadBps.toFixed(1)}bps depth_1pct=${money(s.liquidity.depth1PctUsd)} depth_2pct=${money(s.liquidity.depth2PctUsd)} ${stamp(s, s.liquidity)}`;
+  `liq: spread=${s.liquidity.spreadBps.toFixed(1)}bps depth_1pct=${s.liquidity.depth1PctCapped ? '≥' : ''}${money(s.liquidity.depth1PctUsd)} depth_2pct=${s.liquidity.depth2PctCapped ? '≥' : ''}${money(s.liquidity.depth2PctUsd)} ${stamp(s, s.liquidity)}`;
 
 function eventsLine(s: Snapshot): string {
   const e = s.events;

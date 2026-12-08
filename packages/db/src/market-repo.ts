@@ -234,13 +234,20 @@ export class MarketRepo {
     return rows.map((r) => ({ day: r.d * 86_400_000, mean: r.mean, hours: r.hours, last: r.last }));
   }
 
-  insertDepthSample(instrument: InstrumentId, ts: number, mid: string, spreadBps: number, d1: string, d2: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO depth_samples VALUES (?,?,?,?,?,?)').run(instrument, ts, mid, spreadBps, d1, d2);
+  /** `capped`: the fetched book did not reach that band, so its value is a lower bound (market 0009). */
+  insertDepthSample(instrument: InstrumentId, ts: number, mid: string, spreadBps: number, d1: string, d2: string, capped: { d1?: boolean; d2?: boolean } = {}): void {
+    this.db.prepare(`INSERT OR IGNORE INTO depth_samples (instrument_id, ts, mid, spread_bps, depth_1pct_usd, depth_2pct_usd, depth_1pct_capped, depth_2pct_capped)
+      VALUES (?,?,?,?,?,?,?,?)`).run(instrument, ts, mid, spreadBps, d1, d2, capped.d1 ? 1 : 0, capped.d2 ? 1 : 0);
   }
 
-  depthAt(instrument: InstrumentId, t: number): { ts: number; mid: string; spreadBps: number; depth1PctUsd: string; depth2PctUsd: string } | undefined {
+  depthAt(instrument: InstrumentId, t: number): {
+    ts: number; mid: string; spreadBps: number; depth1PctUsd: string; depth2PctUsd: string; depth1PctCapped: boolean; depth2PctCapped: boolean;
+  } | undefined {
     const r = this.db.prepare('SELECT * FROM depth_samples WHERE instrument_id=? AND ts<=? ORDER BY ts DESC LIMIT 1').get(instrument, t) as Row | undefined;
-    return r && { ts: n(r.ts), mid: s(r.mid), spreadBps: n(r.spread_bps), depth1PctUsd: s(r.depth_1pct_usd), depth2PctUsd: s(r.depth_2pct_usd) };
+    return r && {
+      ts: n(r.ts), mid: s(r.mid), spreadBps: n(r.spread_bps), depth1PctUsd: s(r.depth_1pct_usd), depth2PctUsd: s(r.depth_2pct_usd),
+      depth1PctCapped: r.depth_1pct_capped === 1, depth2PctCapped: r.depth_2pct_capped === 1,
+    };
   }
 
   addListing(instrument: InstrumentId, event: 'listed' | 'delist_notice' | 'delisted' | 'alpha_to_spot' | 'alpha_to_perp', eventAt: number, source: string, announcedAt?: number, url?: string): void {

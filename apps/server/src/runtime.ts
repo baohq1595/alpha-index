@@ -32,7 +32,7 @@ import { hyperliquidLive, liveExecution, runHyperliquidGuard, runLiveGuard } fro
 import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
 import { parseCommandText, webCommand, WebInbox } from './inbox.ts';
-import { depthStats } from './depth.ts';
+import { storeDepthSample } from './depth.ts';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
 /** watched until the first backfill has built perp_core, per venue kind */
@@ -40,7 +40,14 @@ const FALLBACK_WATCH: Record<VenueKind, string[]> = { usdm: ['BTCUSDT', 'ETHUSDT
 /** what the server streams and analyses on a venue; the web picker lists it */
 export const watchUniverse = (venue: string): string => `watch@${venue}`;
 const DEPTH_SAMPLE_MS = 60_000;
-const DEPTH_SAMPLE_LEVELS = 500;
+/**
+ * Levels in a depth sample's REST book. 1,000 (weight 20 on USDT-M, 50 on spot; 500 levels reached only about 0.1%
+ * from mid on BTC, open item 13): about 600 weight a minute for 30 perp_core symbols of the 2,400 budget. A band the
+ * book still does not reach is stored as capped.
+ */
+const DEPTH_SAMPLE_LEVELS = 1000;
+/** the radar samples small caps across its whole band: 500 levels reach their bands; a miss is stored as capped */
+const RADAR_DEPTH_LEVELS = 500;
 const LOOP_MS = 5_000;
 const GUARDIAN_MS = 5 * 60_000;
 const LEDGER_AT_MS = 10 * 60_000; // design: ledger stats at 00:10 UTC // design: guardian tick every 5 minutes (and after each bar's exits)
@@ -150,9 +157,7 @@ export function createRuntime(cfg: Config, deps: {
       return { listingAgeDays: e.listingAgeDays, delistNotice: e.delistNotice };
     },
     sampleDepth: async (v, i) => {
-      const book = await v.book(i, DEPTH_SAMPLE_LEVELS);
-      const s = depthStats(book);
-      if (s) market.insertDepthSample(i, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
+      storeDepthSample(market, i, await v.book(i, RADAR_DEPTH_LEVELS));
     },
     feeRate: (venue, t) => trading.feeRate(venue, 'taker', t)?.rate.toNumber() ?? 0.0005,
   }) : undefined;
@@ -398,9 +403,7 @@ export function createRuntime(cfg: Config, deps: {
     for (const [id, v] of venues) {
       await job(`depth-sample:${id}`, async () => {
         for (const i of v.watch) {
-          const book = await v.data.book(i, DEPTH_SAMPLE_LEVELS);
-          const s = depthStats(book);
-          if (s) market.insertDepthSample(i, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
+          storeDepthSample(market, i, await v.data.book(i, DEPTH_SAMPLE_LEVELS));
         }
       });
     }
@@ -634,9 +637,7 @@ export function createRuntime(cfg: Config, deps: {
     const now = clock.now();
     const d = market.depthAt(i, now);
     if (d && now - d.ts < 60_000) return;
-    const book = await v.data.book(i, DEPTH_SAMPLE_LEVELS);
-    const s = depthStats(book);
-    if (s) market.insertDepthSample(i, book.ts, s.mid, s.spreadBps, s.depth1PctUsd, s.depth2PctUsd);
+    storeDepthSample(market, i, await v.data.book(i, DEPTH_SAMPLE_LEVELS));
   }
 
   /**

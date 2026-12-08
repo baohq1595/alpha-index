@@ -76,3 +76,51 @@ Paper: `backfillFunding()` is a no-op.
   only). Recomputing a closed trade's result is a bigger change; the gap would have to span a settlement and a close.
 - Not run against testnet (no keys here). The `ACCOUNT_UPDATE` time vs the income `time` of the same settlement is
   assumed within 60 s; check it on the next testnet night with a funding settlement and note it in S1-S2.
+
+## Item 13: depth bands capped by the book size
+
+**Finding (recorded 8 Dec 2026, public `fapi/v1/depth`).** On BTCUSDT a 500-level book reached 0.13% / 0.12% from
+mid (bid / ask) and a 1,000-level book reaches only **0.29% / 0.28%**. 1,000 is the USDT-M maximum, so on BTC (and
+likely ETH) neither band is ever reached: the bigger book raises the stored number but cannot make it exact. The
+flag is what fixes the reading.
+
+**What changed.**
+- The watch-list depth sample (`depthSync`, every 60 s) and the radar-coin `freshenBook` read **1,000 levels**
+  (`DEPTH_SAMPLE_LEVELS`, `apps/server/src/runtime.ts`). Weight (`depthLimit`, unchanged, matches the docs): USDT-M 20
+  (was 10), spot 50 (was 25). 30 perp_core symbols ≈ 600 weight/min of the 2,400 USDT-M budget (data may use 80%).
+- The radar's own depth sampler stays at **500 levels** (`RADAR_DEPTH_LEVELS`): it samples small caps across its whole
+  band, which 500 levels reach; a miss is flagged like any other.
+- `depthStats` (`apps/server/src/depth.ts`) returns `depth1PctCapped` / `depth2PctCapped`: the band's value comes
+  from the thinner side; it is capped when that side's last level sits inside the band (the book was cut, so the true
+  depth is at least the value). A cut deeper side does not cap the band (the thinner, complete side sets the minimum).
+  A thin book that truly ends inside the band is flagged too ("at least" stays true; a book does not say why it ends).
+  Hyperliquid's ~20-level `l2Book` is flagged by the same rule.
+- New `storeDepthSample(market, instrument, book)` replaces the three copies of "depthStats + insert" in the server
+  and the one in `tools/render-cost`.
+- **Market migration `0009_depth_capped.sql`** (coordinator: renumber; there is no 0008 here): `depth_samples` gains
+  `depth_1pct_capped`, `depth_2pct_capped` (INTEGER, default 0). `MarketRepo.insertDepthSample(…, capped?)` and
+  `depthAt` → `depth1PctCapped`, `depth2PctCapped`.
+- Snapshot: the liquidity block carries `depth1PctCapped: true` / `depth2PctCapped: true` only when set (an uncapped
+  snapshot and its hash are unchanged). The plan and triage views print `depth_1pct=≥$10.8M`. **RENDER_VERSION 10 → 11**
+  (rule: any change to the rendered text); goldens and the tests that pin `render_v=10` updated.
+- Risk engine unchanged: `LIQ_BOOK_SHARE` and `ATTN_DEPTH_CAP` read the value, a lower bound, so they stay on the
+  strict side, as before.
+- `packages/db/test/db.test.ts`: the migration tests compare `user_version` with the last file's number instead of the
+  file count, so a numbering gap (as here, until the merge) does not fail them.
+
+**Files.** `packages/db/migrations/market/0009_depth_capped.sql` (new), `packages/db/src/market-repo.ts`,
+`apps/server/src/{depth,runtime}.ts` (shared: server wiring), `packages/snapshot/src/{types,build,render}.ts`,
+`tools/render-cost/src/cli.ts`; tests `apps/server/test/depth.test.ts` (+ fixture
+`apps/server/test/fixtures/btcusdt-depth-1000.json`, the recorded book), `packages/snapshot/test/snapshot.test.ts`,
+goldens, `packages/db/test/db.test.ts`, `packages/llm/test/{audit,brief}.test.ts`, `apps/server/test/http.test.ts`.
+
+**Tests.** Synthetic books: exact bands, a cut deeper side that does not cap, a cut thinner side that caps, the
+4 Dec BTC case (500 ticks: depth_1pct = depth_2pct, both capped). Recorded BTC 1,000-level book: more depth than its
+first 500 levels, still both bands capped and equal. Snapshot: "≥" on the capped band only; an uncapped sample leaves
+the snapshot as before.
+
+**Left.**
+- The radar's web row ("Spread · ±2% depth") reads `depth2_usd` from the radar features and shows no "≥": the
+  flag would need a radar features version bump. Radar coins are small caps, so it should rarely be capped.
+- If exact BTC/ETH bands are wanted, they need another source (a local book kept from the diff stream, or a sum of
+  the book to the 1,000th level plus an estimate); not done.
