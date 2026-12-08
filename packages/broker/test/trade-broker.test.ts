@@ -34,6 +34,13 @@ function setup(o: { caps?: Partial<VenueCapabilities>; Paper?: new (o: PaperExec
 const roles = (store: BrokerStore, id: string) => Object.fromEntries(store.orders(id).map((o) => [o.clientId.slice(o.clientId.indexOf('-') + 1), o.state]));
 
 describe('TradeBroker on paper', () => {
+  it('the funding backfill is a no-op on a venue without fundingPayments (paper funding comes from the deriv sync)', async () => {
+    const { store, broker } = setup();
+    const id = await broker.openTrade(card());
+    expect(await broker.backfillFunding()).toBe(0);
+    expect(store.funding(id)).toHaveLength(0);
+  });
+
   it('end to end: open → stop working → mark hits stop → closed with exit_reason stop, net PnL and cost terms', async () => {
     const { clock, data, paper, store, broker } = setup();
     const id = await broker.openTrade(card());

@@ -177,3 +177,76 @@ describe('Reconciler on Binance USDT-M (fake exchange)', () => {
     expect([r.mismatches, d.halts]).toEqual([[], []]);
   });
 });
+
+describe('funding backfill after a user-stream gap (open item 24)', () => {
+  const H8 = 8 * 3_600_000;
+  const incomeCalls = (d: ReturnType<typeof desk>) => d.ex.calls.filter((c) => c.path === '/fapi/v1/income');
+
+  it('a payment booked while the stream was down is read from /fapi/v1/income on reconnect; one already stored is not doubled', async () => {
+    const d = desk();
+    await until(() => d.ex.sockets.length === 1);
+    await d.broker.idle(); // the startup backfill (no trades yet) has run
+    const id = await d.broker.openTrade(card());
+    // a settlement while connected: stored from ACCOUNT_UPDATE
+    d.clock.advance(H8);
+    const first = d.ex.funding('BTCUSDT', '0.0001');
+    await until(() => d.store.funding(id).length === 1);
+    // network loss: the next settlement happens with no socket open, so its event is lost
+    d.clock.advance(H8);
+    d.ex.dropSockets();
+    const second = d.ex.funding('BTCUSDT', '0.0002');
+    expect(d.store.funding(id)).toHaveLength(1);
+    const before = incomeCalls(d).length;
+    await until(() => d.ex.sockets.length === 1 && d.store.funding(id).length === 2);
+    await d.broker.idle();
+    expect(d.store.funding(id).map((p) => p.amount.toFixed())).toEqual([first.toFixed(), second.toFixed()]);
+    // the reconnect read covers the gap only (from 5 minutes before the drop), funding fees of the trade's symbol
+    const reads = incomeCalls(d).slice(before);
+    expect(reads).toHaveLength(1);
+    expect([reads[0]!.q.get('symbol'), reads[0]!.q.get('incomeType'), Number(reads[0]!.q.get('startTime'))]).toEqual(['BTCUSDT', 'FUNDING_FEE', d.clock.now() - 5 * 60_000]);
+    // a rerun over the whole trade stores nothing new
+    expect(await d.broker.backfillFunding()).toBe(0);
+    expect(d.store.funding(id)).toHaveLength(2);
+    const audit = d.store.db.prepare("SELECT detail_json FROM audit_log WHERE action = 'funding.backfill'").all() as Array<{ detail_json: string }>;
+    expect(audit.map((a) => JSON.parse(a.detail_json).payments.length)).toEqual([1]);
+    // the closed trade's funding total counts both payments
+    d.ex.setMark('BTCUSDT', '110');
+    await d.broker.sync(id);
+    expect(d.store.trade(id)!.fundingTotal!.toFixed()).toBe(first.plus(second).neg().toFixed());
+    d.broker.close();
+  });
+
+  it('at startup, payments booked while the process was down are stored from the trade\'s open', async () => {
+    const d = desk();
+    await until(() => d.ex.sockets.length === 1);
+    const id = await d.broker.openTrade(card());
+    d.broker.close();
+    await until(() => d.ex.sockets.length === 0);
+    d.clock.advance(H8);
+    const a = d.ex.funding('BTCUSDT', '0.0001');
+    d.clock.advance(H8);
+    const b = d.ex.funding('BTCUSDT', '-0.0003');
+    // the restarted process: a new broker on the same store connects for the first time
+    const broker = new TradeBroker({ mode: 'live', execution: d.x, store: d.store, clock: d.clock, instruments: [BTC], sleep: async (ms) => d.clock.advance(ms), pollMs: 100 });
+    await until(() => d.store.funding(id).length === 2);
+    await broker.idle();
+    expect(d.store.funding(id).map((p) => p.amount.toFixed())).toEqual([a.toFixed(), b.toFixed()]);
+    expect(Number(incomeCalls(d).at(-1)!.q.get('startTime'))).toBe(d.store.trade(id)!.openedAt);
+    broker.close();
+  });
+
+  it('a payment just outside the trade, another symbol\'s or a zero one is not stored', async () => {
+    const d = desk();
+    await until(() => d.ex.sockets.length === 1);
+    await d.broker.idle();
+    const opened = d.clock.now();
+    d.ex.income.push({ symbol: 'BTCUSDT', incomeType: 'FUNDING_FEE', income: '-0.5', asset: 'USDT', info: '', time: opened - 1, tranId: 1, tradeId: '' });
+    const id = await d.broker.openTrade(card());
+    d.clock.advance(H8);
+    d.ex.income.push({ symbol: 'ETHUSDT', incomeType: 'FUNDING_FEE', income: '-0.5', asset: 'USDT', info: '', time: d.clock.now(), tranId: 2, tradeId: '' });
+    d.ex.income.push({ symbol: 'BTCUSDT', incomeType: 'FUNDING_FEE', income: '0', asset: 'USDT', info: '', time: d.clock.now(), tranId: 3, tradeId: '' });
+    expect(await d.broker.backfillFunding()).toBe(0);
+    expect(d.store.funding(id)).toHaveLength(0);
+    d.broker.close();
+  });
+});

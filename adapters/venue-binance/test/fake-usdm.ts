@@ -66,6 +66,8 @@ export class FakeUsdm {
   private readonly orders = new Map<number, Ord>();
   private readonly algos = new Map<number, Algo>();
   private readonly trades: Trade[] = [];
+  /** the account's income history (FUNDING_FEE rows), what `/fapi/v1/income` answers */
+  readonly income: Array<{ symbol: string; incomeType: string; income: string; asset: string; info: string; time: number; tranId: number; tradeId: string }> = [];
   readonly positions = new Map<string, Pos>();
   private readonly config = new Map<string, { margin: 'ISOLATED' | 'CROSSED'; leverage: number }>();
   private seq = 1000;
@@ -102,6 +104,8 @@ export class FakeUsdm {
     const p = this.positions.get(symbol);
     if (!p) return ZERO;
     const amount = p.qty.times(this.marks.get(symbol) ?? p.entry).times(D(rate)).neg();
+    // booked on the account whether or not a user-data socket is open (a stream gap loses the event, not the payment)
+    this.income.push({ symbol, incomeType: 'FUNDING_FEE', income: amount.toFixed(), asset: 'USDT', info: 'FUNDING_FEE', time: this.now, tranId: ++this.seq, tradeId: '' });
     this.pushAll({ e: 'ACCOUNT_UPDATE', E: this.now, T: this.now, a: { m: 'FUNDING_FEE', S: symbol, B: [{ a: 'USDT', wb: '1000', cw: '1000', bc: amount.toFixed() }], P: [] } });
     return amount;
   }
@@ -233,6 +237,14 @@ export class FakeUsdm {
           id: t.id, orderId: t.orderId, symbol: t.symbol, side: t.side, price: t.price.toFixed(), qty: t.qty.toFixed(), quoteQty: t.price.times(t.qty).toFixed(),
           commission: t.commission.toFixed(), commissionAsset: 'USDT', maker: t.maker, buyer: t.side === 'BUY', positionSide: 'BOTH', realizedPnl: '0', time: t.time,
         }));
+      }
+      case 'GET /fapi/v1/income': {
+        // no window cap on the docs page; 7 days back when neither time is sent; ascending by time
+        const e = Number(q.get('endTime') ?? this.now);
+        const s = Number(q.get('startTime') ?? e - 7 * 86_400_000);
+        const type = q.get('incomeType');
+        const limit = Math.min(Number(q.get('limit') ?? 100), 1000);
+        return this.income.filter((r) => (!symbol || r.symbol === symbol) && (!type || r.incomeType === type) && r.time >= s && r.time <= e).slice(0, limit);
       }
       case 'GET /fapi/v3/positionRisk': {
         const syms = new Set([...this.positions.keys(), ...[...this.orders.values()].filter((o) => o.status === 'NEW').map((o) => o.symbol)]);

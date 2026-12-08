@@ -202,6 +202,17 @@ export type VenueEvent =
   | { kind: 'liquidation'; instrument: InstrumentId; ts: number }
   | { kind: 'status'; connected: boolean; reason: string; ts: number };
 
+/**
+ * A funding payment booked on the account, read back from the venue (the backfill after a user-stream gap). `amount`
+ * is the cash flow in the settle asset (positive = received); `ref` is the venue's id for it (Binance `tranId`).
+ */
+export interface FundingPayment {
+  instrument: InstrumentId;
+  amount: Decimal;
+  ts: number;
+  ref: string;
+}
+
 export interface VenueExecution {
   readonly venue: VenueId;
   readonly capabilities: VenueCapabilities;
@@ -219,5 +230,11 @@ export interface VenueExecution {
   /** Fills since `since`. Venues that read fills per symbol (Binance) use `instrument`; without it they read the
    *  symbols that have open orders or positions. */
   fills(since: number, instrument?: InstrumentId): Promise<Fill[]>;
+  /**
+   * Optional (Binance USDT-M): funding payments on one instrument booked in [from, to]. The broker reads it at startup
+   * and after a user-stream reconnect to store payments the stream did not deliver. Venues without it (paper, whose
+   * funding comes from the deriv sync; Hyperliquid) leave it out.
+   */
+  fundingPayments?(instrument: InstrumentId, from: number, to: number): Promise<FundingPayment[]>;
   userStream(onEvent: (e: VenueEvent) => void): Unsubscribe;
 }

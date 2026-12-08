@@ -223,3 +223,26 @@ describe('fake exchange', () => {
     await expect(c.call('POST', '/fapi/v1/order', { symbol: 'BTCUSDT', side: 'SELL', type: 'STOP_MARKET', stopPrice: '95', closePosition: 'true' }, { weight: 0 })).rejects.toMatchObject({ binanceCode: -4120 });
   });
 });
+
+describe('fundingPayments (open item 24)', () => {
+  it('reads FUNDING_FEE income for one symbol in 7-day windows, pages at 1,000 rows and drops a repeated tranId', async () => {
+    const { ex, x, clock } = usdm();
+    clock.advance(20 * 86_400_000);
+    const row = (time: number, tranId: number, income = '-0.01', symbol = 'BTCUSDT') => ({ symbol, incomeType: 'FUNDING_FEE', income, asset: 'USDT', info: '', time, tranId, tradeId: '' });
+    // 1,001 payments in the first day (pages), one in the third week, one on another symbol, one zero
+    for (let k = 0; k < 1001; k++) ex.income.push(row(T0 + k * 60_000, k + 1));
+    ex.income.push(row(T0 + 15 * 86_400_000, 5000, '0.02'), row(T0 + 15 * 86_400_000, 5001, '-1', 'ETHUSDT'), row(T0 + 16 * 86_400_000, 5002, '0'));
+    const pays = await x.fundingPayments(BTC.id, T0, clock.now());
+    expect(pays).toHaveLength(1002);
+    expect(new Set(pays.map((p) => p.ref)).size).toBe(1002);
+    expect(pays.at(-1)).toMatchObject({ instrument: BTC.id, ref: '5000', ts: T0 + 15 * 86_400_000 });
+    expect(pays.at(-1)!.amount.toFixed()).toBe('0.02');
+    const calls = ex.calls.filter((c) => c.path === '/fapi/v1/income');
+    // week 1 twice (a full page, then the rest), weeks 2 and 3 once each
+    expect(calls).toHaveLength(4);
+    for (const c of calls) {
+      expect([c.q.get('symbol'), c.q.get('incomeType'), c.q.get('limit')]).toEqual(['BTCUSDT', 'FUNDING_FEE', '1000']);
+      expect(Number(c.q.get('endTime')) - Number(c.q.get('startTime'))).toBeLessThan(7 * 86_400_000);
+    }
+  });
+});

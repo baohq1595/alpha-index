@@ -1,6 +1,6 @@
 import {
   AppError, D, instrumentId, splitInstrumentId,
-  type Clock, type Decimal, type Fill, type Instrument, type InstrumentId, type Logger, type OrderAck, type OrderIntent,
+  type Clock, type Decimal, type Fill, type FundingPayment, type Instrument, type InstrumentId, type Logger, type OrderAck, type OrderIntent,
   type OrderState, type OrderStateName, type PositionState, type Unsubscribe, type VenueEvent, type VenueExecution, type VenueId,
 } from '@alpha/core';
 import { binanceVenueCapabilities, VENUE_ID } from './config.ts';
@@ -21,6 +21,9 @@ export interface BnAlgo {
 interface BnTrade {
   id: number; orderId: number; symbol: string; side: 'BUY' | 'SELL'; price: string; qty: string; commission: string;
   commissionAsset: string; maker: boolean; time: number;
+}
+interface BnIncome {
+  symbol: string; incomeType: string; income: string; asset: string; time: number; tranId: number | string; info?: string;
 }
 interface BnPosition {
   symbol: string; positionSide: string; positionAmt: string; entryPrice: string; markPrice?: string; liquidationPrice?: string;
@@ -54,6 +57,8 @@ const OUR_ID = /^trd_[0-9A-Z]+-(en|sl|tp1|tp2|x)-[0-9a-z]+$/;
 const roleOf = (clientId: string) => OUR_ID.exec(clientId)?.[1];
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
+/** income history keeps 3 months; read a little less */
+const INCOME_RETENTION = 89 * DAY;
 /** userTrades keeps 3 months (since 2026-08-26); read a little less */
 const TRADES_RETENTION = 89 * DAY;
 const num = (s: string | undefined) => (s === undefined || s === '' ? undefined : D(s));
@@ -267,6 +272,36 @@ export class BinanceUsdmExecution implements VenueExecution {
       }
     }
     return out;
+  }
+
+  /**
+   * Funding payments from `/fapi/v1/income` (`incomeType=FUNDING_FEE`, weight 30, 3 months kept), one symbol, in
+   * 7-day windows (the docs set no window cap; the windows keep each call small and match `userTrades`), paged by
+   * time at 1,000 rows. Sent at data priority: a backfill never takes the order reserve. `ref` = `tranId` (unique per
+   * income type for an account), so a page overlap is dropped.
+   */
+  async fundingPayments(instrument: InstrumentId, from: number, to: number): Promise<FundingPayment[]> {
+    const symbol = this.sym(instrument);
+    const end = Math.min(to, this.o.clock.now());
+    const seen = new Map<string, FundingPayment>();
+    for (let start = Math.max(from, end - INCOME_RETENTION); start <= end; start += WEEK) {
+      const wEnd = Math.min(start + WEEK - 1, end);
+      let s = start;
+      for (;;) {
+        const page = await this.x.call<BnIncome[]>('GET', '/fapi/v1/income', { symbol, incomeType: 'FUNDING_FEE', startTime: s, endTime: wEnd, limit: 1000 }, { weight: 30, priority: 'data' });
+        for (const r of page) {
+          if (r.incomeType !== 'FUNDING_FEE' || r.symbol !== symbol || r.asset !== 'USDT') continue;
+          const amount = D(r.income);
+          if (amount.isZero()) continue;
+          const ref = String(r.tranId);
+          seen.set(ref, { instrument, amount, ts: Number(r.time), ref });
+        }
+        if (page.length < 1000) break;
+        s = Math.max(...page.map((r) => Number(r.time))) + 1;
+        if (s > wEnd) break;
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.ts - b.ts);
   }
 
   userStream(onEvent: (e: VenueEvent) => void): Unsubscribe {

@@ -58,6 +58,10 @@ export interface TradeBrokerOptions {
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** a backfilled payment within this of a stored one is the same settlement (stream time vs income time) */
+export const FUNDING_MATCH_MS = 60_000;
+/** a reconnect backfill reads from this long before the stream went down */
+export const FUNDING_GAP_MARGIN_MS = 5 * 60_000;
 const isTerminal = (s: OrderRow['state'] | OrderState['state']): boolean => TERMINAL_ORDER_STATES.includes(s);
 const STOP_OK = new Set<OrderState['state']>(['working', 'triggered', 'partially_filled', 'filled']);
 const STOP_DEAD = new Set<OrderState['state']>(['rejected', 'expired', 'cancelled']);
@@ -83,6 +87,9 @@ export class TradeBroker {
   private flushQueued = false;
   private tail: Promise<unknown> = Promise.resolve();
   private readonly unsubscribe: () => void;
+  /** user stream: seen connected at least once; when the current gap started (null while connected) */
+  private streamSeen = false;
+  private streamDownAt: number | null = null;
 
   constructor(private readonly o: TradeBrokerOptions) {
     this.mode = o.mode;
@@ -160,6 +167,17 @@ export class TradeBroker {
     const t = this.store.trade(tradeId);
     const fills = this.store.fills(tradeId);
     return t ? this.held(fills, this.instrumentFor(t.symbol)) : ZERO;
+  }
+
+  /**
+   * Store the funding payments the user stream did not deliver (open item 24), on venues that can read them back
+   * (`fundingPayments`; Binance USDT-M). For every active trade with a position: the venue's payments from `from`
+   * (default: the trade's open) to now, minus the ones already stored (a stored row within FUNDING_MATCH_MS is the
+   * same settlement: the stream's event time and the income row's time). Runs by itself at the first stream connect
+   * (startup) and after a reconnect (from the gap's start); a rerun stores nothing new. Returns how many it stored.
+   */
+  backfillFunding(from?: number): Promise<number> {
+    return this.serial(() => this.doBackfillFunding(from));
   }
 
   /** Pull orders and fills for one trade from the venue and advance its state. */
@@ -636,9 +654,51 @@ export class TradeBroker {
     this.store.closeTrade(t.id, result, exitReason, this.clock.now());
   }
 
+  private async doBackfillFunding(from?: number): Promise<number> {
+    if (!this.x.fundingPayments) return 0;
+    const now = this.clock.now();
+    let stored = 0;
+    for (const t of this.store.activeTrades(this.venue)) {
+      if (t.openedAt === null) continue; // no entry fill yet: no position, no funding
+      const inst = this.instrumentFor(t.symbol);
+      const start = Math.max(t.openedAt, from ?? t.openedAt);
+      const pays = await this.x.fundingPayments(inst.id, start, now);
+      const have = this.store.funding(t.id).map((p) => p.fundingTime);
+      const added: Array<{ ts: number; amount: string; ref: string }> = [];
+      for (const p of pays) {
+        if (p.ts < t.openedAt || have.some((h) => Math.abs(h - p.ts) <= FUNDING_MATCH_MS)) continue;
+        this.store.insertFunding(t.id, p.ts, null, p.amount);
+        have.push(p.ts);
+        added.push({ ts: p.ts, amount: p.amount.toFixed(), ref: p.ref });
+      }
+      if (added.length) this.store.audit('broker', 'funding.backfill', { tradeId: t.id, from: start, payments: added }, now);
+      stored += added.length;
+    }
+    return stored;
+  }
+
   // ---- events ----
 
+  /** First connect (startup): backfill each trade from its open. Reconnect after a gap: from the gap's start. */
+  private onStreamStatus(connected: boolean, ts: number): void {
+    if (!connected) {
+      this.streamDownAt ??= ts;
+      return;
+    }
+    const first = !this.streamSeen;
+    const gapFrom = this.streamDownAt;
+    this.streamSeen = true;
+    this.streamDownAt = null;
+    if (!this.x.fundingPayments || (!first && gapFrom === null)) return;
+    void this.backfillFunding(first ? undefined : gapFrom! - FUNDING_GAP_MARGIN_MS)
+      .catch((err: unknown) => this.alert('FUNDING_BACKFILL_FAILED', { error: (err as Error).message }));
+  }
+
   private onVenueEvent(e: VenueEvent): void {
+    if (e.kind === 'status') {
+      this.onStreamStatus(e.connected, e.ts);
+      return;
+    }
     if (e.kind === 'order' || e.kind === 'fill') {
       const cid = e.kind === 'order' ? e.order.clientId : e.fill.clientId;
       const o = this.store.orderByClientId(cid);
