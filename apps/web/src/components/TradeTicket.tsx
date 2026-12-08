@@ -154,9 +154,9 @@ export function TradeTicket({ instrument, levels, price, deskVenue, mode, instru
     const stop = q?.stop ? Number(q.stop) : fieldPrice(form.stop, levels);
     const targets = q?.targets ? q.targets.map(Number) : form.targets.map((t) => fieldPrice(t, levels));
     const lines: LevelLine[] = [];
-    if (stop !== null) lines.push({ id: 'ticket-stop', price: stop, label: `Ticket stop −1R${q?.riskAmount ? ` (−${fmtUsd(q.riskAmount)})` : ''}`, color: '#f87171' });
-    targets.forEach((t, i) => { if (t !== null) lines.push({ id: `ticket-tp${i + 1}`, price: t, label: `Ticket TP${i + 1} ${geo.rr[i] ? `+${geo.rr[i]!.toFixed(1)}R` : ''}`, color: '#34d399' }); });
-    if (entry !== null && lines.length) lines.push({ id: 'ticket-entry', price: entry, label: `Ticket ${form.side} entry`, color: '#38bdf8' });
+    if (stop !== null) lines.push({ id: 'ticket-stop', price: stop, label: `Ticket stop −1R${q?.riskAmount ? ` (−${fmtUsd(q.riskAmount)})` : ''}`, color: '#f87171', plan: true });
+    targets.forEach((t, i) => { if (t !== null) lines.push({ id: `ticket-tp${i + 1}`, price: t, label: `Ticket TP${i + 1} ${geo.rr[i] ? `+${geo.rr[i]!.toFixed(1)}R` : ''}`, color: '#34d399', plan: true }); });
+    if (entry !== null && lines.length) lines.push({ id: 'ticket-entry', price: entry, label: `Ticket ${form.side} entry`, color: '#38bdf8', plan: true });
     onLines(lines);
   }, [onDesk, quote, form, price, levels, geo.rr, body, onLines]);
 

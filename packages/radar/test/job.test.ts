@@ -66,7 +66,7 @@ class FakeVenue implements VenueData {
 
 /** A fake engine computing the two features the test checks from the bars it gets. */
 const engine: AnalysisEngine = {
-  id: 'fake', compute: async () => { throw new Error('not used'); }, versions: async () => ({}), close: async () => {},
+  id: 'fake', compute: async () => { throw new Error('not used'); }, versions: async () => ({}), spec: async () => ({}), close: async () => {},
   attention: async (r: AttentionRequest): Promise<AttentionResult> => {
     const last = r.bars.at(-1)!;
     const base = Number(r.bars.at(-2)?.quoteVolume ?? last.quoteVolume);

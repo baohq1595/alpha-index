@@ -103,6 +103,19 @@ describe('runBackfill', () => {
     expect(repo.universeAt(u, Date.UTC(2025, 1, 10))).toEqual([id('AAAUSDT'), id('DEADUSDT'), id('GAPUSDT')]);
     expect((repo.db.prepare('SELECT count(*) c FROM universe_members WHERE universe=?').get(u) as { c: number }).c).toBe(4);
   });
+
+  it("records 'delisted' at the venue's delivery date when the instrument has one; funding stops there", async () => {
+    const clock = new ManualClock(NOW);
+    const { v, list } = fakeVenue(clock);
+    const delivery = Date.UTC(2025, 1, 28, 9); // inside DEAD's last traded day
+    const k = list.findIndex((i) => i.venueSymbol === 'DEADUSDT');
+    list[k] = { ...list[k]!, delistAt: delivery };
+    const repo = new MarketRepo(openDb(':memory:', 'market'));
+    expect((await runBackfill({ venue: v, repo, clock, tfs: ['4h', '1d'], since, adapter: 'fake' })).failed).toEqual([]);
+    expect(repo.lastTradedClose(id('DEADUSDT'))).toBe(Date.UTC(2025, 2, 1) - 1); // the bars bound it to the day only
+    expect(repo.listingEvents(id('DEADUSDT'), NOW).find((e) => e.event === 'delisted')!.eventAt).toBe(delivery);
+    expect(repo.funding(id('DEADUSDT'), since, NOW).at(-1)!.fundingTime).toBeLessThanOrEqual(delivery);
+  });
 });
 
 /** OLD traded 1 Jan-14 Feb 2025 and is gone from the live API; the archive also lists AAA (known live) and ZZZBTC. */

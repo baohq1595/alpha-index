@@ -14,6 +14,8 @@ export interface LevelLine {
   price: number;
   label: string; // e.g. "L3 res"
   color: string;
+  /** A plan's own line (a card's entry, stop or target, the open trade's, the ticket's): the price scale keeps it in view. */
+  plan?: boolean;
 }
 
 /** A structure event drawn on the chart, labelled with the same E id the render prints. */
@@ -29,7 +31,7 @@ export interface EventMarker {
 export interface ChartAdapter {
   /** Replace the series. Same instrument + tf as before means a refresh (gap fill), not a switch. */
   setCandles(instrument: string, tfMs: number, bars: ChartBar[]): Promise<void>;
-  /** Replace all level lines. */
+  /** Replace all level lines. The price scale also keeps the plan lines and the nearest levels in view (scale.ts). */
   setLevels(levels: LevelLine[]): void;
   /** Replace all structure-event markers. */
   setMarkers(markers: EventMarker[]): void;

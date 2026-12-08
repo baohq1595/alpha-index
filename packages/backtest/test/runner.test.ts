@@ -3,8 +3,8 @@ import { D, TF_MS, floorToStep, type Candle, type InstrumentId } from '@alpha/co
 import { DEFAULT_RISK_CONFIG, openDb, type Db, type MarketRepo } from '@alpha/db';
 import { BrokerStore } from '@alpha/broker';
 import { storeHistory, trend, type HistoryStore, type SignalFamily } from '@alpha/signals';
-import { analysedHistory, loadBars, marketRepo, VERSION } from '../../signals/test/helpers.ts';
-import { capabilities } from '../../broker/test/helpers.ts';
+import { analysedHistory, loadBars, marketRepo, VERSION } from '@alpha/signals/testing';
+import { capabilities } from '@alpha/broker/testing';
 import { runBacktest, summarize, type BacktestOptions, type BacktestResult } from '../src/index.ts';
 
 const VENUE = 'binance-usdm';

@@ -121,6 +121,26 @@ describe('migrations', () => {
     expect(() => db.prepare("INSERT INTO llm_memo (memo_key, feature, llm_call_id, output_json, created_at) VALUES ('k', 'guardian', 'no-such-call', '{}', 0)").run()).toThrow(/FOREIGN KEY/);
     db.close();
   });
+  it('apply trading 0008 on a copy of the 0007 schema: trade levels filled from the trade.open audit row', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
+    const path = join(dir, 'paper.db');
+    const all = loadMigrations('trading');
+    const old = openDb(path, 'trading', all.slice(0, 7));
+    const trade = old.prepare("INSERT INTO trades (id, symbol, venue, side, state, risk_amount) VALUES (?, 'BTCUSDT', 'v1', 'long', 'open', '2.5')");
+    trade.run('trd-a');
+    trade.run('trd-b'); // no audit row: stays NULL
+    const audit = old.prepare("INSERT INTO audit_log (actor, action, detail_json, ts) VALUES ('broker', ?, ?, 0)");
+    audit.run('trade.open', JSON.stringify({ tradeId: 'trd-a', mode: 'paper', card: { stopPrice: '95', targetPrices: ['110', '120.5'] } }));
+    audit.run('stop.move', JSON.stringify({ tradeId: 'trd-a', from: '95', to: '97' }));
+    old.close();
+    const db = openDb(path, 'trading', all);
+    expect(schemaVersion(db)).toBe(all.at(-1)!.version);
+    expect(db.prepare('SELECT id, initial_stop, stop_price, target_prices_json FROM trades ORDER BY id').all()).toEqual([
+      { id: 'trd-a', initial_stop: '95', stop_price: '95', target_prices_json: '["110","120.5"]' },
+      { id: 'trd-b', initial_stop: null, stop_price: null, target_prices_json: null },
+    ]);
+    db.close();
+  });
   it('newer-DB guard refuses to start', () => {
     const dir = mkdtempSync(join(tmpdir(), 'alpha-db-'));
     const path = join(dir, 'market.db');
@@ -168,6 +188,31 @@ describe('market repo', () => {
     r.setUniverse('perp_core@v1', [], 200);
     expect(r.universeAt('perp_core@v1', 150)).toEqual([inst.id]);
     expect(r.universeAt('perp_core@v1', 250)).toEqual([]);
+  });
+  it('backfill helpers: candle count, last traded close, last funding time, universe history and reset, frame close times', () => {
+    const r = market();
+    const H = 3_600_000;
+    r.insertCandles([bar(0, '100'), bar(H, '101'), { ...bar(2 * H, '101'), volume: D('0'), quoteVolume: D('0') }], 1000);
+    r.insertCandles([bar(H, '102')], 2000); // a correction counts once
+    expect(r.countCandles(inst.id, '1h', 0, 2 * H)).toBe(3);
+    expect(r.countCandles(inst.id, '1h', H, H)).toBe(1);
+    expect(r.lastTradedClose(inst.id)).toBe(2 * H - 1); // the zero-volume bar after it is not traded
+    expect(r.lastTradedClose('v1:NOPEUSDT' as typeof inst.id)).toBeNull();
+    expect(r.lastFundingTime(inst.id)).toBeNull();
+    r.insertFunding([{ instrument: inst.id, fundingTime: 8 * H, rate: D('0.0001'), intervalH: 8 }, { instrument: inst.id, fundingTime: 16 * H, rate: D('0.0001'), intervalH: 8 }], 0);
+    expect(r.lastFundingTime(inst.id)).toBe(16 * H);
+    const other = { ...inst, id: 'v1:ETHUSDT' as typeof inst.id, venueSymbol: 'ETHUSDT', canonical: 'ETH', base: 'ETH' };
+    r.upsertInstruments([other], 0);
+    r.setUniverse('u', [inst.id], 100);
+    r.setUniverse('u', [inst.id, other.id], 200);
+    r.setUniverse('u', [other.id], 300);
+    expect(r.universeHistory('u')).toEqual([{ instrument: inst.id, firstFrom: 100 }, { instrument: other.id, firstFrom: 200 }]);
+    r.resetUniverseFrom('u', 200); // ETH's row starts at 200 and goes; BTC's closed at 300 reopens
+    expect(r.universeHistory('u')).toEqual([{ instrument: inst.id, firstFrom: 100 }]);
+    expect(r.universeAt('u', 1_000)).toEqual([inst.id]);
+    r.putAnalysisVersion('analysis@1.0.0', {}, {}, 0);
+    for (const closeTime of [10, 20, 30]) r.putFrame({ instrument: inst.id, tf: '1h', closeTime, version: 'analysis@1.0.0', values: {}, structure: 'up', warm: true }, 0);
+    expect(r.frameCloseTimes(inst.id, '1h', 'analysis@1.0.0', 20)).toEqual([20, 30]);
   });
   it('structure events: append-only, read by finalAt', () => {
     const r = market();

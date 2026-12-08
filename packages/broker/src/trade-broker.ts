@@ -254,7 +254,7 @@ export class TradeBroker {
     this.midByClientId.set(entry.clientId, card.midAtDecision);
     this.store.insertTradeWithOrder({
       id: tradeId, cardId: card.cardId, familyVersionId: card.familyVersionId, symbol: inst.venueSymbol, venue: this.venue, side: card.side,
-      state: 'entering', riskAmount: card.riskAmount,
+      state: 'entering', riskAmount: card.riskAmount, stopPrice: card.stopPrice, targetPrices: card.targetPrices,
     }, entry, now);
     this.store.audit('broker', 'trade.open', { tradeId, mode: this.mode, card }, now);
     if (this.atomic) {
@@ -448,7 +448,7 @@ export class TradeBroker {
     const inst = this.instrumentFor(t.symbol);
     this.store.setTradeState(t.id, 'protecting', { openedAt: fills.find((f) => f.role === 'en')!.ts });
     const exitSide = t.side === 'long' ? 'sell' : 'buy';
-    const card = this.cardOf(t.id);
+    const card = this.levelsOf(t.id);
     const stop = this.stopIntent(t.id, inst, exitSide, card.stopPrice, entryQty, 1);
     const ack = await this.send(stop);
     if (!(await this.confirmStop(stop.clientId, ack))) {
@@ -549,7 +549,7 @@ export class TradeBroker {
       return 'closing';
     }
     const inst = this.instrumentFor(t.symbol);
-    const card = this.cardOf(tradeId);
+    const card = this.levelsOf(tradeId);
     let result: EnsureResult = 'ok';
     const stops = orders.filter((o) => o.role === 'sl');
     if (!stops.some((o) => STOP_OK.has(o.state))) {
@@ -569,7 +569,7 @@ export class TradeBroker {
   private async reprotect(t: TradeRow, open: Decimal, stops: OrderRow[]): Promise<boolean> {
     const inst = this.instrumentFor(t.symbol);
     const exitSide = t.side === 'long' ? 'sell' : 'buy';
-    const price = stops.filter((o) => o.triggerPrice && o.state !== 'rejected').at(-1)?.triggerPrice ?? this.cardOf(t.id).stopPrice;
+    const price = stops.filter((o) => o.triggerPrice && o.state !== 'rejected').at(-1)?.triggerPrice ?? this.levelsOf(t.id).stopPrice;
     const stop = this.stopIntent(t.id, inst, exitSide, price, floorToStep(open, inst.stepSize), stops.length + 1);
     this.store.audit('broker', 'stop.recreate', { tradeId: t.id, clientId: stop.clientId, triggerPrice: stop.triggerPrice }, this.clock.now());
     const ack = this.atomic ? await this.sendProtection(t, inst, stop) : await this.send(stop);
@@ -592,6 +592,7 @@ export class TradeBroker {
     const card = { symbol: inst.venueSymbol, side, entryPrice: p.entryPrice, stopPrice, targetPrices: [] as Decimal[], qty, external: true };
     this.store.insertTradeWithOrder({
       id: tradeId, symbol: inst.venueSymbol, venue: this.venue, side, state: 'entering', riskAmount: qty.mul(p.entryPrice.minus(stopPrice).abs()),
+      stopPrice, targetPrices: [],
     }, entry, now);
     this.store.audit('broker', 'trade.open', { tradeId, mode: this.mode, card }, now);
     this.store.audit('broker', 'trade.adopt', { tradeId, instrument: inst.id, qty: p.qty, entryPrice: p.entryPrice, stopPrice }, now);
@@ -618,6 +619,7 @@ export class TradeBroker {
     if (this.x.capabilities.modifyTrigger && canModify(this.x)) {
       const ack = await this.x.modify(current.clientId, { triggerPrice: price });
       this.store.applyOrderState(ack, this.clock.now());
+      if (STOP_OK.has(ack.state)) this.store.setTradeStop(tradeId, price);
       return;
     }
     if (this.atomic) {
@@ -635,6 +637,7 @@ export class TradeBroker {
         await this.emergency(this.store.trade(tradeId)!, next.clientId, 'STOP_MOVE_FAILED');
         throw new AppError('STOP_MOVE_FAILED', `new stop ${next.clientId} not confirmed; trade closed at market`);
       }
+      this.store.setTradeStop(tradeId, price);
       return;
     }
     const entryQty = sumQty(this.store.fills(tradeId).filter((f) => f.role === 'en'));
@@ -646,6 +649,7 @@ export class TradeBroker {
       this.alert('STOP_MOVE_FAILED', { tradeId, clientId: next.clientId, reason: ack.reason });
       throw new AppError('STOP_MOVE_FAILED', `new stop ${next.clientId} not confirmed; old stop kept`);
     }
+    this.store.setTradeStop(tradeId, price);
     await this.x.cancel(current.clientId);
     const q = await this.x.query(current.clientId);
     if (q) this.store.applyOrderState(q, this.clock.now());
@@ -828,7 +832,7 @@ export class TradeBroker {
 
   /** A stop (and the card's first target, unless it has filled) as one list; returns the stop's ack. */
   private async sendProtection(t: TradeRow, inst: Instrument, stop: OrderIntent): Promise<OrderState> {
-    const card = this.cardOf(t.id);
+    const card = this.levelsOf(t.id);
     const tps = this.store.orders(t.id).filter((o) => o.role === 'tp1');
     const targetHit = tps.some((o) => o.state === 'filled' || o.state === 'partially_filled');
     const target = card.targetPrices[0] && !targetHit ? this.targetIntent(t.id, inst, stop.side, card.targetPrices[0], stop.qty!, tps.length + 1) : undefined;
@@ -950,13 +954,18 @@ export class TradeBroker {
     return roundPriceForSide(side, side === 'buy' ? ref.mul(D(1).plus(k)) : ref.mul(D(1).minus(k)), inst.tickSize);
   }
 
-  /** The card's levels, kept from the audit row written at open (trades has no stop/target columns). */
-  private cardOf(tradeId: string): { stopPrice: Decimal; targetPrices: Decimal[] } {
+  /**
+   * The trade's levels: the stop of record and the card's targets, from the trade row (trading 0008). A row from before
+   * 0008 that the migration could not fill falls back to the card in the trade.open audit row.
+   */
+  private levelsOf(tradeId: string): { stopPrice: Decimal; targetPrices: Decimal[] } {
+    const t = this.store.trade(tradeId);
+    if (t?.stopPrice && t.targetPrices) return { stopPrice: t.stopPrice, targetPrices: t.targetPrices };
     const r = this.store.db.prepare(`SELECT detail_json FROM audit_log WHERE action='trade.open' AND json_extract(detail_json,'$.tradeId')=? ORDER BY id DESC LIMIT 1`)
       .get(tradeId) as { detail_json: string } | undefined;
     if (!r) throw new AppError('CARD_MISSING', `no card recorded for ${tradeId}`);
     const c = (JSON.parse(r.detail_json) as { card: { stopPrice: string; targetPrices: string[] } }).card;
-    return { stopPrice: D(c.stopPrice), targetPrices: c.targetPrices.map((p) => D(p)) };
+    return { stopPrice: t?.stopPrice ?? D(c.stopPrice), targetPrices: t?.targetPrices ?? c.targetPrices.map((p) => D(p)) };
   }
 
   private alert(code: string, detail: Record<string, unknown>): void {

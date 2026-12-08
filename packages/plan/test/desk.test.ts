@@ -5,8 +5,8 @@ import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
 import { registerFamilies, SignalScanner, storeHistory, trend, type HistoryStore, type SignalFamily } from '@alpha/signals';
 import { buildLevels } from '@alpha/analysis';
 import { overlay, snapshot, type SnapshotSources } from '@alpha/snapshot';
-import { analysedHistory, loadBars, VERSION } from '../../signals/test/helpers.ts';
-import { capabilities } from '../../broker/test/helpers.ts';
+import { analysedHistory, loadBars, VERSION } from '@alpha/signals/testing';
+import { capabilities } from '@alpha/broker/testing';
 import { type ContextSources, cardHtml, deskCommands, journalClosedTrades, journalView, maxSignalAge, positionsHtml, riskStateTick, stateCommands, manageExits, parseCardButton, pnlHtml, pnlSummary, PlanDesk } from '../src/index.ts';
 
 const VENUE = 'binance-usdm';

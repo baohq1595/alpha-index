@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { D, ManualClock, type Candle, type InstrumentId } from '@alpha/core';
 import { MarketRepo, openDb } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { book, capabilities, FakeVenueData, instrument, T0, tradingRepo, VENUE } from '../../../packages/broker/test/helpers.ts';
+import { book, capabilities, FakeVenueData, instrument, T0, tradingRepo, VENUE } from '@alpha/broker/testing';
 import { AsOfStore } from '../src/asof.ts';
 import { buildGuardianSet, lastClosedBy, replayMarket, STEP_MS, type ReplayItem } from '../src/replay-set.ts';
 

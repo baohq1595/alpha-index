@@ -3,8 +3,8 @@ import { D, ManualClock, type InstrumentId, type OutboundMessage } from '@alpha/
 import { LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
 import { registerFamilies, trend } from '@alpha/signals';
-import { book, capabilities, FakeVenueData, instrument, VENUE } from '../../broker/test/helpers.ts';
-import { loadBars } from '../../signals/test/helpers.ts';
+import { book, capabilities, FakeVenueData, instrument, VENUE } from '@alpha/broker/testing';
+import { loadBars } from '@alpha/signals/testing';
 import { killAction, ledgerFamilies, ownerStatusChange, runLedgerJob, scorecardHtml } from '../src/index.ts';
 
 const inst = instrument();

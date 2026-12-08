@@ -19,8 +19,6 @@ export interface AnalysisServiceOptions {
   clock: Clock;
   version?: string;
   window?: number;
-  /** the frozen parameter spec stored in analysis_versions.spec_json (the adapter may provide it). */
-  spec?: () => Promise<unknown>;
   logger?: WarnLogger;
 }
 
@@ -57,7 +55,7 @@ export class AnalysisService {
   init(): Promise<void> {
     this.ready ??= (async () => {
       const versions = await this.o.engine.versions();
-      const spec = this.o.spec ? await this.o.spec() : { version: this.version, window: this.window };
+      const spec = await this.o.engine.spec();
       this.o.repo.putAnalysisVersion(this.version, spec, { adapter: this.o.engine.id, ...versions }, this.o.clock.now());
     })();
     this.ready.catch(() => (this.ready = null));

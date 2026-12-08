@@ -2,7 +2,7 @@ import {
   barOpen, DAY_MS, TF_MS, type Candle, type Clock, type Instrument, type InstrumentId, type Logger, type Tf, type VenueArchive, type VenueCapabilities, type VenueData,
 } from '@alpha/core';
 import type { MarketRepo } from '@alpha/db';
-import { buildPerpAll, buildPerpCore, forEachLimit, perpCoreUniverse, recordListingEvents, weeklyTimes } from '@alpha/marketdata';
+import { buildPerpAll, buildPerpCore, delistedAt, forEachLimit, perpCoreUniverse, recordListingEvents, weeklyTimes } from '@alpha/marketdata';
 
 /*
  * Survivorship (USDT-M perps): exchangeInfo keeps delisted perps as SETTLING only for delistings since mid-2022, so
@@ -12,7 +12,8 @@ import { buildPerpAll, buildPerpCore, forEachLimit, perpCoreUniverse, recordList
  * only: the live monitor and scanner cover pairs that are still trading.
  *
  * Delisted perps that are still listed keep returning flat zero-volume klines after delivery; we stop at the last
- * bar with volume and record 'delisted' there.
+ * bar with volume and record 'delisted' at the venue's delivery date (Instrument.delistAt), or at that last bar when the
+ * venue gives none (the archive's instruments).
  */
 
 export interface BackfillOptions {
@@ -96,7 +97,8 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
     if (++done % 50 === 0 || done === jobs.length) log?.info({ done, of: jobs.length, candles: res.candles }, 'klines progress');
   });
 
-  // 3. listings: 'listed' at onboard (or first bar after `since`), status changes, 'delisted' at the last traded bar
+  // 3. listings: 'listed' at onboard (or first bar after `since`), status changes, 'delisted' at the delivery date or the
+  //    last traded bar
   res.listings = recordListings(o, list, selected, diff.statusChanged, now, listingSource);
 
   // 4. funding history (perps). A delisted perp keeps returning placeholder rates after delivery: stop at the delist.
@@ -105,7 +107,7 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
       const delistedAt = repo.listingEvents(i.id, Number.MAX_SAFE_INTEGER).find((e) => e.event === 'delisted')?.eventAt;
       if (i.status === 'delisted' && delistedAt === undefined) return; // no traded bars in the window
       const to = Math.min(now, delistedAt ?? now);
-      const last = (repo.db.prepare('SELECT max(funding_time) m FROM funding_rates WHERE instrument_id=?').get(i.id) as { m: number | null }).m;
+      const last = repo.lastFundingTime(i.id);
       const from = last != null ? last + 1 : Math.max(o.since, i.onboardAt ?? 0);
       if (from > to) return;
       const rows = await source(i).funding(i.id, from, to);
@@ -123,7 +125,7 @@ export async function runBackfill(o: BackfillOptions): Promise<BackfillResult> {
       // Derived data: recompute the whole weekly series of the window, so symbols added by a later run count from week one.
       const start = weeklyTimes(o.since + 30 * DAY_MS, now)[0];
       if (start !== undefined) {
-        resetUniverseFrom(repo, perpCoreUniverse(venue.venue), start);
+        repo.resetUniverseFrom(perpCoreUniverse(venue.venue), start);
         for (const t of weeklyTimes(start, now)) {
           buildPerpCore(repo, venue.venue, t, { settle: quote }); // perps settle in their quote asset (USDT, USDC)
           res.universeWeeks++;
@@ -168,9 +170,8 @@ function recordListings(o: BackfillOptions, list: Instrument[], selected: Instru
     n += repo.listingEvents(id, Number.MAX_SAFE_INTEGER).length - before;
   };
   const lastTraded = (id: InstrumentId): number | null => {
-    // the finest timeframe bounds the delist time best (a daily bar closes at midnight after a morning delist)
-    const r = repo.db.prepare(`SELECT min(m) m FROM (SELECT max(close_time) m FROM candles WHERE instrument_id=? AND volume != '0' GROUP BY tf)`).get(id) as { m: number | null };
-    return r.m != null ? r.m + 1 : null;
+    const close = repo.lastTradedClose(id);
+    return close !== null ? close + 1 : null;
   };
   // listed, delist notices and status changes: the same recorder the live server runs on every exchange-info sync
   n += recordListingEvents(repo, { instruments: list, changed, now, source, lastTraded }).added;
@@ -182,17 +183,12 @@ function recordListings(o: BackfillOptions, list: Instrument[], selected: Instru
       if (first.length && Math.min(...first) > o.since + 7 * DAY_MS) add(i.id, 'listed', Math.min(...first));
     }
     if (i.status === 'delisted' && !has('delisted')) {
-      const at = lastTraded(i.id);
+      // the venue's delivery date is the exact delist time; the last traded bar only bounds it to a bar
+      const at = delistedAt(i, now) ?? lastTraded(i.id);
       if (at !== null) add(i.id, 'delisted', at);
     }
   }
   return n;
-}
-
-/** Forget universe membership from t on (rows that start at or after t; rows closed at or after t reopen). */
-function resetUniverseFrom(repo: MarketRepo, universe: string, t: number): void {
-  repo.db.prepare('DELETE FROM universe_members WHERE universe=? AND valid_from>=?').run(universe, t);
-  repo.db.prepare('UPDATE universe_members SET valid_to=NULL WHERE universe=? AND valid_to>=?').run(universe, t);
 }
 
 function hasDaily(repo: MarketRepo, selected: Instrument[]): boolean {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { D, ManualClock, type InstrumentId } from '@alpha/core';
 import type { CardRow } from '@alpha/db';
 import { BrokerStore, PaperExecution, TradeBroker } from '@alpha/broker';
-import { book, capabilities, FakeVenueData, instrument, T0, tradingRepo, VENUE } from '../../broker/test/helpers.ts';
+import { book, capabilities, FakeVenueData, instrument, T0, tradingRepo, VENUE } from '@alpha/broker/testing';
 import { tradeViews } from '../src/index.ts';
 
 async function openLong() {

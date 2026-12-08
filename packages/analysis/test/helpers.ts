@@ -93,6 +93,9 @@ export class FakeEngine implements AnalysisEngine {
   async versions(): Promise<Record<string, string>> {
     return { fake: '1' };
   }
+  async spec(): Promise<unknown> {
+    return { engine: 'fake', swing: 3 };
+  }
   async close(): Promise<void> {}
 }
 
@@ -115,6 +118,9 @@ export class LeakyEngine implements AnalysisEngine {
   }
   versions() {
     return this.inner.versions();
+  }
+  spec() {
+    return this.inner.spec();
   }
   close() {
     return this.inner.close();

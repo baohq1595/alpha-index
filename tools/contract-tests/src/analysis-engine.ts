@@ -32,6 +32,19 @@ export function analysisEngineContract(name: string, o: AnalysisSuiteOptions): v
       }
     });
 
+    it('versions and spec are stable JSON (stored once per analysis version)', async () => {
+      const e = await o.make();
+      try {
+        const spec = await e.spec();
+        expect(spec).toBeTruthy();
+        expect(JSON.parse(JSON.stringify(spec))).toEqual(spec);
+        expect(JSON.stringify(await e.spec())).toBe(JSON.stringify(spec));
+        for (const v of Object.values(await e.versions())) expect(typeof v).toBe('string');
+      } finally {
+        await e.close();
+      }
+    });
+
     it('the same window gives the same result', async () => {
       const e = await o.make();
       try {

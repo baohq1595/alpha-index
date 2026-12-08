@@ -1,9 +1,8 @@
 // No-future test with the real worker: bar-by-bar replay must equal the live path; a leaky wrapper must fail.
-// packages/analysis and the db are imported by path: this adapter's package.json lists only core and contract-tests.
 import { afterAll, describe, expect, it } from 'vitest';
-import type { MarketRepo } from '../../../packages/db/src/index.ts';
-import { checkReplayEqualsLive } from '../../../packages/analysis/src/index.ts';
-import { LeakyEngine, marketRepo } from '../../../packages/analysis/test/helpers.ts';
+import type { MarketRepo } from '@alpha/db';
+import { checkReplayEqualsLive } from '@alpha/analysis';
+import { LeakyEngine, marketRepo } from '@alpha/analysis/testing';
 import { TalibPyEngine } from '../src/index.ts';
 import { loadBars } from './helpers.ts';
 

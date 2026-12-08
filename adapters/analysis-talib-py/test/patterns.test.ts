@@ -1,9 +1,8 @@
 // WP-51: the candle patterns AnalysisService stores for a bar are the worker's, as recorded in the fixtures.
-// packages/analysis and the db are imported by path: this adapter's package.json lists only core and contract-tests.
 import { afterAll, describe, expect, it } from 'vitest';
 import { ManualClock } from '@alpha/core';
-import { AnalysisService } from '../../../packages/analysis/src/index.ts';
-import { marketRepo } from '../../../packages/analysis/test/helpers.ts';
+import { AnalysisService } from '@alpha/analysis';
+import { marketRepo } from '@alpha/analysis/testing';
 import { TalibPyEngine } from '../src/index.ts';
 import { loadAnalysisFixture, loadBars } from './helpers.ts';
 

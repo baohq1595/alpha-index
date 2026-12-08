@@ -19,7 +19,6 @@ const alignUp = (tf: Tf, t: number) => (barOpen(tf, t) === t ? t : barOpen(tf, t
  * (or the last stored bar for delisted instruments). Without a listing date the first stored bar starts the window.
  */
 export function gapReport(repo: MarketRepo, instruments: Instrument[], tfs: Tf[], since: number, now: number): GapRow[] {
-  const count = repo.db.prepare('SELECT count(DISTINCT open_time) c FROM candles WHERE instrument_id=? AND tf=? AND open_time BETWEEN ? AND ?');
   const rows: GapRow[] = [];
   for (const i of instruments) {
     for (const tf of tfs) {
@@ -30,7 +29,7 @@ export function gapReport(repo: MarketRepo, instruments: Instrument[], tfs: Tf[]
       const from = Math.max(...startCandidates);
       const to = i.status === 'delisted' ? (range?.last ?? from - TF_MS[tf]) : barOpen(tf, now) - TF_MS[tf];
       const expected = to >= from ? Math.floor((to - from) / TF_MS[tf]) + 1 : 0;
-      const have = expected ? (count.get(i.id, tf, from, to) as { c: number }).c : 0;
+      const have = expected ? repo.countCandles(i.id, tf, from, to) : 0;
       rows.push({
         instrument: i.id, tf, status: i.status, from: expected ? from : null, to: expected ? to : null, expected, have,
         missingPct: expected ? (100 * (expected - have)) / expected : 0,

@@ -36,6 +36,8 @@ export function levelColor(kind: string): string {
   return '#fbbf24'; // poc, sess_open, fvg, ...
 }
 
+const PLAN_KINDS = new Set(['entry', 'stop', 'target']);
+
 /** Which of several levels at one price names the label: the plan's own lines, then tested levels, then the rest. */
 const KIND_RANK: Record<string, number> = { stop: 0, target: 0, entry: 0, res: 1, sup: 1, swing_h: 2, swing_l: 2, pwh: 3, pwl: 3, pdh: 3, pdl: 3, poc: 4, vah: 4, val: 4, sess_open: 5, fvg: 6 };
 const rank = (l: Level) => (KIND_RANK[l.kind] ?? 9) * 100 - l.touches;
@@ -57,7 +59,8 @@ export function toLevelLines(levels: Level[], minGap = 0): LevelLine[] {
   return groups.map((g) => {
     const [lead, ...rest] = [...g].sort((a, b) => rank(a) - rank(b));
     const label = rest.length === 0 ? levelText(lead!) : rest.length === 1 ? `${levelText(lead!)} · ${levelText(rest[0]!)}` : `${levelText(lead!)} +${rest.length} more`;
-    return { id: lead!.id, price: Number(lead!.price), label, color: levelColor(lead!.kind) };
+    const plan = PLAN_KINDS.has(lead!.kind);
+    return { id: lead!.id, price: Number(lead!.price), label, color: levelColor(lead!.kind), ...(plan ? { plan } : {}) };
   });
 }
 

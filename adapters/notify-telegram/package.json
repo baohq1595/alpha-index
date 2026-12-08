@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@alpha/core": "workspace:*", "@alpha/contract-tests": "workspace:*", "grammy": "^1.48.0" }
+  "dependencies": { "@alpha/core": "workspace:*", "@alpha/contract-tests": "workspace:*", "@alpha/notify": "workspace:*", "grammy": "^1.48.0" }
 }

@@ -34,8 +34,7 @@ async function main(): Promise<void> {
 
   // members over the whole history, with the span each needs frames for: first membership to the last bar
   const uni = `${values.universe}@${values.venue}`;
-  const rows = repo.db.prepare('SELECT instrument_id id, min(valid_from) first FROM universe_members WHERE universe=? GROUP BY instrument_id ORDER BY instrument_id')
-    .all(uni) as Array<{ id: string; first: number }>;
+  const rows = repo.universeHistory(uni).map((m) => ({ id: m.instrument, first: m.firstFrom }));
   const wanted = values.symbols ? new Set(values.symbols.split(',').map((s) => `${values.venue}:${s.trim().toUpperCase()}`)) : null;
   const members = rows.filter((r) => !wanted || wanted.has(r.id));
   if (!members.length) throw new Error(`no members in ${uni}; run the backfill first`);
@@ -45,8 +44,7 @@ async function main(): Promise<void> {
     for (const tf of tfs as Tf[]) {
       // one bar before the first membership: a family may read the previous frame
       const from = m.first - TF_MS[tf];
-      const have = new Set((repo.db.prepare('SELECT close_time c FROM ta_frames WHERE instrument_id=? AND tf=? AND version=? AND close_time>=?')
-        .all(m.id, tf, version, from) as Array<{ c: number }>).map((r) => r.c));
+      const have = new Set(repo.frameCloseTimes(m.id, tf, version, from));
       const closes = repo.candles(m.id as InstrumentId, tf, from, Number.MAX_SAFE_INTEGER).map((c) => c.closeTime).filter((c) => !have.has(c));
       if (closes.length) jobs.push({ id: m.id as InstrumentId, tf, closes });
     }
@@ -59,7 +57,7 @@ async function main(): Promise<void> {
     command,
     onStderr: (line) => log.debug({ worker: line }, 'worker stderr'),
   }));
-  const services = engines.map((engine) => new AnalysisService({ repo, engine, clock: systemClock, version, spec: () => engine.spec() }));
+  const services = engines.map((engine) => new AnalysisService({ repo, engine, clock: systemClock, version }));
   const free = [...services];
   const t0 = Date.now();
   let done = 0;

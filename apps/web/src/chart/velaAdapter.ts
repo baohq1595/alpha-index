@@ -1,5 +1,6 @@
-import { Vela, type DataProvider, type OHLCV } from '@luxalgo/vela';
+import { defineDrawing, Vela, type DataProvider, type OHLCV } from '@luxalgo/vela';
 import { applyTick } from './bars';
+import { sameSpan, scaleHint, type PriceSpan } from './scale';
 import type { ChartAdapter, ChartBar, EventMarker, LevelLine } from './types';
 
 // Vela draws from a data provider. Ours serves the bars the desk already fetched from
@@ -15,6 +16,17 @@ const velaTimeframe = (tfMs: number): string => {
 // Instrument ids contain ':' ("binance-usdm:BTCUSDT"), which Vela reads as a provider prefix.
 const tickerOf = (instrument: string) => instrument.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
 
+// Vela's hlines never widen the price scale. This drawing paints nothing; its two points span the price range the
+// scale must keep in view (scale.ts) and it opts into the autoscale, so the plan lines and the nearest levels are on
+// screen while the scale is automatic. A manual scale (the owner dragged the axis) still wins.
+const SCALE_HINT = 'alpha.scale-hint';
+let hintRegistered = false;
+function registerScaleHint(): void {
+  if (hintRegistered) return;
+  hintRegistered = true;
+  defineDrawing({ type: SCALE_HINT, label: 'Level range', toolbar: false, anchors: 2, autoscale: true, timeExtent: 'all', shapes: () => [] });
+}
+
 export class VelaAdapter implements ChartAdapter {
   private chart: Vela | null = null;
   private ticker = '';
@@ -24,6 +36,8 @@ export class VelaAdapter implements ChartAdapter {
   private markers: EventMarker[] = [];
   private drawingIds: string[] = [];
   private markerIds: string[] = [];
+  private hintId: string | null = null;
+  private hint: PriceSpan | null = null;
   private loaded = false;
   private destroyed = false;
   private readonly subs = new Map<string, Set<(bar: OHLCV) => void>>();
@@ -55,6 +69,7 @@ export class VelaAdapter implements ChartAdapter {
     if (sameMarket) {
       // Refresh (e.g. after a stream reconnect): stream the bars from the old forming bar onward.
       for (const b of bars) if (b.time >= prevLast) this.emit(b);
+      this.drawScaleHint();
       return;
     }
     this.ticker = ticker;
@@ -106,6 +121,7 @@ export class VelaAdapter implements ChartAdapter {
     if (next.time === this.bars.at(-1)?.time) this.bars[this.bars.length - 1] = next;
     else this.bars.push(next);
     this.emit(next);
+    this.drawScaleHint(); // the nearest levels change as the price moves; redrawn only when the span does
   }
 
   destroy(): void {
@@ -138,6 +154,24 @@ export class VelaAdapter implements ChartAdapter {
       chart.drawings.lock(d.id);
       this.drawingIds.push(d.id);
     }
+    this.drawScaleHint(true);
+  }
+
+  private drawScaleHint(force = false): void {
+    const chart = this.chart;
+    if (!chart || !this.loaded) return;
+    const span = scaleHint(this.levels, this.bars);
+    if (!force && sameSpan(span, this.hint)) return;
+    this.hint = span;
+    if (this.hintId) chart.drawings.removeMany([this.hintId]);
+    this.hintId = null;
+    if (!span) return;
+    registerScaleHint();
+    const time = this.bars.at(-1)?.time ?? Date.now();
+    const d = chart.drawings.add(SCALE_HINT, { paneId: 'price', anchors: [{ time, price: span.min }, { time, price: span.max }] });
+    if (!d) return;
+    chart.drawings.lock(d.id);
+    this.hintId = d.id;
   }
 
   /** Structure events as locked text labels at the event's bar and price, with the E id the render prints. */

@@ -28,14 +28,24 @@ describe('recordListingEvents', () => {
     expect(again).toEqual({ added: 0, newDelistNotices: [] });
   });
 
-  it('a delist time already past is not a notice; the delisting is recorded at the last traded bar', () => {
+  it('a delist time already past is not a notice; the delisting is recorded at the delivery date', () => {
     const r = repo();
-    const gone = perp('OLDUSDT', { status: 'delisted', delistAt: NOW - 2 * DAY_MS });
+    const gone = perp('OLDUSDT', { status: 'delisted', delistAt: NOW - 2 * DAY_MS - 3_600_000 });
     const res = recordListingEvents(r, {
-      instruments: [gone], changed: [{ id: gone.id, from: 'trading', to: 'delisted' }], now: NOW, source: 'test', lastTraded: () => NOW - 3 * DAY_MS,
+      instruments: [gone], changed: [{ id: gone.id, from: 'trading', to: 'delisted' }], now: NOW, source: 'test', lastTraded: () => NOW - 2 * DAY_MS,
     });
     expect(res.newDelistNotices).toEqual([]);
-    expect(r.listingEvents(gone.id, NOW)).toEqual([{ event: 'delisted', eventAt: NOW - 3 * DAY_MS }]);
+    expect(r.listingEvents(gone.id, NOW)).toEqual([{ event: 'delisted', eventAt: NOW - 2 * DAY_MS - 3_600_000 }]);
+  });
+
+  it('without a delivery date the delisting is recorded at the last traded bar, else now', () => {
+    const r = repo();
+    const a = perp('AUSDT', { status: 'delisted' });
+    const b = perp('BUSDT', { status: 'delisted' });
+    const changed = [a, b].map((i) => ({ id: i.id, from: 'trading', to: 'delisted' }));
+    recordListingEvents(r, { instruments: [a, b], changed, now: NOW, source: 'test', lastTraded: (i) => (i === a.id ? NOW - 3 * DAY_MS : null) });
+    expect(r.listingEvents(a.id, NOW)).toEqual([{ event: 'delisted', eventAt: NOW - 3 * DAY_MS }]);
+    expect(r.listingEvents(b.id, NOW)).toEqual([{ event: 'delisted', eventAt: NOW }]);
   });
 
   it('a move to delisting without a scheduled time is a notice known now, once', () => {

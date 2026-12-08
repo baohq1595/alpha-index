@@ -4,6 +4,7 @@ import {
   createChart,
   createSeriesMarkers,
   LineStyle,
+  type AutoscaleInfo,
   type ISeriesMarkersPluginApi,
   type Time,
   type IChartApi,
@@ -12,6 +13,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { applyTick } from './bars';
+import { scaleHint, widenAutoscale } from './scale';
 import type { ChartAdapter, ChartBar, EventMarker, LevelLine } from './types';
 
 const toLwc = (b: ChartBar) => ({ time: (b.time / 1000) as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close });
@@ -31,6 +33,8 @@ export class LightweightAdapter implements ChartAdapter {
   private lines: IPriceLine[] = [];
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private last: ChartBar | undefined;
+  private bars: ChartBar[] = [];
+  private levels: LevelLine[] = [];
   private tfMs = 0;
 
   constructor(container: HTMLElement) {
@@ -47,6 +51,8 @@ export class LightweightAdapter implements ChartAdapter {
       wickUpColor: '#089981',
       wickDownColor: '#f23645',
       borderVisible: false,
+      // the candles' own range, widened to the plan lines and the nearest levels (scale.ts), so they are not off-screen
+      autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => widenAutoscale(base(), scaleHint(this.levels, this.bars)),
     });
     this.markers = createSeriesMarkers(this.series, []);
   }
@@ -54,10 +60,12 @@ export class LightweightAdapter implements ChartAdapter {
   async setCandles(_instrument: string, tfMs: number, bars: ChartBar[]): Promise<void> {
     this.tfMs = tfMs;
     this.series.setData(bars.map(toLwc));
+    this.bars = [...bars]; // own copy: ticks update it in place
     this.last = bars.at(-1);
   }
 
   setLevels(levels: LevelLine[]): void {
+    this.levels = levels;
     for (const l of this.lines) this.series.removePriceLine(l);
     this.lines = levels
       .filter((l) => Number.isFinite(l.price))
@@ -92,6 +100,8 @@ export class LightweightAdapter implements ChartAdapter {
     const next = applyTick(this.last, this.tfMs, price, ts);
     if (!next) return;
     this.last = next;
+    if (next.time === this.bars.at(-1)?.time) this.bars[this.bars.length - 1] = next;
+    else this.bars.push(next);
     this.series.update(toLwc(next));
   }
 

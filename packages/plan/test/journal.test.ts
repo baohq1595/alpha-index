@@ -7,7 +7,7 @@ const trade = (o: Partial<TradeRow>): TradeRow => ({
   id: 't', cardId: 'c', familyVersionId: 'trend@1.0.0', symbol: 'BTCUSDT', venue: 'binance-usdm', side: 'long', state: 'closed',
   qty: D(1), avgEntry: D(100), avgExit: D(110), riskAmount: D(10), openedAt: 0, closedAt: 1, exitReason: 'target',
   grossPnl: null, feeEntry: null, feeExit: null, slipEntry: null, slipExit: null, fundingTotal: null, netPnl: null, grossR: null, netR: null,
-  delayCostR: null, maeR: null, mfeR: null, followedPlan: null, ...o,
+  delayCostR: null, maeR: null, mfeR: null, followedPlan: null, initialStop: D(90), stopPrice: D(90), targetPrices: [D(110)], ...o,
 });
 const bar = (high: number, low: number) => ({ high: D(high), low: D(low) });
 

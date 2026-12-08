@@ -25,7 +25,7 @@ describe('AnalysisService.onBarClose', () => {
     expect(out.frame.values.bars).toBe(100);
     expect(out.added).toBe(out.events.length);
     expect(repo.frameAt(inst, '1h', 'analysis@1.0.0', at(150))!.values).toEqual(out.frame.values);
-    expect(repo.analysisVersion('analysis@1.0.0')!.adapters).toEqual({ adapter: 'fake', fake: '1' });
+    expect(repo.analysisVersion('analysis@1.0.0')).toEqual({ spec: { engine: 'fake', swing: 3 }, adapters: { adapter: 'fake', fake: '1' } });
     // t between closes: the last bar closed by t
     const mid = (await svc.onBarClose(inst, '1h', at(150) + 1_000))!;
     expect(mid.frame.closeTime).toBe(at(150));
@@ -53,7 +53,7 @@ describe('AnalysisService.onBarClose', () => {
     let salt = 0;
     const flaky = new FakeEngine();
     const engine: AnalysisEngine = {
-      id: 'flaky', versions: () => flaky.versions(), close: async () => {},
+      id: 'flaky', versions: () => flaky.versions(), spec: () => flaky.spec(), close: async () => {},
       compute: async (r: AnalysisRequest) => {
         const res = await flaky.compute(r);
         return { ...res, frame: { ...res.frame, values: { ...res.frame.values, salt: salt++ } } };
@@ -68,7 +68,7 @@ describe('AnalysisService.onBarClose', () => {
   it('rejects an engine result that is final after the last bar it was given', async () => {
     const fake = new FakeEngine();
     const engine: AnalysisEngine = {
-      id: 'bad', versions: () => fake.versions(), close: async () => {},
+      id: 'bad', versions: () => fake.versions(), spec: () => fake.spec(), close: async () => {},
       compute: async (r) => {
         const res = await fake.compute(r);
         return { ...res, events: res.events.map((e) => ({ ...e, finalAt: e.finalAt + 3_600_000 })) };
