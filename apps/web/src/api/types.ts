@@ -360,12 +360,24 @@ export interface RadarRow {
   depth2Usd: number | null;
   shortable: boolean;
   status: RadarStatus;
+  potential?: RadarPotential;
+}
+
+export type PotentialTier = 'early' | 'building' | 'neutral' | 'late' | 'avoid';
+
+/** Long potential (server packages/radar/src/potential.ts): a points table, every point with its reason. Untested. */
+export interface RadarPotential {
+  version: string;
+  score: number;
+  tier: PotentialTier;
+  reasons: Array<{ pts: number; text: string }>;
 }
 
 export interface RadarResponse {
   enabled: boolean;
   featuresVersion: string;
   labelsVersion: string;
+  potentialVersion?: string;
   now: number;
   band: { enterLo: number; enterHi: number };
   watchRiskCapPct: number;

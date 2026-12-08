@@ -181,11 +181,14 @@ describe('radar job', () => {
     const view = new RadarView(repo);
     const list = view.list(clock.now());
     expect(list.closeTime).toBe(close);
-    expect(list.rows.map((x) => x.instrument)).toEqual([`${VENUE}:AAAUSDT`, `${VENUE}:BBBUSDT`]);
-    const top = list.rows[0]!;
-    expect(top).toMatchObject({ label: 'blow_off', labelName: 'Blow-off', rank: 1, mcapUsd: 40e6, shortable: true });
-    expect(top.status).toMatchObject({ kind: 'blocked', longsOnly: true });
-    expect(list.rows[1]!.status).toEqual({ kind: 'watch' });
+    // sorted by long potential: the blow-off (chase-blocked) goes to the bottom, though it is the RVOL rank 1
+    expect(list.rows.map((x) => x.instrument)).toEqual([`${VENUE}:BBBUSDT`, `${VENUE}:AAAUSDT`]);
+    const spike = list.rows[1]!;
+    expect(spike).toMatchObject({ label: 'blow_off', labelName: 'Blow-off', rank: 1, mcapUsd: 40e6, shortable: true });
+    expect(spike.status).toMatchObject({ kind: 'blocked', longsOnly: true });
+    expect(spike.potential.tier).toBe('avoid');
+    expect(list.rows[0]!.status).toEqual({ kind: 'watch' });
+    expect(list.rows[0]!.potential.score).toBeGreaterThan(spike.potential.score);
     // a coin that left the band is not listed, even with a frame at this close and an event in the last 24 h
     expect(view.list(clock.now(), { inBand: (i) => i !== `${VENUE}:AAAUSDT` }).rows.map((x) => x.instrument)).toEqual([`${VENUE}:BBBUSDT`]);
     const p = view.protection(`${VENUE}:AAAUSDT` as InstrumentId, clock.now(), { shortable: true, depth2PctUsd: 120_000 })!;

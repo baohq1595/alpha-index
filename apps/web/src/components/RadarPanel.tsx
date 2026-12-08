@@ -1,8 +1,9 @@
-// The radar list (left panel of the desk): small caps getting unusual trading activity at the last 1h close. A row
-// is attention, not a trade idea: Status says whether a paper or promoted family has a setup (Candidate), a rule
+// The radar list (left panel of the desk): coins in the market-cap band with unusual trading activity at the last 1h
+// close, sorted by long potential (most first; the chip's tooltip lists every point). A row is attention, not a trade
+// idea: Status says whether a paper or promoted family has a setup (Candidate), a rule
 // blocks it, or it is only on the Watch list. Click a row to load its chart and the "Why it's on the radar" facts.
 import type { RadarResponse, RadarRow } from '../api/types';
-import { LABEL_CLASS, LABEL_HELP, runAge, signedPct, statusClass, statusText, symbolOf, timeHm, usdShort, x1 } from './radarFormat';
+import { LABEL_CLASS, LABEL_HELP, potentialTitle, runAge, signedPct, statusClass, statusText, symbolOf, TIER, timeHm, usdShort, x1 } from './radarFormat';
 
 interface Props {
   data: RadarResponse | null;
@@ -48,7 +49,12 @@ export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
                   {r.labelName}
                 </span>
               )}
-              <span className="ml-auto num font-mono text-zinc-200" title="Volume of the last 1h bar vs the median of the same hour over 20 days">{x1(r.rvolTod)}</span>
+              <span className="ml-auto num font-mono text-zinc-400" title="Volume of the last 1h bar vs the median of the same hour over 20 days">{x1(r.rvolTod)}</span>
+              {r.potential && (
+                <span title={potentialTitle(r.potential)} className={`num w-[4.5rem] shrink-0 rounded border px-1 text-center font-mono text-[10px] ${TIER[r.potential.tier].cls}`}>
+                  {TIER[r.potential.tier].name} {r.potential.score > 0 ? '+' : ''}{r.potential.score}
+                </span>
+              )}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 whitespace-nowrap pl-6 text-[11px] text-zinc-500">
               <span
@@ -63,12 +69,17 @@ export function RadarPanel({ data, error, selected, onSelect, onHide }: Props) {
               <span title="market cap · 24h volume">{usdShort(r.mcapUsd)}·{usdShort(r.vol24hUsd)}</span>
             </div>
             <div className={`pl-6 text-[11px] ${statusClass(r.status)}`}>{statusText(r.status)}</div>
+            {r.potential && r.potential.reasons.length > 0 && (
+              <div className="truncate pl-6 text-[11px] text-zinc-500" title={potentialTitle(r.potential)}>
+                {r.potential.reasons.slice(0, 2).map((x) => `${x.pts > 0 ? '+' : ''}${x.pts} ${x.text}`).join(' · ')}
+              </div>
+            )}
           </button>
         ))}
         {v && v.rows.length === 0 && v.closeTime && <div className="p-3 text-xs text-zinc-500">Nothing unusual at this close.</div>}
       </div>
       <div className="border-t border-zinc-800 px-2 py-1 text-[10px] text-zinc-600">
-        {data ? `${data.featuresVersion} · ${data.labelsVersion}` : ''} · attention is risk, not an edge
+        {data ? `${data.featuresVersion} · ${data.labelsVersion}${data.potentialVersion ? ` · ${data.potentialVersion} (untested)` : ''}` : ''} · sorted by long potential · attention is risk, not an edge
       </div>
     </div>
   );

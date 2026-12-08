@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusText, usdShort, x1, fundingPct, signedPct } from './radarFormat';
+import { potentialTitle, statusText, TIER, usdShort, x1, fundingPct, signedPct } from './radarFormat';
 import { emptyForm, ticketBody } from './ticket';
 
 describe('radar formatting', () => {
@@ -26,5 +26,18 @@ describe('radar times and run age', () => {
     expect(timeDhm(Date.UTC(2026, 11, 7, 8))).toBe('07 Dec 15:00 GMT+7');
     expect([runAge(0), runAge(1), runAge(2), runAge(17), runAge(50), runAge(null)]).toEqual(['—', 'new', 'new', '17h', '2d', '—']);
     expect([price(0.0778123), price(48186.99)]).toEqual(['0.077812', '48187']);
+  });
+});
+
+describe('potentialTitle', () => {
+  it('names the tier, lists every reason with its points, and says the score is untested', () => {
+    const t = potentialTitle({ version: 'potential@1.0.0', score: 37, tier: 'building', reasons: [{ pts: 20, text: 'Early: 2h into the move, +4%' }, { pts: -10, text: 'Cannot be shorted' }] });
+    expect(t.split('\n')).toEqual([
+      'Long potential 37 (Building: some early signs, not all)',
+      '+20  Early: 2h into the move, +4%',
+      '-10  Cannot be shorted',
+      'potential@1.0.0: a points table, not tested yet; it orders what to look at, it does not say a long will pay',
+    ]);
+    expect(TIER.avoid.name).toBe('Avoid');
   });
 });

@@ -1,5 +1,5 @@
 // Plain-words formatting for the radar: numbers as the owner reads them, and the label colours.
-import type { RadarStatus } from '../api/types';
+import type { PotentialTier, RadarPotential, RadarStatus } from '../api/types';
 
 export const x1 = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}×`);
 export const pct0 = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
@@ -18,6 +18,21 @@ export function usdShort(v: number | null | undefined): string {
 }
 
 export const symbolOf = (instrument: string) => instrument.split(':')[1] ?? instrument;
+
+/** Long-potential tiers: name, chip colour, and what the tier means. */
+export const TIER: Record<PotentialTier, { name: string; cls: string; help: string }> = {
+  early: { name: 'Early', cls: 'bg-emerald-900/70 text-emerald-200 border-emerald-700', help: 'early, broad, uncrowded move in a rising daily trend' },
+  building: { name: 'Building', cls: 'bg-teal-950 text-teal-300 border-teal-800', help: 'some early signs, not all' },
+  neutral: { name: 'Neutral', cls: 'bg-zinc-900 text-zinc-400 border-zinc-700', help: 'nothing much either way' },
+  late: { name: 'Late', cls: 'bg-amber-950 text-amber-300 border-amber-800', help: 'stretched, crowded, or the trend is turning' },
+  avoid: { name: 'Avoid', cls: 'bg-red-950 text-red-300 border-red-800', help: 'rug, flush or pump signs, or a rule blocks longs' },
+};
+
+/** The score chip's tooltip: the tier, then every reason with its points. */
+export function potentialTitle(p: RadarPotential): string {
+  const lines = p.reasons.map((r) => `${r.pts > 0 ? '+' : ''}${r.pts}  ${r.text}`);
+  return [`Long potential ${p.score} (${TIER[p.tier].name}: ${TIER[p.tier].help})`, ...lines, `${p.version}: a points table, not tested yet; it orders what to look at, it does not say a long will pay`].join('\n');
+}
 
 export const LABEL_CLASS: Record<string, string> = {
   blow_off: 'bg-red-900/60 text-red-200 border-red-800',

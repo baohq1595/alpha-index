@@ -2,6 +2,7 @@
 // and the protection facts (ATTN_CHASE and friends) for any instrument.
 import { D, type Decimal, type InstrumentId } from '@alpha/core';
 import type { AttentionEventRow, AttentionFrameRow, AttentionRepo } from '@alpha/db';
+import { longPotential, type DailyTrend, type Potential } from './potential.ts';
 import { ATTENTION_VERSION, LABEL_NAMES, RADAR_CONFIG, RADAR_FEATURES_VERSION, type AttentionLabel, type RadarConfig } from './config.ts';
 
 /** The protection facts, the same shape as @alpha/risk's AttentionRisk (kept structural so radar does not import risk). */
@@ -46,6 +47,8 @@ export interface RadarListRow {
   depth2Usd: number | null;
   shortable: boolean;
   status: RadarStatus;
+  /** long potential (potential.ts): the list is sorted by it, highest first */
+  potential: Potential;
 }
 
 export interface CandidateLookup {
@@ -93,7 +96,7 @@ export class RadarView {
    * The radar list at the last 1h close at or before t: the band's top N by same-hour RVOL among coins passing the
    * floors, plus every coin with an event in the last 24 h. Sorted: events first (newest), then rank.
    */
-  list(t: number, o: { venue?: string; candidate?: CandidateLookup; delisting?: (i: InstrumentId) => boolean; inBand?: (i: InstrumentId) => boolean } = {}): { closeTime: number | null; rows: RadarListRow[] } {
+  list(t: number, o: { venue?: string; candidate?: CandidateLookup; delisting?: (i: InstrumentId) => boolean; inBand?: (i: InstrumentId) => boolean; daily?: (i: InstrumentId) => DailyTrend | null } = {}): { closeTime: number | null; rows: RadarListRow[] } {
     const close = this.repo.lastFrameClose('1h', RADAR_FEATURES_VERSION, t);
     if (close === null) return { closeTime: null, rows: [] };
     const frames = this.repo.framesAt('1h', close, RADAR_FEATURES_VERSION).filter((f) => (!o.venue || f.instrument.startsWith(`${o.venue}:`)) && f.finalAt <= t);
@@ -114,18 +117,25 @@ export class RadarView {
       if (!f) continue;
       const e = latestEvent.get(i) ?? null;
       const shortable = e ? e.facts.shortable !== false : v(f, 'oi_usd') !== null;
+      const status = this.status(i, t, shortable, o);
+      const label = (e?.label as AttentionLabel | undefined) ?? null;
+      const potential = longPotential({
+        features: f, label, shortable, daily: o.daily?.(i) ?? null,
+        blockedReason: status.kind === 'blocked' ? status.reason : null,
+      });
       rows.push({
         instrument: i, closeTime: close, rank: rank.get(i) ?? null,
-        label: (e?.label as AttentionLabel | undefined) ?? null, labelName: e ? LABEL_NAMES[e.label as AttentionLabel] ?? e.label : null,
+        label, labelName: e ? LABEL_NAMES[e.label as AttentionLabel] ?? e.label : null,
         event: e ? { id: e.id, closeTime: e.closeTime, tf: e.tf, trigger: e.trigger } : null,
         rvol: v(f, 'rvol'), rvolTod: v(f, 'rvol_tod'), tradesX: v(f, 'trades_x'), avgTradeX: v(f, 'avg_trade_x'), takerShare: v(f, 'taker_share'),
         oiChgPct24h: v(f, 'oi_chg_24h_pct'), funding8h: v(f, 'funding_8h'), runBars: v(f, 'run_bars'), runChgPct: v(f, 'run_chg_pct'), moveAtr: v(f, 'move_atr'), chgPct: v(f, 'chg_pct'),
         mcapUsd: v(f, 'mcap_usd'), vol24hUsd: v(f, 'qv_24h'), turnover: v(f, 'turnover_mcap'), costBps: v(f, 'cost_bps'),
         spreadBps: v(f, 'spread_bps'), depth2Usd: v(f, 'depth2_usd'), shortable,
-        status: this.status(i, t, shortable, o),
+        status, potential,
       });
     }
-    rows.sort((a, b) => (b.event?.closeTime ?? -1) - (a.event?.closeTime ?? -1) || (a.rank ?? 1e9) - (b.rank ?? 1e9));
+    // most long potential first; ties: the newer event, then the RVOL rank
+    rows.sort((a, b) => b.potential.score - a.potential.score || (b.event?.closeTime ?? -1) - (a.event?.closeTime ?? -1) || (a.rank ?? 1e9) - (b.rank ?? 1e9));
     return { closeTime: close, rows };
   }
 

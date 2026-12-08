@@ -143,6 +143,27 @@ gets a Blow-off, Flush or Pump-risk label. Watch rows send nothing.
 **Copilot:** it reads the same `attention:` line and can explain it when asked. It never sets anything. No new LLM
 job, so no new cost.
 
+### Long potential score (owner request, 8 Dec 2026; not tested yet)
+
+The list is sorted by a **long potential** score (`potential@1.0.0`, `packages/radar/src/potential.ts`): from "could
+enter long early and make money" at the top down to "possible rug, flush, or the move is over" at the bottom. It is a
+points table over the facts the radar already has at the last closed 1h bar, plus the coin's daily trend from its
+stored closed 1d bars. Every point it gives or takes is a reason in the chip's tooltip.
+
+- **Adds points:** quiet build or breakout label; 1-3 hours into the move and under +10%; many traders at a normal
+  trade size; buyers ahead but not in a frenzy; new open interest while price rises calmly; shorts paying funding into
+  a rise; a rising daily trend near its 30-day high but not stretched; cheap to trade.
+- **Takes points:** a rule blocks longs; pump risk, flush, blow-off, new listing; a sharp drop with open interest
+  leaving; long liquidations; whale-size prints; 10% or more off the move's high; +30% already in the move or +150% in
+  30 days; a long run; crowded funding; a long upper wick; a broken or falling daily trend; expensive to trade; can't be
+  shorted.
+- **Tiers:** Early (40 or more), Building (15 to 39), Neutral, Late (-15 or less), Avoid (-40 or less, or any rug,
+  flush or pump sign, or a block). A pop inside a falling daily trend is never Early.
+- **Honest status:** the research above says chasing small-cap spikes has lost on average. The score orders what to
+  look at; it does not say a long will pay. **Before relying on it, the event study (§5) scores it:** forward returns
+  net of per-coin costs by score decile and by tier, on the hold-out. Until then the panel marks it "untested", and a
+  change to any number is a new version.
+
 ## 4. Protection rules (no edge needed, can ship first)
 
 - **`ATTN_CHASE` (risk engine):** refuse a new long within 24h of a Blow-off or Pump-risk label. **Owner decision,
