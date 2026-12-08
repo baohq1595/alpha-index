@@ -1,4 +1,5 @@
 import type { Config, Instrument, VenueCapabilities } from '@alpha/core';
+import type { PaperExecution, TradeBroker } from '@alpha/broker';
 import { binanceVenueCapabilities, type BinanceKind } from '@alpha/adapter-venue-binance';
 import { hyperliquidCapabilities } from '@alpha/adapter-venue-hyperliquid';
 
@@ -36,3 +37,13 @@ export function paperCapabilities(kind: VenueKind): VenueCapabilities {
 
 /** The instruments a desk's broker and paper venue trade: those trading now (a later exchange-info sync adds more). */
 export const tradable = (items: Instrument[]): Instrument[] => items.filter((i) => i.status === 'trading');
+
+/**
+ * An exchange-info sync reached a running desk (open item 12): instruments listed since startup become tradable on its
+ * broker and paper venue without a restart, and a changed status (halted, delisting) replaces the old row. Returns how
+ * many the broker did not know.
+ */
+export function syncDeskInstruments(desk: { broker: Pick<TradeBroker, 'addInstruments'>; paper?: Pick<PaperExecution, 'addInstruments'> }, items: Instrument[]): number {
+  desk.paper?.addInstruments(items);
+  return desk.broker.addInstruments(items);
+}

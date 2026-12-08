@@ -103,6 +103,20 @@ export class TradeBroker {
     this.unsubscribe();
   }
 
+  /**
+   * Instruments listed (or changed) after startup, from the exchange-info sync (open item 12): the broker can trade a
+   * coin listed since the process started. Returns how many it did not know. Other venues' instruments are ignored.
+   */
+  addInstruments(list: Instrument[]): number {
+    let added = 0;
+    for (const i of list) {
+      if (i.venue !== this.venue) continue;
+      if (!this.instruments.has(i.id)) added++;
+      this.instruments.set(i.id, i);
+    }
+    return added;
+  }
+
   /** Resolves when every queued step (including syncs scheduled by venue events) has run. */
   async idle(): Promise<void> {
     let t: Promise<unknown>;

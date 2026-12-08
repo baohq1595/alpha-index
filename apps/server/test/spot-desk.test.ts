@@ -3,7 +3,7 @@ import { createLogger, D, loadConfig, ManualClock, type Decimal, type Instrument
 import { CardRepo, MarketRepo, openDb, SignalRepo, TradingRepo } from '@alpha/db';
 import { BrokerStore, PaperExecution, Reconciler, TradeBroker } from '@alpha/broker';
 import { accountNumbers, PlanDesk, type ContextSources, type Ticket } from '@alpha/plan';
-import { deskVenues, paperCapabilities, type VenueKind } from '../src/desks.ts';
+import { deskVenues, paperCapabilities, syncDeskInstruments, type VenueKind } from '../src/desks.ts';
 import { spotLiveExecution } from '../src/live-desk.ts';
 import { FakeSpot } from '../../../adapters/venue-binance/test/fake-spot.ts';
 
@@ -191,5 +191,28 @@ describe('a live spot desk (open item 26) on the fake spot exchange', () => {
     expect([store.trade(id)!.state, store.trade(id)!.exitReason]).toEqual(['closed', 'panic']);
     expect(ex.balance('ETH').free.gte(2)).toBe(true); // the owner's coins stay
     broker.close();
+  });
+});
+
+describe('instruments listed after startup reach the running desks (open item 12)', () => {
+  it('a coin listed since startup trades on the paper desk once the exchange-info sync hands it over; a halt replaces it', async () => {
+    const w = world();
+    const NEW: Instrument = { ...SPOT, id: 'binance-spot:NEWUSDT' as InstrumentId, venueSymbol: 'NEWUSDT', canonical: 'NEW', base: 'NEW', onboardAt: OLD };
+    w.market.upsertInstruments([NEW], w.clock.now()); // the exchange-info sync stored it; the desk started without it
+    await w.at(NEW, '2');
+    const card = { symbol: 'NEWUSDT', venue: SPOT.venue, side: 'long' as const, entryPrice: D(2), stopPrice: D('1.8'), targetPrices: [D('2.4')], qty: D(50), riskAmount: D(10), entryType: 'market' as const, midAtDecision: D(2) };
+    await expect(w.spot.broker.openTrade(card)).rejects.toMatchObject({ code: 'UNKNOWN_INSTRUMENT' });
+    // the sync hands the venue's list to every desk; another venue's instruments are ignored
+    expect(syncDeskInstruments(w.spot, [SPOT, NEW, PERP])).toBe(1);
+    expect(syncDeskInstruments(w.perp, [SPOT, NEW])).toBe(0);
+    const id = await w.spot.broker.openTrade(card);
+    expect(w.store.trade(id)!.state).toBe('open');
+    await w.spot.broker.closeTrade(id, 'owner');
+    await w.spot.broker.idle();
+    expect(w.store.trade(id)!.state).toBe('closed');
+    // a halt arrives with a later sync: paper refuses a new entry on it (exits would still go through)
+    expect(syncDeskInstruments(w.spot, [{ ...NEW, status: 'halted' }])).toBe(0);
+    const r = await w.spot.paper.place({ clientId: 'trd_Y-en-1', instrument: NEW.id, role: 'en', side: 'buy', type: 'market', qty: D(10), reduceOnly: false, closePosition: false });
+    expect(r.reason).toBe('INSTRUMENT_NOT_TRADING');
   });
 });

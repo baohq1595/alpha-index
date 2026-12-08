@@ -29,7 +29,7 @@ import { briefHtml, dueSlot, newsInputs, produceBrief, readChart, readNews, runA
 import { createApp, type FeedHealth } from './http.ts';
 import { testnetRunner } from './testnet-runs.ts';
 import { hyperliquidLive, liveExecution, runHyperliquidGuard, runLiveGuard, spotLiveExecution } from './live-desk.ts';
-import { deskVenues, isPerpKind, paperCapabilities, tradable, VENUE_KINDS, type VenueKind } from './desks.ts';
+import { deskVenues, isPerpKind, paperCapabilities, syncDeskInstruments, tradable, VENUE_KINDS, type VenueKind } from './desks.ts';
 import { RiskStateStore } from '@alpha/risk';
 import { SseHub } from './sse.ts';
 import { parseCommandText, webCommand, WebInbox } from './inbox.ts';
@@ -223,6 +223,12 @@ export function createRuntime(cfg: Config, deps: {
     market.upsertVenue(id, VENUE_KINDS[id] === 'hyperliquid' ? 'hyperliquid' : 'binance', {}, clock.now());
     const { added, statusChanged } = market.upsertInstruments(items, clock.now());
     if (added.length || statusChanged.length) log.info({ venue: id, added: added.length, statusChanged: statusChanged.length }, 'instruments updated');
+    // a running desk gets coins listed since startup (and status changes) without a restart (open item 12)
+    const desk = desks.get(id);
+    if (desk && (added.length || statusChanged.length)) {
+      const n = syncDeskInstruments(desk, items);
+      if (n) log.info({ venue: id, added: n }, 'desk instruments added');
+    }
     // the listing calendar the event-risk checks read (WP-15): listing dates and delisting notices
     const listings = recordListingEvents(market, { instruments: items, changed: statusChanged, now: clock.now(), source: `${id}.exchangeInfo` });
     if (listings.added) log.info({ venue: id, added: listings.added, delistNotices: listings.newDelistNotices.length }, 'listing events');

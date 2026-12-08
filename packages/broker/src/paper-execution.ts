@@ -86,6 +86,14 @@ export class PaperExecution implements VenueExecution, ModifiableExecution {
     for (const i of o.instruments ?? []) this.instruments.set(i.id, i);
   }
 
+  /**
+   * Instruments listed (or changed) after startup, from the exchange-info sync: new ones become tradable, a changed
+   * status replaces the old row (a halted coin refuses new entries). Other venues' instruments are ignored.
+   */
+  addInstruments(list: Instrument[]): void {
+    for (const i of list) if (i.venue === this.venue) this.instruments.set(i.id, i);
+  }
+
   // ---- VenueExecution ----
 
   async prepare(i: Instrument, leverage: number, margin: 'isolated' | 'cross'): Promise<void> {
