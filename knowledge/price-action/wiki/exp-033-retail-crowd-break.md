@@ -349,6 +349,8 @@ Context map of the research check `data/evaluation/edge-research/E033.json`: eve
 - E033 as registered is the version to keep. To judge it under the real risk engine it needs a family version
   (retail_ls with the 3-day break and the short side) and a runner backtest on the snapshot; E003's runner number was
   0.03 R below this kind of research replica, so expect less. Then its correlation with trend@1.1.0, then forward data.
+- Done: [E035](exp-035-retail-ls-1-1-runner.md) built it as retail_ls@1.1.0 (research status) and ran it under the risk
+  engine: +0.081 R a trade, Sharpe 1.13, CI above zero; it beat retail_ls@1.0.0 on the same snapshot.
 
 ## Related
 

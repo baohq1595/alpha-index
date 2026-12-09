@@ -292,3 +292,20 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E033 as a family version (retail_ls@1.1.0): z of the day before <= -1 and a close above the prior 3 days' high -> long; z >= +1 and a close below their low -> short; 3 ATR(20) stop, exit after 7 days; runner backtest with the paper desk's risk config
 - Family `retail_ls`, stage backtest, trials 0.
 - Page: `wiki/exp-035-retail-ls-1-1-runner.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E035 results recorded
+
+- Source: `data/research/backtests/retail_ls_1.1.0_2022-03-01_2026-12-04_2026-12-09T091540`.
+- net R 0.0808, halves 0.0888 / 0.0746, gate fail, edge vs placebo —.
+
+## [2026-12-09] experiment | E035 verdict: promising
+
+- Under the risk engine retail_ls@1.1.0 made +0.081 R a trade (CI +0.018 to +0.147), halves +0.098 / +0.068, Sharpe 1.13, and passed the pre-registered replacement test against retail_ls@1.0.0 on the same snapshot (+0.029 R, Sharpe 0.37); gate fails only on DSR (0.72, or 0.53 with the across-version variance, at N 27). The rule was found in-sample.
+- Update the Crypto notes / evidence of: `exp-033-retail-crowd-break`, `exp-003-retail-contrarian`, `trapped-traders`, then rebuild.
+
+## [2026-12-09] lint | E035 retail_ls@1.1.0 under the risk engine
+
+- retail_ls@1.1.0 built (research status), runner backtest on the research snapshot with a copy of the paper risk config.
+- Verdict: promising; replacement test against retail_ls@1.0.0 passed; gate fails on DSR only.
+- Updated: E003 Next (1.0.0 re-run under today's risk engine: +0.029 R, Sharpe 0.37), E033 Next, trapped-traders,
+  crypto-backtest-evidence §9, signal-builder-guide candidate A.

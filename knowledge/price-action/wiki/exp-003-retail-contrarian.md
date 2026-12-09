@@ -109,6 +109,10 @@ Measuring trapped traders from positioning data beat inferring them from candles
 - [E033](exp-033-retail-crowd-break.md): the same trigger with a 3-day price proof, plus the mirror short side, beat this
   family's entries in both halves under the same research engine (promising, in-sample). A candidate version, if the
   owner wants one tested under the risk engine.
+- **Re-run under today's risk engine** ([E035](exp-035-retail-ls-1-1-runner.md), same snapshot, the paper desk's risk
+  config v1, 2022-03 to 2026-12): 893 trades, +0.029 R a trade (CI −0.024 to +0.085), halves +0.079 / +0.001, Sharpe
+  0.37, 2025 −11.8 R and 2026 −3.9 R. The +0.045 R above came from a run with no risk-engine refusals; the heat cap
+  refused 1,275 of 4,973 signals here. retail_ls@1.1.0 made +0.081 R, Sharpe 1.13 on the same run setup.
 
 ## Related
 

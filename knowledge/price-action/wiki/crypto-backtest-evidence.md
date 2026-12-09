@@ -11,7 +11,7 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E034 (9 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E035 (9 Dec 2026)
 sources:
 - fg
 updated: '2026-12-09'
@@ -181,6 +181,14 @@ close above the prior 3 days' high (below their low); trade against retail for 7
 | [E033](exp-033-retail-crowd-break.md) retail crowd + 3-day break, both sides | 1,434 | +0.077 | +0.098 / +0.061 | +0.105 (+0.129 / +0.081), Sharpe 1.57, DSR 0.95 at N 26 |
 | E033 longs only | 721 | +0.109 | +0.155 / +0.073 | +0.146 (+0.183 / +0.100), Sharpe 1.25 |
 | [E034](exp-034-retail-crowd-quiet-shorts.md) + no shorts on high-volatility coins (not adopted) | 1,134 | +0.100 | +0.125 / +0.078 | +0.117, Sharpe 1.55 |
+
+**Under the risk engine** ([E035](exp-035-retail-ls-1-1-runner.md); same snapshot, the paper desk's risk config v1,
+perp_core coins with long/short data, 2022-03 to 2026-12):
+
+| Version | n | Net R (CI) | Halves | Sharpe | DSR at N 27 | Corr. with trend |
+|---|---|---|---|---|---|---|
+| retail_ls@1.0.0 (on paper) | 893 | +0.029 (−0.024 to +0.085) | +0.079 / +0.001 | 0.37 | 0.05 | 0.02 |
+| retail_ls@1.1.0 (research) | 705 | +0.081 (+0.018 to +0.147) | +0.098 / +0.068 | 1.13 | 0.72 (0.53 on 1.0.0's basis) | 0.33 |
 
 - The crowd carries it (a plain break has no second-half edge); the proof improves on the paper family's entries.
 - **Where it wins:** nearly every bucket. **Where it loses:** the washed-out market. Shorts carried 2025-26.

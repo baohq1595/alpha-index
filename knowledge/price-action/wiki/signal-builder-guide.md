@@ -105,7 +105,9 @@ funding extremes. One trial each.
   Done for the retail ratio itself (E033-E034): waiting for a close beyond the prior 3 days' extreme, both sides, made
   +0.077 R in both halves and beat retail_ls's own entries; +0.105 R and Sharpe 1.57 with portfolio limits
   ([E033](exp-033-retail-crowd-break.md), promising, in-sample; [crypto backtest evidence](crypto-backtest-evidence.md)
-  §9). The strongest candidate of the three; next is a family version under the risk engine.
+  §9). The strongest candidate of the three. Built as retail_ls@1.1.0 (research) and run under the risk engine
+  ([E035](exp-035-retail-ls-1-1-runner.md)): +0.081 R, Sharpe 1.13, CI above zero, against +0.029 R and Sharpe 0.37 for
+  retail_ls@1.0.0 on the same setup; gate fails on DSR only. Paper is the owner's call.
 
 **B. One fair test of the book's top layers (`ytc_lite`).** From fg §11.6, all numbers fixed before any run:
 structure on 1d, trade on 4h; 2-bar swings used 2 bars late; top 3-5 daily zones ranked by departure speed; swing
