@@ -19,4 +19,14 @@ Rules:
 - Signal and family work starts from the price action wiki (`knowledge/price-action/`, read its `CLAUDE.md`):
   check `wiki/rulebook.md` for what was already tested, register every new rule as an experiment, and file the
   result back into the wiki. The workflow is the `edge-research` skill (`.claude/skills/edge-research/SKILL.md`).
+- **Principles check at every stage (owner rule, 9 Dec 2026).** Any trading-signal work (brainstorming, a new family
+  or filter, radar scores, exit/thesis checks, implementation, backtests and paper reviews) is cross-checked against
+  the wiki's trading principles, and the answer says which pages it checked and where the idea agrees or conflicts:
+  - **Brainstorm:** cite the principle pages behind the idea (`six-principles-of-future-direction`,
+    `market-structure`, `strength-and-weakness`, `order-flow-and-urgency`, `effective-vs-ineffective-strategies`,
+    `crypto-adaptation`, `crypto-backtest-evidence`) and check `rulebook.md` for a past test of it.
+  - **Implementation:** stops, targets, sizing and entries follow `stop-placement`, `targets`, `entry-methods`,
+    `money-management` and `expectancy`, or the deviation is marked **our choice** with a reason.
+  - **Testing:** judge with costs, both halves and the trial ledger as the wiki requires; a result that contradicts
+    a principle page is either a new lesson filed into that page or a bug to find, never ignored.
 - Commits: one per WP, short one-line messages, no Co-Authored-By trailer.

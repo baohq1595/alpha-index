@@ -34,6 +34,10 @@ E="$PY knowledge/price-action/tools/edge.py"
 - **Read before building.** Every idea cites the wiki pages it came from (`--idea-from`). If the wiki says the idea
   was already tested (rulebook, `crypto-backtest-evidence`), do not test it again unless the change is real and
   named.
+- **Principles check at every stage** (owner rule, 9 Dec 2026; list of pages in the repo `CLAUDE.md`). Step 3
+  names the principle pages the hypothesis rests on and any it conflicts with; step 5 checks the family's stops,
+  targets, entries and sizing against them (deviations marked **our choice**); step 6 says whether the result agrees
+  with the principles, and step 7 files any contradiction into the page it contradicts.
 - **Pre-register, then look.** Write and commit the experiment page (rule, every number, half split) before any
   result exists. A changed number after seeing results is a new experiment and a new trial.
 - **Every trial counts.** Failed experiments stay in the rulebook. Its trial ledger is the N for the deflated Sharpe.
