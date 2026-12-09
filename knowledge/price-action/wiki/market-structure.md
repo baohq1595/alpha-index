@@ -2,13 +2,21 @@
 title: Market structure
 type: concept
 summary: Higher-timeframe S/R zones form a framework; price moves back and forth between them, and a break of one zone sends price to the next.
-chapter: "3"
-pages: "p.61-63, p.86-98"
-tags: [structure, support, resistance, framework, higher-timeframe, subjectivity]
+chapter: '3'
+pages: p.61-63, p.86-98
+tags:
+- structure
+- support
+- resistance
+- framework
+- higher-timeframe
+- subjectivity
 codability: proxy
-evidence: "Unranked levels fired too often and predicted nothing (fg §11.2, §11.3); a ranked-zone framework is untested"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: Unranked levels fired too often and predicted nothing (fg §11.2, §11.3); a ranked-zone framework is untested; a crowd-entry level from OI builds worked in-sample (E027)
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Market structure
@@ -106,6 +114,11 @@ room_down = (close[t] - below[0].upper) / ATR_ttf[t]
 - **Location alone did not route well.** Single-coin swing structure, used as the "situation" switch, did not help. Market breadth and open-position count did (fg §12.5). Structure may still matter for targets and room, which we have not tested.
 - **Framework timeframe.** For 4h trading use 1d zones; for 1d trading (where costs pushed us, fg §12.1) use 1w zones. See [multiple timeframe analysis](multiple-timeframe-analysis.md).
 - **No sessions.** His frameworks lean on session highs, lows and ranges (p.92-95). On crypto, the prior day and week extremes and the 00:00 UTC open are the nearest equivalents (our inference).
+- **A measured crowd can stand in for a swing level.** The OI-build trap used no swing zone: its level is the
+  extreme of the bars in which open interest built, where the crowd entered. It earned +0.058 R in both halves
+  ([E027](exp-027-oi-trap-no-washed-shorts.md)), more than the price-only breakout failure at swing levels (+0.02 R,
+  [E013](exp-013-setup-bof-range.md)). Our reading: a level is real when a known group is wrong beyond it; swings are one
+  proxy for that, positioning data another. In-sample; promising.
 
 ## Pitfalls
 

@@ -1,7 +1,7 @@
 ---
 title: E026 OI-build trap, level at the build's extreme
 type: experiment
-summary: 'Round 1 of E025: the trap springs only beyond the build''s extreme, where every position opened in the build is losing.'
+summary: Moving the trap level to the build's extreme (every new position under water) lifted the signal to +0.047 R (t 1.68), halves +0.070 / +0.026, +0.031 R with portfolio limits; shorts and volatility contraction win in both halves; found on the same data.
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - trapped-traders
 - round-1
 codability: proxy
-evidence: pending
+evidence: 'promising: net R 0.047348584823015884, halves 0.07018349026637685 / 0.025536831965711812'
 sources:
 - exp
 updated: '2026-12-09'
@@ -23,13 +23,30 @@ idea_from:
 - strength-and-weakness
 - exp-025-oi-build-trap
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: promising
 family: oi_trap
 trials: 5
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 960
+  net_r: 0.047348584823015884
+  gross_r: 0.06225504513022881
+  placebo_gross_r: 0.001455050724212343
+  edge_vs_placebo: 0.06079999440601647
+  cost_r: 0.014906460307212923
+  ci_lo: -0.014455781390048722
+  ci_hi: 0.11900754926828229
+  t: 1.682454980493912
+  first_half: 0.07018349026637685
+  second_half: 0.025536831965711812
+  split: '2024-06-07'
+  period: 2021-12-10 to 2026-12-04
+  advance: true
+  capped_n: 789
+  capped_net_r: 0.0306
+  capped_dsr: 0.19
+run: data/evaluation/edge-research/E026.json
 contexts:
 - name: side
   col: side
@@ -43,6 +60,27 @@ contexts:
   labels:
   - contraction
   - expansion
+context_map:
+  side=long:
+    n: 411
+    h1: 0.1086
+    h2: -0.0179
+    status: mixed
+  side=short:
+    n: 549
+    h1: 0.0409
+    h2: 0.0575
+    status: wins in both halves
+  volatility regime (BB width percentile)=contraction:
+    n: 572
+    h1: 0.1023
+    h2: 0.0609
+    status: wins in both halves
+  volatility regime (BB width percentile)=expansion:
+    n: 356
+    h1: 0.0156
+    h2: -0.0364
+    status: mixed
 ---
 
 # E026 OI-build trap, level at the build's extreme
@@ -88,18 +126,46 @@ portfolio replica next to the relaxed result.
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-12-10 to 2026-12-04, result file `data/evaluation/edge-research/E026.json`.
+
+- Signals 960; gross R +0.062 vs placebo +0.001: edge before costs +0.061 R.
+- Costs 0.015 R; net R +0.047 (t 1.68); 95% CI -0.014 to +0.119.
+- Halves (split 2024-06-07): net +0.070 / +0.026; edge vs placebo +0.092 / +0.033.
+- Advance to a family backtest: **yes** (n >= 100, net R > 0 in both halves, edge vs placebo > 0 in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 789, net +0.031 (halves +0.041 / +0.023), annual Sharpe 0.48, DSR 0.190 at N 27. Without limits: annual Sharpe 0.69, DSR 0.356.
 <!-- results:end -->
+
+## Context map
+
+<!-- context:start -->
+Context map of the research check `data/evaluation/edge-research/E026.json`: every signal traded (no portfolio caps), 960 trades, halves split 2024-06-07. Buckets were fixed at registration; a bucket counts only with n >= 50 and the same sign in both halves. 4 buckets tested, each a trial.
+
+| Context | Bucket | n (h1 / h2) | Net R | Net R h1 / h2 | Gross R | t | Status |
+|---|---|---|---|---|---|---|---|
+| side | long | 411 (203 / 208) | +0.045 | +0.109 / -0.018 | +0.064 | 0.75 | mixed |
+| side | short | 549 (266 / 283) | +0.049 | +0.041 / +0.057 | +0.061 | 2.37 | wins in both halves |
+| volatility regime (BB width percentile) | contraction | 572 (291 / 281) | +0.082 | +0.102 / +0.061 | +0.099 | 1.85 | wins in both halves |
+| volatility regime (BB width percentile) | expansion | 356 (165 / 191) | -0.012 | +0.016 / -0.036 | -0.000 | -0.49 | mixed |
+| volatility regime (BB width percentile) | missing | 32 (13 / 19) | +0.092 | +0.044 / +0.125 | +0.104 | 1.22 | not tested (missing data) |
+<!-- context:end -->
 
 ## Verdict
 
-Pending.
+**promising.** Moving the trap level to the build's extreme (every new position under water) lifted the signal to +0.047 R (t 1.68), halves +0.070 / +0.026, +0.031 R with portfolio limits; shorts and volatility contraction win in both halves; found on the same data.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **"Wrong" means beyond the extreme of their entries, as the book says.** Same signals, only the level moved from the
+  build's starting close to the build bars' extreme: net R went from +0.004 to +0.047, gross edge over the placebo from
+  +0.017 to +0.061 R, and the expansion bucket stopped losing in both halves (+0.016 / −0.036, mixed). A crowd that is
+  only partly under water does not have to exit.
+- Registered map (side, volatility regime): shorts win in both halves (+0.041 / +0.057, t 2.37); longs are mixed
+  (+0.109 / −0.018); contraction wins (+0.102 / +0.061), expansion mixed.
+- Pages updated: [trapped traders](trapped-traders.md), [strength and weakness](strength-and-weakness.md).
 
 ## Next
+
+- Round 2: [E027](exp-027-oi-trap-no-washed-shorts.md).
 
 ## Related
 

@@ -2,13 +2,22 @@
 title: Strength and weakness
 type: concept
 summary: How to read which side is winning from momentum, projection, depth, climactic moves and failure to continue, always relative to recent swings.
-chapter: "3"
-pages: "p.120-151"
-tags: [concept, trend, momentum, projection, depth, climax, analysis]
+chapter: '3'
+pages: p.120-151
+tags:
+- concept
+- trend
+- momentum
+- projection
+- depth
+- climax
+- analysis
 codability: proxy
-evidence: "Market breadth as a filter: crowded longs (E002) and washed-out shorts (E024) both lose; untested as standalone features; mechanical pb and tst that lean on 'weak pullback / weak approach' lose on daily alts (fg §12.3)"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: 'Market breadth as a filter: crowded longs (E002) and washed-out shorts (E024, E027) lose; a full failure to continue after an OI build beats a partial one (E025 vs E026); mechanical pb and tst lose on daily alts (fg §12.3)'
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Strength and weakness
@@ -140,6 +149,10 @@ Lookahead traps:
 - Market-wide weakness works as a filter on both sides. Longs fail when more than 60% of coins are above their EMA
   200 (the crowded gate, [E002](exp-002-crowded-gate.md)); shorts fail when fewer than 5% are
   ([E024](exp-024-washed-out-shorts.md): −0.234 R a trade, both halves negative; promising, found on the same data).
+- **A full failure to continue beats a partial one.** A short build that price fully retraces (close above the
+  build bars' highest high) made +0.047 R; one that only gets back to its starting close made +0.004 R
+  ([E026](exp-026-oi-trap-build-extreme.md), [E025](exp-025-oi-build-trap.md)). In volatility expansion the partial
+  version lost in both halves (−0.031 / −0.035 R): a strong, volatile leg that pauses is not a failure.
 
 ## Pitfalls
 

@@ -1,7 +1,7 @@
 ---
 title: E025 Trapped crowd after an open-interest build that fails
 type: experiment
-summary: 'Registered 2026-12-09: positions opened during a 3-day open-interest build are trapped once price closes back beyond where the build started; fade them on 1d, judged context by context.'
+summary: 'Fading a failed 3-day OI build at the build''s starting close earns about zero: +0.004 R (t 0.29), halves +0.002 / +0.006, and with portfolio limits the halves flip (-0.002 / +0.009); it loses in volatility expansion, thin coins and washed-out markets.'
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - trapped-traders
 - context-map
 codability: proxy
-evidence: pending
+evidence: 'inconclusive: net R 0.004281846790291046, halves 0.0022521970217457793 / 0.00615083826581163'
 sources:
 - exp
 updated: '2026-12-09'
@@ -26,13 +26,30 @@ idea_from:
 - crypto-adaptation
 - crypto-backtest-evidence
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: inconclusive
 family: oi_trap
 trials: 22
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 1456
+  net_r: 0.004281846790291046
+  gross_r: 0.017406978570523104
+  placebo_gross_r: 0.00022812798838382783
+  edge_vs_placebo: 0.017178850582139277
+  cost_r: 0.013125131780232049
+  ci_lo: -0.03533986944692663
+  ci_hi: 0.04425719864538108
+  t: 0.29316287292314197
+  first_half: 0.0022521970217457793
+  second_half: 0.00615083826581163
+  split: '2024-06-06'
+  period: 2021-12-08 to 2026-12-04
+  advance: true
+  capped_n: 1071
+  capped_net_r: 0.0036
+  capped_dsr: 0.042
+run: data/evaluation/edge-research/E025.json
 contexts:
 - name: side
   col: side
@@ -91,6 +108,112 @@ contexts:
   labels:
   - under_1y
   - over_1y
+context_map:
+  side=long:
+    n: 592
+    h1: 0.0104
+    h2: -0.0241
+    status: mixed
+  side=short:
+    n: 864
+    h1: -0.0034
+    h2: 0.0268
+    status: mixed
+  breadth200=washed_out:
+    n: 115
+    h1: -0.0634
+    h2: -0.2928
+    status: loses in both halves
+  breadth200=middle:
+    n: 1067
+    h1: 0.0361
+    h2: 0.0069
+    status: wins in both halves
+  breadth200=crowded:
+    n: 274
+    h1: -0.0723
+    h2: 0.0357
+    status: mixed
+  coin ATR percentile (180 d)=low:
+    n: 884
+    h1: 0.0183
+    h2: 0.0073
+    status: wins in both halves
+  coin ATR percentile (180 d)=high:
+    n: 526
+    h1: -0.0224
+    h2: -0.005
+    status: loses in both halves
+  volatility regime (BB width percentile)=contraction:
+    n: 821
+    h1: 0.0286
+    h2: 0.0302
+    status: wins in both halves
+  volatility regime (BB width percentile)=expansion:
+    n: 588
+    h1: -0.0314
+    h2: -0.0347
+    status: loses in both halves
+  daily swing trend vs trade side=with:
+    n: 306
+    h1: -0.0362
+    h2: 0.0777
+    status: mixed
+  daily swing trend vs trade side=against:
+    n: 516
+    h1: -0.0565
+    h2: 0.0201
+    status: mixed
+  daily swing trend vs trade side=range:
+    n: 634
+    h1: 0.0677
+    h2: -0.0397
+    status: mixed
+  trapped side pays the most funding=yes:
+    n: 460
+    h1: 0.0111
+    h2: 0.0207
+    status: wins in both halves
+  trapped side pays the most funding=no:
+    n: 977
+    h1: -0.002
+    h2: -0.0067
+    status: loses in both halves
+  retail long/short z vs trade side=with_trapped:
+    n: 329
+    h1: 0.0296
+    h2: 0.0215
+    status: wins in both halves
+  retail long/short z vs trade side=neutral:
+    n: 788
+    h1: -0.006
+    h2: 0.0046
+    status: mixed
+  retail long/short z vs trade side=with_us:
+    n: 203
+    h1: -0.0452
+    h2: -0.0207
+    status: loses in both halves
+  size band (30 d quote volume rank)=top10:
+    n: 678
+    h1: 0.0469
+    h2: 0.0241
+    status: wins in both halves
+  size band (30 d quote volume rank)=rest:
+    n: 773
+    h1: -0.0517
+    h2: -0.0069
+    status: loses in both halves
+  listing age=under_1y:
+    n: 79
+    h1: -0.0067
+    h2: -0.0358
+    status: loses in both halves
+  listing age=over_1y:
+    n: 1377
+    h1: 0.0028
+    h2: 0.0082
+    status: wins in both halves
 ---
 
 # E025 Trapped crowd after an open-interest build that fails
@@ -198,18 +321,79 @@ experiment.
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-12-08 to 2026-12-04, result file `data/evaluation/edge-research/E025.json`.
+
+- Signals 1456; gross R +0.017 vs placebo +0.000: edge before costs +0.017 R.
+- Costs 0.013 R; net R +0.004 (t 0.29); 95% CI -0.035 to +0.044.
+- Halves (split 2024-06-06): net +0.002 / +0.006; edge vs placebo +0.028 / +0.009.
+- Advance to a family backtest: **yes** (n >= 100, net R > 0 in both halves, edge vs placebo > 0 in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 1071, net +0.004 (halves -0.002 / +0.009), annual Sharpe 0.09, DSR 0.042 at N 22. Without limits: annual Sharpe 0.10, DSR 0.043.
 <!-- results:end -->
+
+## Context map
+
+<!-- context:start -->
+Context map of the research check `data/evaluation/edge-research/E025.json`: every signal traded (no portfolio caps), 1456 trades, halves split 2024-06-06. Buckets were fixed at registration; a bucket counts only with n >= 50 and the same sign in both halves. 21 buckets tested, each a trial.
+
+| Context | Bucket | n (h1 / h2) | Net R | Net R h1 / h2 | Gross R | t | Status |
+|---|---|---|---|---|---|---|---|
+| side | long | 592 (284 / 308) | -0.008 | +0.010 / -0.024 | +0.010 | -0.29 | mixed |
+| side | short | 864 (414 / 450) | +0.012 | -0.003 / +0.027 | +0.022 | 0.72 | mixed |
+| breadth200 | washed_out | 115 (99 / 16) | -0.095 | -0.063 / -0.293 | -0.087 | -1.98 | loses in both halves |
+| breadth200 | middle | 1067 (472 / 595) | +0.020 | +0.036 / +0.007 | +0.034 | 1.17 | wins in both halves |
+| breadth200 | crowded | 274 (127 / 147) | -0.014 | -0.072 / +0.036 | -0.004 | -0.41 | mixed |
+| coin ATR percentile (180 d) | low | 884 (442 / 442) | +0.013 | +0.018 / +0.007 | +0.028 | 0.66 | wins in both halves |
+| coin ATR percentile (180 d) | high | 526 (236 / 290) | -0.013 | -0.022 / -0.005 | -0.003 | -0.56 | loses in both halves |
+| coin ATR percentile (180 d) | missing | 46 (20 / 26) | +0.037 | -0.060 / +0.111 | +0.046 | 0.56 | not tested (missing data) |
+| volatility regime (BB width percentile) | contraction | 821 (402 / 419) | +0.029 | +0.029 / +0.030 | +0.044 | 1.38 | wins in both halves |
+| volatility regime (BB width percentile) | expansion | 588 (275 / 313) | -0.033 | -0.031 / -0.035 | -0.022 | -1.66 | loses in both halves |
+| volatility regime (BB width percentile) | missing | 47 (21 / 26) | +0.034 | -0.061 / +0.111 | +0.044 | 0.53 | not tested (missing data) |
+| daily swing trend vs trade side | with | 306 (149 / 157) | +0.022 | -0.036 / +0.078 | +0.034 | 0.64 | mixed |
+| daily swing trend vs trade side | against | 516 (243 / 273) | -0.016 | -0.057 / +0.020 | -0.003 | -0.69 | mixed |
+| daily swing trend vs trade side | range | 634 (306 / 328) | +0.012 | +0.068 / -0.040 | +0.026 | 0.54 | mixed |
+| trapped side pays the most funding | yes | 460 (225 / 235) | +0.016 | +0.011 / +0.021 | +0.026 | 0.57 | wins in both halves |
+| trapped side pays the most funding | no | 977 (473 / 504) | -0.004 | -0.002 / -0.007 | +0.010 | -0.26 | loses in both halves |
+| trapped side pays the most funding | missing | 19 (0 / 19) | +0.166 | — / +0.166 | +0.186 | 1.74 | not tested (missing data) |
+| retail long/short z vs trade side | with_trapped | 329 (128 / 201) | +0.025 | +0.030 / +0.021 | +0.035 | 0.84 | wins in both halves |
+| retail long/short z vs trade side | neutral | 788 (353 / 435) | -0.000 | -0.006 / +0.005 | +0.013 | -0.01 | mixed |
+| retail long/short z vs trade side | with_us | 203 (92 / 111) | -0.032 | -0.045 / -0.021 | -0.014 | -0.73 | loses in both halves |
+| retail long/short z vs trade side | missing | 136 (125 / 11) | +0.035 | +0.033 / +0.060 | +0.047 | 0.79 | not tested (missing data) |
+| size band (30 d quote volume rank) | top10 | 678 (382 / 296) | +0.037 | +0.047 / +0.024 | +0.049 | 1.69 | wins in both halves |
+| size band (30 d quote volume rank) | rest | 773 (313 / 460) | -0.025 | -0.052 / -0.007 | -0.011 | -1.27 | loses in both halves |
+| size band (30 d quote volume rank) | missing | 5 (3 / 2) | +0.113 | -0.054 / +0.364 | +0.126 | 0.74 | not tested (missing data) |
+| listing age | under_1y | 79 (43 / 36) | -0.020 | -0.007 / -0.036 | -0.014 | -0.40 | loses in both halves |
+| listing age | over_1y | 1377 (655 / 722) | +0.006 | +0.003 / +0.008 | +0.019 | 0.37 | wins in both halves |
+<!-- context:end -->
 
 ## Verdict
 
-Pending.
+**inconclusive.** Fading a failed 3-day OI build at the build's starting close earns about zero: +0.004 R (t 0.29), halves +0.002 / +0.006, and with portfolio limits the halves flip (-0.002 / +0.009); it loses in volatility expansion, thin coins and washed-out markets.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **Measured crowd, wrong level.** A failed OI build is not a trap when the level is the build's starting close: +0.004 R,
+  t 0.29. In volatile builds that close sits inside the range where the crowd entered, so many of them are still in
+  profit. Round 1 ([E026](exp-026-oi-trap-build-extreme.md)) moved the level to the build's extreme and the edge appeared.
+- **The context map (21 buckets, fixed at registration, n >= 50, same sign in both halves).** Wins in both halves:
+  volatility contraction (+0.029 / +0.030), the 10 most liquid coins (+0.047 / +0.024), retail leaning with the trapped
+  side (+0.030 / +0.021), the trapped side paying the most funding (+0.011 / +0.021), breadth 0.05-0.60. Loses in both
+  halves: volatility expansion (−0.031 / −0.035), thinner coins (−0.052 / −0.007), retail leaning our way, washed-out
+  market (−0.063 / −0.293, only 16 trades in the second half), coins under a year old (too few). Every effect is under
+  0.05 R and t < 2: on this rule no context makes money worth trading.
+- The mechanism-consistent buckets point the right way: more measured crowding on the trapped side (retail z, funding)
+  helps a little; a crowd on our side hurts.
+- Pages updated: [trapped traders](trapped-traders.md), [order flow and urgency](order-flow-and-urgency.md),
+  [six principles](six-principles-of-future-direction.md), [strength and weakness](strength-and-weakness.md),
+  [crypto adaptation](crypto-adaptation.md), [crypto backtest evidence](crypto-backtest-evidence.md),
+  [market structure](market-structure.md), [signal builder guide](signal-builder-guide.md).
 
 ## Next
+
+- Improvement loop (stopped after round 3): [E026](exp-026-oi-trap-build-extreme.md) level at the build's extreme
+  (promising), [E027](exp-027-oi-trap-no-washed-shorts.md) no washed-out shorts (promising, the best version),
+  [E028](exp-028-oi-trap-no-young-longs.md) no young-coin longs (inconclusive, not adopted).
+- Stopped because round 3 failed its own test, the next candidate (shorts only) is already known to fail a drop test
+  (E027's longs made +0.106 R in the first half), and the `oi_trap` line reached 29 trials.
 
 ## Related
 

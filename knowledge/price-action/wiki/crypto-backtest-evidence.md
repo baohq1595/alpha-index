@@ -2,13 +2,19 @@
 title: Crypto backtest evidence
 type: synthesis
 summary: What our backtests on Binance perps measured for each price-action idea (candles, the five setups, routing, limit entries, crowding, positioning), with the numbers and where they live.
-chapter: ""
-pages: "n/a"
-tags: [evidence, backtest, crypto, setups, candles]
+chapter: ''
+pages: n/a
+tags:
+- evidence
+- backtest
+- crypto
+- setups
+- candles
 codability: n/a
-evidence: "fg §5, §6, §11-15 (7 Dec 2026)"
-sources: [fg]
-updated: 2026-12-09
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E028 (9 Dec 2026)
+sources:
+- fg
+updated: '2026-12-09'
 ---
 
 # Crypto backtest evidence
@@ -126,16 +132,35 @@ trapped traders, not breakouts (see [wholesale vs retail entries](wholesale-vs-r
 - **Exits are not the lever:** twelve stop, trail, target, breakeven and time-stop variants moved trend's Sharpe by
   at most +0.05 (fg §1).
 
+## 7. A measured crowd that fails: the OI-build trap (E025-E028)
+
+Signal: a 3-day open-interest build of 5%+ on a top-30 coin, then a daily close back beyond the build within 3 days;
+fade the crowd that built (7-day hold, 3 ATR stop). 1d bars, 2021-12 to 2026-12, research replica of the runner.
+
+| Version | n | Net R | Halves | With portfolio limits (K 4, 6 a day) |
+|---|---|---|---|---|
+| [E025](exp-025-oi-build-trap.md) level = build's starting close | 1,456 | +0.004 | +0.002 / +0.006 | +0.004 (−0.002 / +0.009) |
+| [E026](exp-026-oi-trap-build-extreme.md) level = build's extreme | 960 | +0.047 | +0.070 / +0.026 | +0.031 (+0.041 / +0.023) |
+| [E027](exp-027-oi-trap-no-washed-shorts.md) + no shorts when breadth200 < 0.05 | 918 | +0.058 | +0.084 / +0.034 | +0.042 (+0.054 / +0.035), DSR 0.31 at N 28 |
+| [E028](exp-028-oi-trap-no-young-longs.md) + no longs on coins < 730 days (not adopted) | 849 | +0.072 | +0.103 / +0.045 | failed its drop test |
+
+- **Where it wins:** shorts (fading failed long builds, +0.063 / +0.074 R, t 3.2), volatility contraction, the most
+  liquid coins. **Where it loses:** volatility expansion, washed-out markets for shorts, thin coins (E025 map).
+- The trap must put the whole crowd under water: the level change alone moved gross edge over the placebo from
+  +0.017 to +0.061 R.
+- Costs were 0.013-0.015 R a trade on 1d. All in-sample: promising at best.
+
 ## What this means for a signal builder
 
 - Do not build another candle-shape family. The information is not there on 4h/1d.
 - Spend parameters on context the strategy does not already have: breadth, open positions, positioning, funding.
+- Positioning works as a trigger only with a price that makes the crowd wrong: the OI-build trap (§7).
 - If you test the book again, test its top layers (ranked zones, swing trend, strength into the zone, the R:R skip
   rule) as one pre-registered family; see [signal builder guide](signal-builder-guide.md).
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E023).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E028).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

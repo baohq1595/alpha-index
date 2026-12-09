@@ -2,13 +2,21 @@
 title: Trapped traders
 type: concept
 summary: The book's edge - find where a group of traders will be proven wrong and enter at or before the point where their stress-driven exits begin.
-chapter: "2, 4"
-pages: "p.40-43, p.47-49, p.57-59, p.69-70, p.218-224, p.275, p.298, p.607, p.611"
-tags: [concept, edge, foundations, trapped-traders, stops, contrarian]
+chapter: 2, 4
+pages: p.40-43, p.47-49, p.57-59, p.69-70, p.218-224, p.275, p.298, p.607, p.611
+tags:
+- concept
+- edge
+- foundations
+- trapped-traders
+- stops
+- contrarian
 codability: proxy
-evidence: "Washed-out shorts lose −0.23 R, filter promising (E024); not tested directly as a setup; BOF in ranges +0.02 R both periods, t<1 (fg §12.3); retail-short positioning +0.07 R, faded 2025-26 (fg §14.4)"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: 'OI-build trap promising: +0.058 R, halves +0.084 / +0.034, past the build''s extreme, no washed-out shorts (E026, E027); washed-out shorts lose on two signals (E024, E027); BOF in ranges +0.02 R, t<1 (fg §12.3); retail-short positioning +0.07 R, faded 2025-26 (fg §14.4)'
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Trapped traders
@@ -103,6 +111,17 @@ Our design, not the book's. Every number below is **our choice** unless a page i
   their EMA 200, trend shorts lost −0.234 R a trade (n 192, −0.137 / −0.370 R by half). Dropping them lifted trend from
   +0.166 to +0.211 R in both halves. Found on the same data; promising ([E024](exp-024-washed-out-shorts.md)).
 - **Liquidations are forced exits.** On leveraged perps the exchange closes losers for them, so the "stress point" can be a liquidation price, not a stop. Our inference; untested.
+- **Measured with open interest, a failed crowd works only past the extreme of its entries.** Fading a 3-day OI build
+  of 5%+ once price closes back beyond where the build *started* earned +0.004 R (t 0.29,
+  [E025](exp-025-oi-build-trap.md)); requiring a close beyond the build's *extreme*, where every new position is losing,
+  earned +0.047 R ([E026](exp-026-oi-trap-build-extreme.md)), and +0.058 R (t 1.98, halves +0.084 / +0.034) without
+  shorts in a washed-out market ([E027](exp-027-oi-trap-no-washed-shorts.md)). The book's "beyond the extreme of
+  their entry" is the part that carries the edge. In-sample; promising.
+- **Fading trapped longs works better than fading trapped shorts.** In E027 the shorts (fading a failed long build)
+  made +0.063 / +0.074 R (t 3.2); the longs were mixed (+0.106 / −0.018). Our inference: part of a short build is
+  hedgers and basis traders, who are not stopped out by a reclaim; long builds are mostly leveraged and get forced out.
+- **The washed-out short trap is general.** Shorts opened when breadth200 < 0.05 lost on a second, unrelated signal
+  (−0.111 / −0.254 R, E027), as they did on trend breakouts (E024).
 
 ## Pitfalls
 

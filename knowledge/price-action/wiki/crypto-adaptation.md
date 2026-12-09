@@ -2,13 +2,20 @@
 title: Crypto adaptation
 type: guide
 summary: What breaks when the method moves from 3-minute FX futures to 4h/1d crypto perps (timeframes, costs, scratches, funding, 24/7 sessions, correlation, lag), and the fix for each.
-chapter: "6, 7"
-pages: "p.452-477, p.479-488"
-tags: [crypto, costs, timeframes, funding, correlation]
+chapter: 6, 7
+pages: p.452-477, p.479-488
+tags:
+- crypto
+- costs
+- timeframes
+- funding
+- correlation
 codability: n/a
-evidence: "Costs by timeframe and the daily choice: fg §12.1; correlation and heat cap: fg §1, §5"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: 'Costs by timeframe and the daily choice: fg §12.1; correlation and heat cap: fg §1, §5; listing age untested as a rule (E028)'
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Crypto adaptation
@@ -49,6 +56,12 @@ attached to it has to be re-derived.**
   each is a free parameter.
 - Pullback depth norms: he says 65-75% pullbacks were normal in volatile trends; daily alts pull back further than
   a stop "just under the pullback" allows (fg §12.3).
+- Listing age: young tokens carry unlock and vesting supply, a context FX futures never had. In the OI-build trap,
+  longs on coins listed under about two years lost inside the sequence but did not lose in both halves when traded
+  alone, so no filter was adopted ([E028](exp-028-oi-trap-no-young-longs.md)). Any cut is a free parameter.
+- Open-interest history lives outside market.db: the archive behind fg §14 and E025-E028 is `data/raw/binance_metrics`
+  → `data/evaluation/family-gate-2026-12/oi_daily.parquet`; the desk's `open_interest` table starts 2026-12-04. A
+  family built on OI needs that history loaded first.
 
 ## What does not change
 

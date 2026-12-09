@@ -1,7 +1,7 @@
 ---
 title: E027 OI-build trap, no shorts in a washed-out market
 type: experiment
-summary: 'Round 2 of E025: E026 without shorts when breadth200 < 0.05, the washed-out-market rule from E024 applied to the OI-build trap.'
+summary: Dropping shorts when breadth200 < 0.05 removed 52 trades that lost -0.111 / -0.254 R and lifted the trap to +0.058 R (t 1.98), halves +0.084 / +0.034, +0.042 R and DSR 0.31 with portfolio limits; E024's washed-out rule holds on a second signal, in-sample.
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - breadth
 - round-2
 codability: codable
-evidence: pending
+evidence: 'promising: net R 0.057949960413522204, halves 0.08372171558851445 / 0.03412324336494448'
 sources:
 - exp
 updated: '2026-12-09'
@@ -23,13 +23,33 @@ idea_from:
 - exp-024-washed-out-shorts
 - exp-026-oi-trap-build-extreme
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: promising
 family: oi_trap
 trials: 1
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 918
+  net_r: 0.057949960413522204
+  gross_r: 0.07299201300998971
+  placebo_gross_r: 0.010094351239830893
+  edge_vs_placebo: 0.06289766177015882
+  cost_r: 0.015042052596467499
+  ci_lo: -0.005846743674816244
+  ci_hi: 0.1320307935157944
+  t: 1.9837278472874957
+  first_half: 0.08372171558851445
+  second_half: 0.03412324336494448
+  split: '2024-06-07'
+  period: 2021-12-10 to 2026-12-04
+  advance: true
+  base_net_r: 0.047348584823015884
+  dropped_n: 52
+  dropped_net_r: -0.1523382562952205
+  capped_n: 749
+  capped_net_r: 0.0424
+  capped_dsr: 0.31
+run: data/evaluation/edge-research/E027.json
 ---
 
 # E027 OI-build trap, no shorts in a washed-out market
@@ -71,18 +91,37 @@ map for this round (it would add trials); the kept set gets the capped portfolio
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-12-10 to 2026-12-04, result file `data/evaluation/edge-research/E027.json`.
+
+- Filter check. Without the filter: net +0.047 (halves +0.070 / +0.026). Dropped signals traded alone: n 52, net -0.152 (t -2.61; halves -0.111 / -0.254). The lines below are the kept signals.
+- Signals 918; gross R +0.073 vs placebo +0.010: edge before costs +0.063 R.
+- Costs 0.015 R; net R +0.058 (t 1.98); 95% CI -0.006 to +0.132.
+- Halves (split 2024-06-07): net +0.084 / +0.034; edge vs placebo +0.093 / +0.036.
+- Advance to a family backtest: **yes** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 749, net +0.042 (halves +0.054 / +0.035), annual Sharpe 0.63, DSR 0.310 at N 28. Without limits: annual Sharpe 0.81, DSR 0.469.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**promising.** Dropping shorts when breadth200 < 0.05 removed 52 trades that lost -0.111 / -0.254 R and lifted the trap to +0.058 R (t 1.98), halves +0.084 / +0.034, +0.042 R and DSR 0.31 with portfolio limits; E024's washed-out rule holds on a second signal, in-sample.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **E024's washed-out rule holds on a second, independent signal.** Shorts opened when breadth200 < 0.05 lost again
+  (−0.111 / −0.254 R, n 52) here, on a positioning signal with a 7-day hold rather than a trend breakout. When almost
+  every coin is below its EMA 200, the shorts are the crowded, late side whatever the entry reason.
+- Best version of the OI-build trap: +0.058 R (t 1.98, CI −0.006 to +0.132), halves +0.084 / +0.034; with portfolio
+  limits +0.042 R, halves +0.054 / +0.035, Sharpe 0.63, DSR 0.31 at N 28. Shorts carry it (+0.063 / +0.074, t 3.2);
+  longs are mixed (+0.106 / −0.018).
+- Pages updated: [trapped traders](trapped-traders.md), [crypto backtest evidence](crypto-backtest-evidence.md),
+  [E024](exp-024-washed-out-shorts.md) (Next).
 
 ## Next
+
+- Round 3: [E028](exp-028-oi-trap-no-young-longs.md) (not adopted).
+- Not a family yet. A runner backtest needs the OI archive in market.db (the `open_interest` table starts 2026-12-04)
+  and the 3-day OI change as a worker feature. Forward evidence, for example shadow-logging the signal on paper, is
+  the owner's call.
 
 ## Related
 

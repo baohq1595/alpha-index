@@ -131,3 +131,38 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E027, but no new LONG on a coin listed on Binance USD-M perps less than 730 days before the signal
 - Family `oi_trap`, stage research, trials 1.
 - Page: `wiki/exp-028-oi-trap-no-young-longs.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E028 results recorded
+
+- Source: `data/evaluation/edge-research/E028.json`.
+- net R 0.07202309696096396, halves 0.10289470224591912 / 0.04490799231908963, gate —, edge vs placebo 0.08209823509988191.
+
+## [2026-12-09] experiment | E025 verdict: inconclusive
+
+- Fading a failed 3-day OI build at the build's starting close earns about zero: +0.004 R (t 0.29), halves +0.002 / +0.006, and with portfolio limits the halves flip (-0.002 / +0.009); it loses in volatility expansion, thin coins and washed-out markets.
+- Update the Crypto notes / evidence of: `trapped-traders`, `order-flow-and-urgency`, `six-principles-of-future-direction`, `strength-and-weakness`, `crypto-adaptation`, `crypto-backtest-evidence`, then rebuild.
+
+## [2026-12-09] experiment | E026 verdict: promising
+
+- Moving the trap level to the build's extreme (every new position under water) lifted the signal to +0.047 R (t 1.68), halves +0.070 / +0.026, +0.031 R with portfolio limits; shorts and volatility contraction win in both halves; found on the same data.
+- Update the Crypto notes / evidence of: `trapped-traders`, `strength-and-weakness`, `exp-025-oi-build-trap`, then rebuild.
+
+## [2026-12-09] experiment | E027 verdict: promising
+
+- Dropping shorts when breadth200 < 0.05 removed 52 trades that lost -0.111 / -0.254 R and lifted the trap to +0.058 R (t 1.98), halves +0.084 / +0.034, +0.042 R and DSR 0.31 with portfolio limits; E024's washed-out rule holds on a second signal, in-sample.
+- Update the Crypto notes / evidence of: `trapped-traders`, `exp-024-washed-out-shorts`, `exp-026-oi-trap-build-extreme`, then rebuild.
+
+## [2026-12-09] experiment | E028 verdict: inconclusive
+
+- No longs on coins listed under 730 days failed its pre-registered test: the dropped longs traded alone made +0.006 / -0.065 R, so the kept set's rise to +0.072 R came from freed slots, not removed losers; not adopted.
+- Update the Crypto notes / evidence of: `trapped-traders`, `crypto-adaptation`, `exp-027-oi-trap-no-washed-shorts`, then rebuild.
+
+## [2026-12-09] lint | E025-E028 OI-build trap filed into the wiki
+
+- Verdicts: E025 inconclusive, E026 promising, E027 promising (best version), E028 inconclusive (not adopted).
+- Crypto notes and evidence updated: trapped-traders, order-flow-and-urgency, six-principles-of-future-direction,
+  strength-and-weakness, crypto-adaptation, market-structure; crypto-backtest-evidence §7; signal-builder-guide
+  candidate A; E024 Next (replicated on a second signal).
+- New tooling: `edge.py context` (pre-registered context map, n >= 50, same sign in both halves) and `edge.py attribute`
+  on research checks; research reads the snapshot via ALPHA_MARKET_DB.
+- `build.py --check`: 73 pages, 0 errors, 0 warnings.

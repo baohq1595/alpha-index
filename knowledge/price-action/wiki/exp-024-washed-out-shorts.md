@@ -115,6 +115,9 @@ Research check (`edgecheck`), 2021-03-07 to 2026-12-04, result file `data/evalua
    only proof: the cut was chosen on this data.
 3. Untested sibling: the same breadth cut for the retail_ls longs (do they fail when the market is washed out, or is
    that where they work best?).
+- Replicated on a second signal: the OI-build trap's shorts opened when breadth200 < 0.05 lost −0.111 / −0.254 R
+  (n 52); dropping them passed the same filter test ([E027](exp-027-oi-trap-no-washed-shorts.md)). Still in-sample
+  data for both, but two unrelated entry rules now agree.
 
 ## Related
 

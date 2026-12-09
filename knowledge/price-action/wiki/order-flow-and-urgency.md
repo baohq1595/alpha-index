@@ -2,13 +2,20 @@
 title: Order flow and urgency
 type: concept
 summary: Price is two traders agreeing; it moves when one side needs to trade more urgently than the other, and a market is traders making decisions, not the chart.
-chapter: "2"
-pages: "p.23-46, p.69-70, p.606"
-tags: [concept, foundations, order-flow, supply-demand, sentiment]
+chapter: '2'
+pages: p.23-46, p.69-70, p.606
+tags:
+- concept
+- foundations
+- order-flow
+- supply-demand
+- sentiment
 codability: proxy
-evidence: "Partly tested via positioning data: taker buy/sell ratio mixed, retail long/short ratio informative (fg §14.3)"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: 'Positioning informative: retail long/short ratio (fg §14.3); OI build plus a close beyond the build''s extreme +0.058 R in both halves (E027); taker ratio mixed, OI change alone and funding alone no edge (fg §14.1, §14.3)'
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Order flow and urgency
@@ -93,6 +100,13 @@ Our inferences; the book gives no formula.
 - **Funding as a crowd signal did not work on its own.** Shorting the top funding decile and buying the bottom earned nothing (fg §14.1).
 - **A squeeze shows his mechanism at its extreme.** One short squeeze with extreme negative funding (MYXUSDT, Aug 2025) carried a whole family's result (fg §3, F3). Treat it as an artifact, not an edge.
 - **24/7 trading.** There is no session open to watch. The daily 00:00 UTC bar and funding times are the nearest clock. See [crypto adaptation](crypto-adaptation.md).
+- **Open interest names the crowd; price says when it is forced.** A 3-day OI build alone predicted nothing (fg
+  §14.3). The same build followed by a close beyond the build's extreme, which puts every new position under water,
+  earned +0.058 R a trade in both halves on daily bars ([E027](exp-027-oi-trap-no-washed-shorts.md)). Forced flow
+  needs both: who is positioned, and a price that makes them wrong. In-sample; promising.
+- **Crowding on the trapped side helped a little.** In the context map of [E025](exp-025-oi-build-trap.md), signals
+  where retail leaned with the trapped side (+0.030 / +0.021 R) or the trapped side paid the most funding
+  (+0.011 / +0.021 R) beat the rest; a crowd leaning our way hurt. All effects under 0.05 R.
 
 ## Pitfalls
 

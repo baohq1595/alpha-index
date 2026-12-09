@@ -2,13 +2,21 @@
 title: Six principles of future direction
 type: concept
 summary: Six rules that turn trend state, location in the S/R framework and strength or weakness into an expected path, plus what to expect after S/R holds.
-chapter: "3"
-pages: "p.152-166"
-tags: [concept, trend, support-resistance, breakout, expectation, premise]
+chapter: '3'
+pages: p.152-166
+tags:
+- concept
+- trend
+- support-resistance
+- breakout
+- expectation
+- premise
 codability: proxy
-evidence: "Untested as a whole; the setups it routes to, scored by situation, were -0.12 to +0.06 R net on daily alts (fg §12.3)"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: Untested as a whole; routed setups −0.12 to +0.06 R (fg §12.3); a breakout failure measured from OI builds +0.047 to +0.058 R in both halves, in-sample (E026, E027)
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Six principles of future direction
@@ -136,6 +144,10 @@ Lookahead traps:
   structure (fg §12.5). Our inference: run the principles inside a market regime gate.
 - 4h/1d perps trend hard and pull back deep, so principle 2 (complex correction) will fire often. Our inference:
   require several weakness signals before flipping out of principle 1.
+- **Principle 6 with measured positioning.** "A weak breakout becomes a breakout failure" coded as a failed 3-day OI
+  build: the failure has to close beyond the build's extreme, not just back to where it started
+  ([E025](exp-025-oi-build-trap.md) +0.004 R against [E026](exp-026-oi-trap-build-extreme.md) +0.047 R). It worked best
+  in volatility contraction (+0.102 / +0.061 R), not in expansion (mixed).
 
 ## Pitfalls
 

@@ -1,7 +1,7 @@
 ---
 title: E028 OI-build trap, no longs on young coins
 type: experiment
-summary: 'Round 3 of E025: E027 without longs on coins listed under 730 days, where token supply overhang makes the short build informed rather than trapped.'
+summary: 'No longs on coins listed under 730 days failed its pre-registered test: the dropped longs traded alone made +0.006 / -0.065 R, so the kept set''s rise to +0.072 R came from freed slots, not removed losers; not adopted.'
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - listing-age
 - round-3
 codability: codable
-evidence: pending
+evidence: 'inconclusive: net R 0.07202309696096396, halves 0.10289470224591912 / 0.04490799231908963'
 sources:
 - exp
 updated: '2026-12-09'
@@ -23,13 +23,33 @@ idea_from:
 - crypto-adaptation
 - exp-027-oi-trap-no-washed-shorts
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: inconclusive
 family: oi_trap
 trials: 1
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 849
+  net_r: 0.07202309696096396
+  gross_r: 0.08724238269372865
+  placebo_gross_r: 0.005144147593846742
+  edge_vs_placebo: 0.08209823509988191
+  cost_r: 0.01521928573276468
+  ci_lo: 0.0064841746237584135
+  ci_hi: 0.15138000178726516
+  t: 2.3161628564699708
+  first_half: 0.10289470224591912
+  second_half: 0.04490799231908963
+  split: '2024-06-07'
+  period: 2021-12-10 to 2026-12-04
+  advance: false
+  base_net_r: 0.057949960413522204
+  dropped_n: 80
+  dropped_net_r: -0.019579401835065992
+  capped_n: 697
+  capped_net_r: 0.0556
+  capped_dsr: 0.455
+run: data/evaluation/edge-research/E028.json
 ---
 
 # E028 OI-build trap, no longs on young coins
@@ -73,18 +93,33 @@ Progress = dropped net R < 0 in both halves and kept net R > base in both halves
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-12-10 to 2026-12-04, result file `data/evaluation/edge-research/E028.json`.
+
+- Filter check. Without the filter: net +0.058 (halves +0.084 / +0.034). Dropped signals traded alone: n 80, net -0.020 (t -0.28; halves +0.006 / -0.065). The lines below are the kept signals.
+- Signals 849; gross R +0.087 vs placebo +0.005: edge before costs +0.082 R.
+- Costs 0.015 R; net R +0.072 (t 2.32); 95% CI +0.006 to +0.151.
+- Halves (split 2024-06-07): net +0.103 / +0.045; edge vs placebo +0.128 / +0.043.
+- Advance to a family backtest: **no** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 697, net +0.056 (halves +0.071 / +0.043), annual Sharpe 0.77, DSR 0.455 at N 29. Without limits: annual Sharpe 0.94, DSR 0.614.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**inconclusive.** No longs on coins listed under 730 days failed its pre-registered test: the dropped longs traded alone made +0.006 / -0.065 R, so the kept set's rise to +0.072 R came from freed slots, not removed losers; not adopted.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **A losing bucket in attribution is not a filter until it loses alone.** Young-coin longs lost −0.107 / −0.116 R
+  inside E027's sequence, but traded on their own they made +0.006 / −0.065 R. The kept set improved (+0.072 R, t 2.32)
+  only because removing them freed slots for other trades. The pre-registered drop test caught it.
+- The supply-overhang story for young tokens stays a hypothesis: shorts on young coins earned +0.150 / +0.097 R in
+  E027, longs did not hold up alone.
+- Pages updated: [crypto adaptation](crypto-adaptation.md).
 
 ## Next
+
+- Not adopted. A listing-age test needs a cut fixed before looking (E025's 365 days had too few trades) and more young
+  coins than today's top 30.
 
 ## Related
 

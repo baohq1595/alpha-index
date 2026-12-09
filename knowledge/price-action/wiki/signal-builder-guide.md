@@ -2,13 +2,20 @@
 title: Signal builder guide
 type: guide
 summary: How to turn this price-action knowledge into a signal family that can pass the desk's gate. What to build, what not to build, a build checklist, red flags, and ranked candidate ideas.
-chapter: "2-7"
-pages: "p.21-488"
-tags: [signals, guide, checklist, overfitting, crypto]
+chapter: 2-7
+pages: p.21-488
+tags:
+- signals
+- guide
+- checklist
+- overfitting
+- crypto
 codability: n/a
-evidence: "Built on fg §1, §5-6, §11-15"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: Built on fg §1, §5-6, §11-15
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Signal builder guide
@@ -87,6 +94,10 @@ Validation:
 publishes positioning. The retail long/short ratio contrarian stream made +0.045 R a trade, t 2.1, just short of
 the gate (fg §15). Next steps: combine with location (a positioning extreme *at* a ranked daily zone), or with
 funding extremes. One trial each.
+  Done for open interest (E025-E028): fading a 3-day OI build after a close beyond the build's extreme made +0.058 R
+  in both halves, +0.042 R with portfolio limits ([E027](exp-027-oi-trap-no-washed-shorts.md), promising, in-sample;
+  [crypto backtest evidence](crypto-backtest-evidence.md) §7). Next for it: the OI history in market.db and a family,
+  then forward evidence. Judge by context: shorts and volatility contraction carry it.
 
 **B. One fair test of the book's top layers (`ytc_lite`).** From fg §11.6, all numbers fixed before any run:
 structure on 1d, trade on 4h; 2-bar swings used 2 bars late; top 3-5 daily zones ranked by departure speed; swing
