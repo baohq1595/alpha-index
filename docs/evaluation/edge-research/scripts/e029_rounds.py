@@ -18,6 +18,8 @@ import pandas as pd  # noqa: E402
 ROUNDS = {
     "E030": dict(n_trials=22, base=None, why="no trade against the daily swing trend (book p.223)",
                  drop=lambda F: F.trend_rel == "against"),
+    "E031": dict(n_trials=23, base="E030", why="no new short when breadth200 < 0.05 (E024)",
+                 drop=lambda F: (F.side == "short") & (F.breadth200 < 0.05)),
 }
 
 

@@ -189,3 +189,14 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E029, but skip signals that run against the daily swing trend (short in a swing uptrend, long in a swing downtrend)
 - Family `funding_trap`, stage research, trials 1.
 - Page: `wiki/exp-030-funding-crowd-with-trend.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E030 results recorded
+
+- Source: `data/evaluation/edge-research/E030.json`.
+- net R 0.03436254292643476, halves 0.047429260366416204 / 0.027772723081703372, gate —, edge vs placebo 0.015293414077691261.
+
+## [2026-12-09] experiment | E031 registered: Funding crowd break, no washed-out shorts
+
+- Rule: E030, but no new SHORT when breadth200 < 0.05 (E024's rule)
+- Family `funding_trap`, stage research, trials 1.
+- Page: `wiki/exp-031-funding-crowd-no-washed-shorts.md`. Commit it before running anything.
