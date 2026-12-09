@@ -315,3 +315,20 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: Short when a coin's 3-day taker-buy share of volume was >= 1 SD above its 90-day norm at the previous close and it closes below the lowest low of those 3 days; long on the mirror (share >= 1 SD below, close above their highest high); 3 ATR(20) stop, exit at the 7th daily close
 - Family `taker_trap`, stage research, trials 23.
 - Page: `wiki/exp-036-taker-crowd-break.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E036 results recorded
+
+- Source: `data/evaluation/edge-research/E036.json`.
+- net R 0.0064700656997674945, halves -0.015466743940221909 / 0.018054406859545916, gate —, edge vs placebo 0.016744706528792626.
+
+## [2026-12-09] experiment | E036 context map
+
+- 21 buckets tested (each a trial); table `data/evaluation/edge-research/E036.context.csv`.
+- Wins in both halves: breadth200=middle (+0.036 / +0.017, n 2845), daily swing trend vs trade side=with (+0.038 / +0.028, n 1710), retail long/short z vs trade side=with_trapped (+0.099 / +0.265, n 106), retail long/short z vs trade side=neutral (+0.009 / +0.027, n 441), funding paid by the trapped side=no (+0.011 / +0.009, n 2888).
+- Loses in both halves: breadth200=washed_out (-0.089 / -0.117, n 329), daily swing trend vs trade side=against (-0.060 / -0.009, n 587), retail long/short z vs trade side=with_us (-0.136 / -0.024, n 131), size band (30 d quote volume rank)=top10 (-0.037 / -0.022, n 330), listing age=under_1y (-0.038 / -0.017, n 569).
+
+## [2026-12-09] experiment | E037 registered: Taker crowd break, no washed-out shorts
+
+- Rule: E036, but no new SHORT when breadth200 < 0.05 (E024's rule)
+- Family `taker_trap`, stage research, trials 1.
+- Page: `wiki/exp-037-taker-crowd-no-washed-shorts.md`. Commit it before running anything.

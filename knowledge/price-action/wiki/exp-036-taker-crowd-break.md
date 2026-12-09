@@ -25,13 +25,30 @@ idea_from:
 - exp-033-retail-crowd-break
 - exp-029-funding-crowd-break
 stage: research
-status: planned
+status: running
 verdict: pending
 family: taker_trap
 trials: 23
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 4245
+  net_r: 0.0064700656997674945
+  gross_r: 0.020891596442418166
+  placebo_gross_r: 0.004146889913625542
+  edge_vs_placebo: 0.016744706528792626
+  cost_r: 0.014421530742650674
+  ci_lo: -0.03755609008407341
+  ci_hi: 0.05164462512334621
+  t: 0.6380353415070676
+  first_half: -0.015466743940221909
+  second_half: 0.018054406859545916
+  split: '2024-02-04'
+  period: 2021-04-05 to 2026-12-05
+  advance: false
+  capped_n: 1344
+  capped_net_r: -0.0188
+  capped_dsr: 0.002
+run: data/evaluation/edge-research/E036.json
 contexts:
 - name: side
   col: side
@@ -90,6 +107,112 @@ contexts:
   labels:
   - under_1y
   - over_1y
+context_map:
+  side=long:
+    n: 1937
+    h1: 0.0055
+    h2: -0.0141
+    status: mixed
+  side=short:
+    n: 2308
+    h1: -0.0385
+    h2: 0.0414
+    status: mixed
+  breadth200=washed_out:
+    n: 329
+    h1: -0.0894
+    h2: -0.117
+    status: loses in both halves
+  breadth200=middle:
+    n: 2845
+    h1: 0.0364
+    h2: 0.0172
+    status: wins in both halves
+  breadth200=crowded:
+    n: 956
+    h1: -0.068
+    h2: 0.0603
+    status: mixed
+  coin ATR percentile (180 d)=low:
+    n: 2753
+    h1: 0.0123
+    h2: -0.0033
+    status: mixed
+  coin ATR percentile (180 d)=high:
+    n: 1238
+    h1: -0.0456
+    h2: 0.0736
+    status: mixed
+  volatility regime (BB width percentile)=contraction:
+    n: 2199
+    h1: 0.0075
+    h2: -0.0162
+    status: mixed
+  volatility regime (BB width percentile)=expansion:
+    n: 1777
+    h1: -0.0304
+    h2: 0.0643
+    status: mixed
+  daily swing trend vs trade side=with:
+    n: 1710
+    h1: 0.0383
+    h2: 0.028
+    status: wins in both halves
+  daily swing trend vs trade side=against:
+    n: 587
+    h1: -0.0598
+    h2: -0.0087
+    status: loses in both halves
+  daily swing trend vs trade side=range:
+    n: 1948
+    h1: -0.0517
+    h2: 0.0174
+    status: mixed
+  retail long/short z vs trade side=with_trapped:
+    n: 106
+    h1: 0.0991
+    h2: 0.2649
+    status: wins in both halves
+  retail long/short z vs trade side=neutral:
+    n: 441
+    h1: 0.0088
+    h2: 0.0267
+    status: wins in both halves
+  retail long/short z vs trade side=with_us:
+    n: 131
+    h1: -0.1357
+    h2: -0.0243
+    status: loses in both halves
+  funding paid by the trapped side=yes:
+    n: 1356
+    h1: -0.0707
+    h2: 0.0349
+    status: mixed
+  funding paid by the trapped side=no:
+    n: 2888
+    h1: 0.0106
+    h2: 0.0091
+    status: wins in both halves
+  size band (30 d quote volume rank)=top10:
+    n: 330
+    h1: -0.0368
+    h2: -0.0217
+    status: loses in both halves
+  size band (30 d quote volume rank)=rest:
+    n: 3915
+    h1: -0.0125
+    h2: 0.0203
+    status: mixed
+  listing age=under_1y:
+    n: 569
+    h1: -0.0383
+    h2: -0.0175
+    status: loses in both halves
+  listing age=over_1y:
+    n: 3676
+    h1: -0.0109
+    h2: 0.0227
+    status: mixed
 ---
 
 # E036 Aggressive takers caught by a 3-day break
@@ -160,8 +283,49 @@ the crowd's 3-day entry range, as E027-E033.
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-04-05 to 2026-12-05, result file `data/evaluation/edge-research/E036.json`.
+
+- Signals 4245; gross R +0.021 vs placebo +0.004: edge before costs +0.017 R.
+- Costs 0.014 R; net R +0.006 (t 0.64); 95% CI -0.038 to +0.052.
+- Halves (split 2024-02-04): net -0.015 / +0.018; edge vs placebo -0.000 / +0.026.
+- Advance to a family backtest: **no** (n >= 100, net R > 0 in both halves, edge vs placebo > 0 in both halves; and edge over the placebo above the plain 3-day break's in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 1344, net -0.019 (halves -0.043 / +0.003), annual Sharpe -0.38, DSR 0.002 at N 23. Without limits: annual Sharpe 0.11, DSR 0.044.
 <!-- results:end -->
+
+## Context map
+
+<!-- context:start -->
+Context map of the research check `data/evaluation/edge-research/E036.json`: every signal traded (no portfolio caps), 4245 trades, halves split 2024-02-04. Buckets were fixed at registration; a bucket counts only with n >= 50 and the same sign in both halves. 21 buckets tested, each a trial.
+
+| Context | Bucket | n (h1 / h2) | Net R | Net R h1 / h2 | Gross R | t | Status |
+|---|---|---|---|---|---|---|---|
+| side | long | 1937 (769 / 1168) | -0.006 | +0.005 / -0.014 | +0.014 | -0.34 | mixed |
+| side | short | 2308 (698 / 1610) | +0.017 | -0.039 / +0.041 | +0.027 | 1.67 | mixed |
+| breadth200 | washed_out | 329 (160 / 169) | -0.104 | -0.089 / -0.117 | -0.092 | -4.68 | loses in both halves |
+| breadth200 | middle | 2845 (819 / 2026) | +0.023 | +0.036 / +0.017 | +0.034 | 1.94 | wins in both halves |
+| breadth200 | crowded | 956 (373 / 583) | +0.010 | -0.068 / +0.060 | +0.035 | 0.38 | mixed |
+| breadth200 | missing | 115 (115 / 0) | -0.112 | -0.112 / — | -0.097 | -3.00 | not tested (missing data) |
+| coin ATR percentile (180 d) | low | 2753 (875 / 1878) | +0.002 | +0.012 / -0.003 | +0.015 | 0.13 | mixed |
+| coin ATR percentile (180 d) | high | 1238 (441 / 797) | +0.031 | -0.046 / +0.074 | +0.049 | 1.58 | mixed |
+| coin ATR percentile (180 d) | missing | 254 (151 / 103) | -0.062 | -0.089 / -0.022 | -0.048 | -1.84 | not tested (missing data) |
+| volatility regime (BB width percentile) | contraction | 2199 (720 / 1479) | -0.008 | +0.007 / -0.016 | +0.006 | -0.60 | mixed |
+| volatility regime (BB width percentile) | expansion | 1777 (585 / 1192) | +0.033 | -0.030 / +0.064 | +0.048 | 2.07 | mixed |
+| volatility regime (BB width percentile) | missing | 269 (162 / 107) | -0.048 | -0.064 / -0.023 | -0.034 | -1.43 | not tested (missing data) |
+| daily swing trend vs trade side | with | 1710 (610 / 1100) | +0.032 | +0.038 / +0.028 | +0.045 | 1.94 | wins in both halves |
+| daily swing trend vs trade side | against | 587 (211 / 376) | -0.027 | -0.060 / -0.009 | -0.012 | -1.09 | loses in both halves |
+| daily swing trend vs trade side | range | 1948 (646 / 1302) | -0.006 | -0.052 / +0.017 | +0.010 | -0.37 | mixed |
+| retail long/short z vs trade side | with_trapped | 106 (26 / 80) | +0.224 | +0.099 / +0.265 | +0.243 | 2.73 | wins in both halves |
+| retail long/short z vs trade side | neutral | 441 (144 / 297) | +0.021 | +0.009 / +0.027 | +0.039 | 0.68 | wins in both halves |
+| retail long/short z vs trade side | with_us | 131 (41 / 90) | -0.059 | -0.136 / -0.024 | -0.034 | -0.91 | loses in both halves |
+| retail long/short z vs trade side | missing | 3567 (1256 / 2311) | +0.001 | -0.017 / +0.010 | +0.014 | 0.06 | not tested (missing data) |
+| funding paid by the trapped side | yes | 1356 (470 / 886) | -0.002 | -0.071 / +0.035 | +0.005 | -0.09 | mixed |
+| funding paid by the trapped side | no | 2888 (997 / 1891) | +0.010 | +0.011 / +0.009 | +0.028 | 0.80 | wins in both halves |
+| funding paid by the trapped side | missing | 1 (0 / 1) | +1.979 | — / +1.979 | +2.087 | — | not tested (missing data) |
+| size band (30 d quote volume rank) | top10 | 330 (181 / 149) | -0.030 | -0.037 / -0.022 | -0.011 | -0.79 | loses in both halves |
+| size band (30 d quote volume rank) | rest | 3915 (1286 / 2629) | +0.010 | -0.012 / +0.020 | +0.024 | 0.91 | mixed |
+| listing age | under_1y | 569 (245 / 324) | -0.026 | -0.038 / -0.017 | -0.011 | -0.87 | loses in both halves |
+| listing age | over_1y | 3676 (1222 / 2454) | +0.012 | -0.011 / +0.023 | +0.026 | 1.08 | mixed |
+<!-- context:end -->
 
 ## Verdict
 
