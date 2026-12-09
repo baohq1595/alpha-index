@@ -17,7 +17,7 @@ const base: OwnerBriefIn = {
     { symbol: 'binance-usdm:AKEUSDT', score: 52, tier: 'early', reason: 'volume 4x its usual hour', mcapUsd: 45e6, chgPct: 14.8 },
     { symbol: 'binance-usdm:MARSCOINUSDT', score: -45, tier: 'avoid', reason: 'flush: OI down 30%', mcapUsd: 120e6, chgPct: -12 },
   ],
-  market: [{ symbol: 'BTCUSDT', price: '47362.6', chg1dPct: 2.1, chg4hPct: 2.8, trend: 'down 1d, down 4h', funding8hPct: 0 }],
+  market: [{ symbol: 'BTCUSDT', price: '47362.6123913', chg1dPct: 2.1, chg4hPct: 2.8, trend: 'down 1d, down 4h', funding8hPct: 0 }],
   stale: [],
 };
 

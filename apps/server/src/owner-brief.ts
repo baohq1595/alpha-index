@@ -65,6 +65,8 @@ const sgn = (x: number, d: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFi
 const R = (x: number | null) => (x === null ? 'R n/a' : `${sgn(x, 2)} R`);
 const usd = (x: number) => `${x < 0 ? '−' : ''}$${Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pct = (x: number | null, d = 1) => (x === null ? 'n/a' : `${sgn(x, d)}%`);
+/** six significant digits: 47359.2823913 → 47359.3, 0.00370238 → 0.00370238 */
+const px = (s: string) => { const x = Number(s); return Number.isFinite(x) ? String(Number(x.toPrecision(6))) : s; };
 const short = (s: string) => s.replace(/^[a-z-]+:/, '').replace(/USDT$/, '');
 
 const EXIT: Record<string, string> = {
@@ -130,7 +132,7 @@ export function ownerBrief(b: OwnerBriefIn): string {
   if (b.market.length) {
     out.push('', '<b>Market</b>');
     for (const m of b.market) {
-      out.push(`${esc(short(m.symbol))} ${esc(m.price)} · ${pct(m.chg1dPct)} 1d, ${pct(m.chg4hPct)} 4h · trend ${esc(m.trend)}${m.funding8hPct === null ? '' : ` · funding ${sgn(m.funding8hPct, 4)}%`}`);
+      out.push(`${esc(short(m.symbol))} ${esc(px(m.price))} · ${pct(m.chg1dPct)} 1d, ${pct(m.chg4hPct)} 4h · trend ${esc(m.trend)}${m.funding8hPct === null ? '' : ` · funding ${sgn(m.funding8hPct, 4)}%`}`);
     }
   }
 
