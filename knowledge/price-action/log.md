@@ -242,3 +242,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Verdicts: E029 fails (no price edge; net is carry), E030 promising, E031 promising (best version), E032 inconclusive.
 - Crypto notes / evidence updated: trapped-traders, order-flow-and-urgency, strength-and-weakness, crypto-adaptation,
   setup-bof; crypto-backtest-evidence §8; signal-builder-guide candidate A; E020 and E024 Next.
+
+## [2026-12-09] experiment | E033 registered: Retail crowd caught by a 3-day break
+
+- Rule: Long when a coin's all-account long/short z was <= -1 at the previous close and it closes above the highest high of the prior 3 days; short on the mirror (z >= +1, close below the prior 3 days' lowest low); 3 ATR(20) stop, exit at the 7th daily close
+- Family `retail_ls`, stage research, trials 22.
+- Page: `wiki/exp-033-retail-crowd-break.md`. Commit it before running anything.
