@@ -57,7 +57,7 @@ Both runs below use the risk-engine runner on the research copy (`data/research`
   version's trade blocks the new version on that coin until the trade closes.
 - **Scan order:** trend scans before retail_ls (`ALL_FAMILIES`), so trend keeps a coin both want. The order stays the
   same after the swap and matches the desk test.
-- **Kill rules:** they act only on live and live_half (`packages/plan/src/ledger-job.ts:46`). On paper they are only
+- **Kill rules:** they act only on live and live_half (`packages/plan/src/ledger-job.ts:45`). On paper they are only
   shown.
 - **Backtest reference:** the kill rules compare a version with the latest run of that version under `data/backtests`
   (`apps/server/src/runtime.ts:1032`). The new versions' runs sit only under `data/research/backtests`, so step 3
