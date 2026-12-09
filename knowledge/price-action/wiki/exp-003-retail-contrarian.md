@@ -106,6 +106,10 @@ Measuring trapped traders from positioning data beat inferring them from candles
 
 ## Next
 
+- [E033](exp-033-retail-crowd-break.md): the same trigger with a 3-day price proof, plus the mirror short side, beat this
+  family's entries in both halves under the same research engine (promising, in-sample). A candidate version, if the
+  owner wants one tested under the risk engine.
+
 ## Related
 
 - [trapped-traders](trapped-traders.md): where the idea came from.

@@ -102,6 +102,10 @@ funding extremes. One trial each.
   washed-out shorts it made +0.042 R in both halves, +0.056 R and Sharpe 1.04 with portfolio limits, mostly from longs
   that fade negative-funding crowds and collect their carry ([E031](exp-031-funding-crowd-no-washed-shorts.md),
   promising, in-sample; [crypto backtest evidence](crypto-backtest-evidence.md) §8).
+  Done for the retail ratio itself (E033-E034): waiting for a close beyond the prior 3 days' extreme, both sides, made
+  +0.077 R in both halves and beat retail_ls's own entries; +0.105 R and Sharpe 1.57 with portfolio limits
+  ([E033](exp-033-retail-crowd-break.md), promising, in-sample; [crypto backtest evidence](crypto-backtest-evidence.md)
+  §9). The strongest candidate of the three; next is a family version under the risk engine.
 
 **B. One fair test of the book's top layers (`ytc_lite`).** From fg §11.6, all numbers fixed before any run:
 structure on 1d, trade on 4h; 2-bar swings used 2 bars late; top 3-5 daily zones ranked by departure speed; swing

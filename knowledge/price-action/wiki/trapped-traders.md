@@ -12,7 +12,7 @@ tags:
 - stops
 - contrarian
 codability: proxy
-evidence: OI-build trap +0.058 R and funding-crowd trap +0.042 R, both halves, in-sample (E027, E031); against-trend traps lose (E030); washed-out shorts lose on three signals (E024, E027, E031); BOF in ranges +0.02 R, t<1 (fg §12.3)
+evidence: Retail-crowd trap +0.077 R, OI-build trap +0.058 R, funding-crowd trap +0.042 R, all both halves, in-sample (E033, E027, E031); against-trend traps lose (E030); washed-out shorts lose on three signals (E024, E027, E031); BOF in ranges +0.02 R, t<1 (fg §12.3)
 sources:
 - ytc
 - fg
@@ -129,6 +129,10 @@ Our design, not the book's. Every number below is **our choice** unless a page i
 - **Which crowd can be trapped depends on the measure.** OI builds: fading failed *long* builds worked (E027). Funding:
   fading crowded *shorts* (negative funding) worked, crowded longs were flat (E031), partly because negative-funding
   shorts pay large carry to the side that fades them.
+- **The retail crowd with price proof is the strongest measured trap so far.** Fading retail's long/short extreme only
+  after a close beyond the prior 3 days' extreme made +0.077 R (t 3.5) in both halves and beat both a plain 3-day break
+  and the paper family's immediate entries ([E033](exp-033-retail-crowd-break.md)). Ranking of crowd measures with the
+  same price proof: retail long/short (E033) > OI build (E027) > funding (E029, no price edge, only carry).
 
 ## Pitfalls
 

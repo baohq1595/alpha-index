@@ -265,3 +265,24 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E033, but no short when the coin's worker atrPctile180 >= 50
 - Family `retail_ls`, stage research, trials 1.
 - Page: `wiki/exp-034-retail-crowd-quiet-shorts.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E034 results recorded
+
+- Source: `data/evaluation/edge-research/E034.json`.
+- net R 0.09966410219792657, halves 0.12495629782460718 / 0.07824400166718729, gate —, edge vs placebo 0.10008354553177957.
+
+## [2026-12-09] experiment | E033 verdict: promising
+
+- Fading the retail crowd only after a close beyond the prior 3 days' extreme made +0.077 R (t 3.5), +0.098 / +0.061 in both halves, beat a plain 3-day break and the paper family's own entries (longs +0.155 / +0.073 vs +0.099 / +0.059); +0.105 R, Sharpe 1.57, DSR 0.95 at N 26 with portfolio limits; in-sample.
+- Update the Crypto notes / evidence of: `trapped-traders`, `exp-003-retail-contrarian`, `exp-026-oi-trap-build-extreme`, `wholesale-vs-retail-entries`, `strength-and-weakness`, then rebuild.
+
+## [2026-12-09] experiment | E034 verdict: inconclusive
+
+- Dropping shorts on high-volatility coins failed its drop test: the dropped shorts made -0.024 / +0.000 R; the kept set rose per trade but the capped Sharpe did not (1.55 vs 1.57); not adopted.
+- Update the Crypto notes / evidence of: `trapped-traders`, `order-flow-and-urgency`, `exp-025-oi-build-trap`, `exp-033-retail-crowd-break`, then rebuild.
+
+## [2026-12-09] lint | E033-E034 retail-crowd trap filed into the wiki
+
+- Verdicts: E033 promising (best measured trap so far; beat retail_ls's own entries), E034 inconclusive (loop stopped).
+- Crypto notes / evidence updated: trapped-traders, order-flow-and-urgency, wholesale-vs-retail-entries,
+  strength-and-weakness; crypto-backtest-evidence §9; signal-builder-guide candidate A; E003 Next.

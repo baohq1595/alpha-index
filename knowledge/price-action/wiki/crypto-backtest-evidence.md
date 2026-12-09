@@ -11,7 +11,7 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E032 (9 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E034 (9 Dec 2026)
 sources:
 - fg
 updated: '2026-12-09'
@@ -168,6 +168,24 @@ then a close beyond the prior 3 days' extreme against that crowd; fade it for 7 
   trend. **Where it loses:** against the trend, washed-out markets for shorts. Shorts are flat.
 - In-sample: promising at best.
 
+## 9. The retail crowd caught by a 3-day break (E033-E034)
+
+Signal: the coin's all-account long/short ratio at least 1 SD below (above) its 90-day mean at the previous close, then a
+close above the prior 3 days' high (below their low); trade against retail for 7 days (3 ATR stop). 29 top-mcap coins,
+1d, 2022-04 to 2026-12.
+
+| Version | n | Net R | Halves | With portfolio limits (K 4, 6 a day) |
+|---|---|---|---|---|
+| retail_ls@1.0.0 entries, same engine (replica) | 1,769 | +0.076 | +0.099 / +0.059 | +0.079 (+0.080 / +0.077), Sharpe 0.97 |
+| Plain 3-day break, same coins | 3,798 | +0.024 | edge +0.055 / −0.002 | n/a |
+| [E033](exp-033-retail-crowd-break.md) retail crowd + 3-day break, both sides | 1,434 | +0.077 | +0.098 / +0.061 | +0.105 (+0.129 / +0.081), Sharpe 1.57, DSR 0.95 at N 26 |
+| E033 longs only | 721 | +0.109 | +0.155 / +0.073 | +0.146 (+0.183 / +0.100), Sharpe 1.25 |
+| [E034](exp-034-retail-crowd-quiet-shorts.md) + no shorts on high-volatility coins (not adopted) | 1,134 | +0.100 | +0.125 / +0.078 | +0.117, Sharpe 1.55 |
+
+- The crowd carries it (a plain break has no second-half edge); the proof improves on the paper family's entries.
+- **Where it wins:** nearly every bucket. **Where it loses:** the washed-out market. Shorts carried 2025-26.
+- The runner number for E003 was 0.03 R below its research replica; expect the same haircut. In-sample: promising.
+
 ## What this means for a signal builder
 
 - Do not build another candle-shape family. The information is not there on 4h/1d.
@@ -178,7 +196,7 @@ then a close beyond the prior 3 days' extreme against that crowd; fade it for 7 
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E032).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E034).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

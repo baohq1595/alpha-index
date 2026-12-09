@@ -11,7 +11,7 @@ tags:
 - supply-demand
 - sentiment
 codability: proxy
-evidence: 'Positioning: retail long/short ratio informative (fg §14.3); OI build plus a close beyond the build''s extreme +0.058 R (E027); funding alone (E020) and funding plus price proof (E029) no price edge; taker ratio mixed (fg §14.3)'
+evidence: 'Positioning: retail long/short ratio informative (fg §14.3), and strongest with price proof (E033); OI build plus a close beyond the build''s extreme +0.058 R (E027); funding alone (E020) and funding plus price proof (E029) no price edge; taker ratio mixed (fg §14.3)'
 sources:
 - ytc
 - fg
@@ -111,6 +111,10 @@ Our inferences; the book gives no formula.
   beyond the prior 3 days' extreme had gross R equal to random entries and below a plain 3-day break
   ([E029](exp-029-funding-crowd-break.md)). Unlike OI (E027), funding does not locate a crowd whose exits move price;
   its value was the carry the crowd pays.
+- **Retail positioning plus price proof located forced exits best.** The same 3-day proof added edge with retail
+  long/short (+0.105 / +0.060 R gross over the placebo, [E033](exp-033-retail-crowd-break.md)) and with OI (E027), not
+  with funding (E029). Shorts on high-volatility coins were flat, not losing ([E034](exp-034-retail-crowd-quiet-shorts.md)):
+  the "forced selling is already spent" story did not hold up in the second half.
 
 ## Pitfalls
 

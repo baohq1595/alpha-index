@@ -1,7 +1,7 @@
 ---
 title: E033 Retail crowd caught by a 3-day break
 type: experiment
-summary: 'retail_ls with a price proof: fade the retail crowd only after a close beyond the prior 3 days'' extreme; both sides, judged against the paper family''s own entries.'
+summary: Fading the retail crowd only after a close beyond the prior 3 days' extreme made +0.077 R (t 3.5), +0.098 / +0.061 in both halves, beat a plain 3-day break and the paper family's own entries (longs +0.155 / +0.073 vs +0.099 / +0.059); +0.105 R, Sharpe 1.57, DSR 0.95 at N 26 with portfolio limits; in-sample.
 chapter: ''
 pages: n/a
 tags:
@@ -10,7 +10,7 @@ tags:
 - retail
 - trapped-traders
 codability: codable
-evidence: pending
+evidence: 'promising: net R 0.07730233852760673, halves 0.09785629147906767 / 0.060688109218796554'
 sources:
 - exp
 updated: '2026-12-09'
@@ -24,8 +24,8 @@ idea_from:
 - wholesale-vs-retail-entries
 - strength-and-weakness
 stage: research
-status: running
-verdict: pending
+status: done
+verdict: promising
 family: retail_ls
 trials: 22
 registered: '2026-12-09'
@@ -323,13 +323,32 @@ Context map of the research check `data/evaluation/edge-research/E033.json`: eve
 
 ## Verdict
 
-Pending.
+**promising.** Fading the retail crowd only after a close beyond the prior 3 days' extreme made +0.077 R (t 3.5), +0.098 / +0.061 in both halves, beat a plain 3-day break and the paper family's own entries (longs +0.155 / +0.073 vs +0.099 / +0.059); +0.105 R, Sharpe 1.57, DSR 0.95 at N 26 with portfolio limits; in-sample.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **The price proof is what the retail measure was missing.** Waiting for a close beyond the prior 3 days' extreme made
+  +0.077 R a trade (t 3.5, CI +0.024 to +0.134), +0.098 / +0.061 in both halves, with gross edge over the placebo
+  +0.105 / +0.060. A plain 3-day break on the same coins had +0.055 / −0.002, so the crowd carries the edge.
+- **Desk test passed (pre-registered).** The trap's longs beat the paper family's own entries per trade in both halves
+  (+0.155 / +0.073 against +0.099 / +0.059) and with portfolio limits (Sharpe 1.25 against 0.97). 99% of them start
+  while retail_ls already holds the coin, so they would replace its entries, not add to them.
+- **Shorts work with proof** (+0.044 / +0.047, 70% of coins positive), where the retail-long quintile alone was
+  inconsistent (fg §14.3). They carried 2025-26 (+0.082, +0.195 R) when the longs faded (−0.027, +0.041).
+- **Context map (20 buckets): it wins nearly everywhere** (18 buckets in both halves). Loses in both halves: the
+  washed-out market (−0.022 / −0.260, n 125). Listing age under a year is mixed (n 59). BTC regime not tested (data).
+- **Concentration:** longs are positive on 56% of coins and three (BCH, 1000PEPE, ADA) made half the long R.
+- Pages updated: [trapped traders](trapped-traders.md), [order flow and urgency](order-flow-and-urgency.md),
+  [wholesale vs retail entries](wholesale-vs-retail-entries.md), [strength and weakness](strength-and-weakness.md),
+  [crypto backtest evidence](crypto-backtest-evidence.md), [E003](exp-003-retail-contrarian.md).
 
 ## Next
+
+- Round 1: [E034](exp-034-retail-crowd-quiet-shorts.md) no shorts on high-volatility coins (inconclusive, not adopted).
+  Loop stopped: no progress in the second half and none on the capped number; the remaining losing buckets are small.
+- E033 as registered is the version to keep. To judge it under the real risk engine it needs a family version
+  (retail_ls with the 3-day break and the short side) and a runner backtest on the snapshot; E003's runner number was
+  0.03 R below this kind of research replica, so expect less. Then its correlation with trend@1.1.0, then forward data.
 
 ## Related
 

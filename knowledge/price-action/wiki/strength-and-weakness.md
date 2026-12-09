@@ -155,6 +155,8 @@ Lookahead traps:
   version lost in both halves (−0.031 / −0.035 R): a strong, volatile leg that pauses is not a failure.
 - A close beyond the prior 3 days' extreme, used as "strength against the crowd" after a funding extreme, was no
   better than the same break on any day ([E029](exp-029-funding-crowd-break.md)).
+- With the retail crowd against it, the same 3-day close beyond the extreme was worth +0.08 R a trade over a plain 3-day
+  break on the same coins ([E033](exp-033-retail-crowd-break.md)). Strength against a crowd, not strength alone.
 
 ## Pitfalls
 

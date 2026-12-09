@@ -2,13 +2,20 @@
 title: Wholesale vs retail entries
 type: concept
 summary: Enter early in the swing, at or before the Last Wholesale Price, for less risk and more room; confirmed late entries are retail and pay for it - but on crypto breakouts resting limits picked the losers.
-chapter: "2, 4"
-pages: "p.26-28, p.52, p.57, p.216-217, p.270-282, p.291-298"
-tags: [concept, entry, risk-reward, limit-orders, execution]
+chapter: 2, 4
+pages: p.26-28, p.52, p.57, p.216-217, p.270-282, p.291-298
+tags:
+- concept
+- entry
+- risk-reward
+- limit-orders
+- execution
 codability: codable
-evidence: "Limit (wholesale) entries on trend breakouts: fills are the losers, no variant beats market (fg §13); stop-order confirmation +0.02 R, ~30% unfilled (fg §11.4)"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: 'Limit (wholesale) entries on trend breakouts: fills are the losers, no variant beats market (fg §13); stop-order confirmation +0.02 R, ~30% unfilled (fg §11.4)'
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Wholesale vs retail entries
@@ -103,6 +110,9 @@ The trapped traders' stops sit just beyond the reversal pattern. An entry at or 
 - **Our reading:** his wholesale entry is designed for fading trapped traders, where the price coming back is the setup. It does not fit a breakout strategy, whose edge is the moves that do not come back (fg §13.2).
 - **Waiting for a stop-order confirmation helped a little.** On candle patterns, a stop order past the pattern bar beat market entry by about +0.02 R net in three of four rows. About 30% of stop orders never filled (fg §11.4). That is the retail-side order type, used at the LWP, which matches his simplified entry.
 - **Lower timeframes need limits for cost reasons.** All-maker execution cuts 1h costs from 0.21 R to 0.03 R (fg §12.1). But limits bring the same adverse selection, which only pays for a signal that already has an edge before costs (fg §13.2).
+- **For a measured crowd, waiting for confirmation paid.** Buying after a close above the prior 3 days' high beat buying
+  the moment retail turned unusually short: +0.155 / +0.073 R against +0.099 / +0.059, with fewer trades
+  ([E033](exp-033-retail-crowd-break.md)). Same direction as the stop-order result above, larger.
 
 ## Pitfalls
 
