@@ -11,8 +11,12 @@ Run with the falcon env (needs pyyaml, pandas, numpy):
   $E record E012 --check <edgecheck json>     results of a research check (edgecheck.py output)
   $E verdict E012 works|promising|inconclusive|fails --why "one sentence"
   $E attribute data/backtests/<run> [--min-n 30]
+  $E attribute <check json> --features <parquet>
                                               where a run makes and loses money: net R by side, year, exit
                                               reason and quintiles of every numeric signal feature, both halves
+  $E context E025 --check <json> --features <parquet> [--min-n 50]
+                                              the context map: net R per pre-registered context bucket (the page's
+                                              `contexts` frontmatter), both halves; < min-n = "too few"
 
 Every command appends to log.md. Numbers are never typed by hand: they come from the run or check files.
 """
@@ -214,6 +218,12 @@ def from_check(path):
                        f"{c['base_second_half']:+.3f}). Dropped signals traded alone: n {c['dropped_n']}, net {c['dropped_net_r']:+.3f} "
                        f"(t {c['dropped_t']:.2f}; halves {c['dropped_first_half']:+.3f} / {c['dropped_second_half']:+.3f}). The lines below are the kept signals.")
         m.update({k: c[k] for k in ("base_net_r", "dropped_n", "dropped_net_r")})
+    if "capped" in c:  # the same signals under the risk engine's portfolio limits (research replica, E018)
+        k = c["capped"]
+        text.append(f"- With portfolio limits ({k['rule']}; median of {k['seeds']} tie-break orders): n {k['n']}, net {k['net_r']:+.3f} "
+                    f"(halves {k['first_half']:+.3f} / {k['second_half']:+.3f}), annual Sharpe {k['sr_annual']:.2f}, DSR {k['dsr']:.3f} at N {k['n_trials']}. "
+                    f"Without limits: annual Sharpe {c['relaxed_sr_annual']:.2f}, DSR {c['relaxed_dsr']:.3f}.")
+        m.update({"capped_n": k["n"], "capped_net_r": round(k["net_r"], 4), "capped_dsr": round(k["dsr"], 3)})
     return m, "\n".join(text), str(path.relative_to(REPO) if path.is_relative_to(REPO) else path)
 
 
@@ -276,21 +286,45 @@ def tstat(x):
     return float(x.mean() / (x.std(ddof=1) / np.sqrt(len(x)))) if len(x) > 2 and x.std(ddof=1) > 0 else float("nan")
 
 
+def check_trades(check, features=None):
+    """a research check's trades (edgecheck writes <out>.trades.parquet next to <out>.json), with its half split and,
+    when given, the signal features joined on (instrument, signal bar close, side)"""
+    path = (REPO / check) if not Path(check).is_absolute() else Path(check)
+    c = json.loads(path.read_text())
+    tr = pd.read_parquet(path.with_suffix(".trades.parquet"))
+    split = c.get("split_ms") or int(pd.Timestamp(c["split"], tz="UTC").value // 1_000_000)
+    tr["half"] = np.where(tr.signal_at <= split, "h1", "h2")
+    tr["year"] = pd.to_datetime(tr.signal_at, unit="ms", utc=True).dt.year
+    tr["exit_reason"] = tr["reason"]
+    cols = []
+    if features:
+        f = pd.read_parquet((REPO / features) if not Path(features).is_absolute() else Path(features))
+        f = f.rename(columns={"bar_close_time": "signal_at"})
+        cols = [x for x in f.columns if x not in ("instrument", "signal_at", "side")]
+        tr = tr.merge(f, on=["instrument", "signal_at", "side"], how="left")
+    return path, c, tr, cols, split
+
+
 def cmd_attribute(a):
-    run = (REPO / a.run) if not Path(a.run).is_absolute() else Path(a.run)
-    tr = pd.read_csv(run / "trades.csv")
-    tr["sig_ms"] = pd.to_datetime(tr["signal_at"], utc=True).astype("int64") // 1_000_000
-    tr["year"] = pd.to_datetime(tr["signal_at"], utc=True).dt.year
-    t = pd.to_datetime(tr["opened_at"], utc=True)
-    mid = t.min() + (t.max() - t.min()) / 2
-    tr["half"] = np.where(t <= mid, "h1", "h2")
-    con = sqlite3.connect(f"file:{run / 'backtest.db'}?mode=ro", uri=True)
-    sg = pd.read_sql_query("SELECT symbol, bar_close_time, side, payload_json FROM signals", con)
-    feats = pd.json_normalize([json.loads(p).get("features", {}) for p in sg.payload_json])
-    sg = pd.concat([sg[["symbol", "bar_close_time", "side"]], feats], axis=1)
-    sg["symbol"] = np.where(sg.symbol.str.contains(":"), sg.symbol, "binance-usdm:" + sg.symbol)
-    df = tr.merge(sg, left_on=["instrument", "sig_ms", "side"], right_on=["symbol", "bar_close_time", "side"], how="left")
-    print(f"{run.name}: {len(tr)} trades, {df[feats.columns].notna().any(axis=1).sum()} joined to signal features; split {mid.date()}")
+    if a.run.endswith(".json"):  # a research check: trades parquet + optional features parquet
+        run, _, df, fcols, split = check_trades(a.run, a.features)
+        feats = pd.DataFrame(columns=fcols)
+        print(f"{run.name}: {len(df)} trades; split {pd.Timestamp(split, unit='ms').date()}")
+    else:
+        run = (REPO / a.run) if not Path(a.run).is_absolute() else Path(a.run)
+        tr = pd.read_csv(run / "trades.csv")
+        tr["sig_ms"] = pd.to_datetime(tr["signal_at"], utc=True).astype("int64") // 1_000_000
+        tr["year"] = pd.to_datetime(tr["signal_at"], utc=True).dt.year
+        t = pd.to_datetime(tr["opened_at"], utc=True)
+        mid = t.min() + (t.max() - t.min()) / 2
+        tr["half"] = np.where(t <= mid, "h1", "h2")
+        con = sqlite3.connect(f"file:{run / 'backtest.db'}?mode=ro", uri=True)
+        sg = pd.read_sql_query("SELECT symbol, bar_close_time, side, payload_json FROM signals", con)
+        feats = pd.json_normalize([json.loads(p).get("features", {}) for p in sg.payload_json])
+        sg = pd.concat([sg[["symbol", "bar_close_time", "side"]], feats], axis=1)
+        sg["symbol"] = np.where(sg.symbol.str.contains(":"), sg.symbol, "binance-usdm:" + sg.symbol)
+        df = tr.merge(sg, left_on=["instrument", "sig_ms", "side"], right_on=["symbol", "bar_close_time", "side"], how="left")
+        print(f"{run.name}: {len(tr)} trades, {df[feats.columns].notna().any(axis=1).sum()} joined to signal features; split {mid.date()}")
     rows = []
 
     def add(dim, key, g):
@@ -326,6 +360,89 @@ def cmd_attribute(a):
     print(loss.head(8).round(3).to_string(index=False) if len(loss) else "  none")
 
 
+# ---------------------------------------------------------------------------------------------------- context
+CTX = re.compile(r"<!-- context:start -->.*?<!-- context:end -->", re.S)
+
+
+def ctx_buckets(spec, x):
+    """bucket labels for one pre-registered context dimension: `values` (categorical) or `cuts` + `labels` (numeric,
+    left-closed: x < cuts[0] -> labels[0], cuts[0] <= x < cuts[1] -> labels[1], ...). Missing -> None."""
+    if "values" in spec:
+        return x.where(x.isin(spec["values"]), None), list(spec["values"])
+    v = pd.to_numeric(x, errors="coerce")
+    labels = spec["labels"]
+    if len(labels) != len(spec["cuts"]) + 1:
+        sys.exit(f"context {spec['name']}: needs len(cuts) + 1 labels")
+    idx = np.digitize(v.fillna(0), spec["cuts"], right=False)
+    out = pd.Series([labels[i] for i in idx], index=x.index, dtype=object)
+    return out.where(v.notna(), None), list(labels)
+
+
+def cmd_context(a):
+    """the context map: net R of every pre-registered context bucket, both halves. A bucket counts only with
+    n >= min_n and the same sign in both halves; every bucket is a trial (the page's `trials` must cover them)."""
+    path, meta, body = find(a.id)
+    specs = meta.get("contexts")
+    if not specs:
+        sys.exit(f"{meta['id']} has no pre-registered `contexts` in its frontmatter; add them before looking at results")
+    cpath, c, tr, _, split = check_trades(a.check, a.features)
+    rows = []
+    for sp in specs:
+        lab, order = ctx_buckets(sp, tr[sp["col"]])
+        for b in order + [None]:
+            g = tr[lab.isna()] if b is None else tr[lab == b]
+            if b is None and len(g) == 0:
+                continue
+            h1, h2 = g[g.half == "h1"].net_r, g[g.half == "h2"].net_r
+            r = {"context": sp["name"], "bucket": "missing" if b is None else str(b), "n": len(g), "n_h1": len(h1), "n_h2": len(h2),
+                 "net_r": g.net_r.mean() if len(g) else np.nan, "gross_r": g.gross_r.mean() if len(g) else np.nan,
+                 "t": tstat(g.net_r), "h1": h1.mean() if len(h1) else np.nan, "h2": h2.mean() if len(h2) else np.nan,
+                 "sum_r": g.net_r.sum()}
+            if b is None:
+                r["status"] = "not tested (missing data)"
+            elif len(g) < a.min_n:
+                r["status"] = "too few"
+            elif r["h1"] > 0 and r["h2"] > 0:
+                r["status"] = "wins in both halves"
+            elif r["h1"] < 0 and r["h2"] < 0:
+                r["status"] = "loses in both halves"
+            else:
+                r["status"] = "mixed"
+            rows.append(r)
+    R = pd.DataFrame(rows)
+    tested = int((R.bucket != "missing").sum())
+    pd.set_option("display.width", 220)
+    print(f"{meta['id']} context map: {len(tr)} trades, split {pd.Timestamp(split, unit='ms').date()}, {tested} buckets tested")
+    print(R.round(3).to_string(index=False))
+    if int(meta.get("trials") or 0) < 1 + tested:
+        print(f"WARNING: the page registers {meta.get('trials')} trials but the map tests {tested} buckets (+1 for the rule)")
+    f = lambda v: "—" if pd.isna(v) else f"{v:+.3f}"
+    md = [f"Context map of the research check `{cpath.relative_to(REPO) if cpath.is_relative_to(REPO) else cpath}`: every signal traded "
+          f"(no portfolio caps), {len(tr)} trades, halves split {pd.Timestamp(split, unit='ms').date()}. Buckets were fixed at registration; "
+          f"a bucket counts only with n >= {a.min_n} and the same sign in both halves. {tested} buckets tested, each a trial.", "",
+          "| Context | Bucket | n (h1 / h2) | Net R | Net R h1 / h2 | Gross R | t | Status |", "|---|---|---|---|---|---|---|---|"]
+    for r in R.itertuples():
+        md.append(f"| {r.context} | {r.bucket} | {r.n} ({r.n_h1} / {r.n_h2}) | {f(r.net_r)} | {f(r.h1)} / {f(r.h2)} | {f(r.gross_r)} | "
+                  f"{'—' if pd.isna(r.t) else f'{r.t:.2f}'} | {r.status} |")
+    block = "<!-- context:start -->\n" + "\n".join(md) + "\n<!-- context:end -->"
+    if CTX.search(body):
+        body = CTX.sub(lambda _: block, body)
+    else:
+        body = re.sub(r"\n## Verdict\n", lambda _: f"\n## Context map\n\n{block}\n\n## Verdict\n", body, count=1)
+    meta["context_map"] = {f"{r.context}={r.bucket}": {"n": int(r.n), "h1": None if pd.isna(r.h1) else round(float(r.h1), 4),
+                                                        "h2": None if pd.isna(r.h2) else round(float(r.h2), 4), "status": r.status}
+                           for r in R.itertuples() if r.bucket != "missing"}
+    meta["updated"] = today()
+    write(path, meta, body)
+    out = cpath.with_suffix(".context.csv")
+    R.to_csv(out, index=False, float_format="%.4f")
+    wins = R[R.status == "wins in both halves"]
+    loses = R[R.status == "loses in both halves"]
+    log("experiment", f"{meta['id']} context map", [f"{tested} buckets tested (each a trial); table `{out.relative_to(REPO)}`.",
+        "Wins in both halves: " + (", ".join(f"{r.context}={r.bucket} ({r.h1:+.3f} / {r.h2:+.3f}, n {r.n})" for r in wins.itertuples()) or "none") + ".",
+        "Loses in both halves: " + (", ".join(f"{r.context}={r.bucket} ({r.h1:+.3f} / {r.h2:+.3f}, n {r.n})" for r in loses.itertuples()) or "none") + "."])
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -353,10 +470,17 @@ def main():
     v.add_argument("--why", required=True)
     sub.add_parser("status")
     at = sub.add_parser("attribute")
-    at.add_argument("run")
+    at.add_argument("run", help="a runner backtest folder, or a research check's json")
+    at.add_argument("--features", help="for a research check: parquet of signal features (instrument, bar_close_time, side, ...)")
     at.add_argument("--min-n", type=int, default=30)
+    cx = sub.add_parser("context")
+    cx.add_argument("id")
+    cx.add_argument("--check", required=True, help="the research check's json (its .trades.parquet sits next to it)")
+    cx.add_argument("--features", required=True, help="parquet of context fields per signal (instrument, bar_close_time, side, ...)")
+    cx.add_argument("--min-n", type=int, default=50)
     a = p.parse_args()
-    {"new": cmd_new, "record": cmd_record, "verdict": cmd_verdict, "status": cmd_status, "attribute": cmd_attribute}[a.cmd](a)
+    {"new": cmd_new, "record": cmd_record, "verdict": cmd_verdict, "status": cmd_status, "attribute": cmd_attribute,
+     "context": cmd_context}[a.cmd](a)
 
 
 if __name__ == "__main__":

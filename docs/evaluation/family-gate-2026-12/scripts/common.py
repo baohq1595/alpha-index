@@ -7,6 +7,7 @@ tables the report quotes go to docs/evaluation/family-gate-2026-12/tables/.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -14,7 +15,8 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path.home() / "workspace" / "alpha-index"
-MARKET_DB = ROOT / "data" / "market.db"
+# ALPHA_MARKET_DB points research at a snapshot (data/research/market.db) so the paper desk's file is never opened
+MARKET_DB = Path(os.environ.get("ALPHA_MARKET_DB", ROOT / "data" / "market.db"))
 BT = ROOT / "data" / "backtests"
 OUT = ROOT / "data" / "evaluation" / "family-gate-2026-12"
 TABLES = ROOT / "docs" / "evaluation" / "family-gate-2026-12" / "tables"

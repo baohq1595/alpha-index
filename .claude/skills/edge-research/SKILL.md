@@ -90,6 +90,15 @@ E="$PY knowledge/price-action/tools/edge.py"
      A **filter** on an existing family is checked by re-trading that family's stored signals
      (`backtest.db` table `signals`) with and without the filter. Then `$E record E0NN --check <json>`.
      It advances only if `advance` is true (n >= 100, net R > 0 and edge over placebo > 0 in both halves).
+     Research reads a snapshot, never the desk's file: `sqlite3 "file:data/market.db?mode=ro" ".backup data/research/market.db"`,
+     then run scripts with `ALPHA_MARKET_DB=data/research/market.db` (read by the fg `common.py` loaders and edgecheck).
+   - **Context map** (owner rule, 9 Dec 2026: judge by market context, never by the overall average). Pre-register
+     the context buckets in the page's frontmatter (`contexts:` list of `{name, col, values}` or `{name, col, cuts,
+     labels}`), count every bucket as a trial, have the script write a features parquet (instrument,
+     bar_close_time, side, one column per context), then `$E context E0NN --check <json> --features <parquet>`.
+     A bucket counts only with n >= 50 and the same sign in both halves; the deliverable is "trade it only in X" or
+     "it fails everywhere". Report the result with the portfolio limits (K 4 per side, 6 entries a day) next to the
+     relaxed one: add a `capped` block to the check json and `record` prints both.
    - **Family backtest** (needs a family). Add the version in `packages/signals/src/families/` (new file, new
      version, `designTrials` = the trials from the rulebook's ledger for that line), register it, `pnpm check`. Then
      run it on a snapshot so the paper desk keeps its database:

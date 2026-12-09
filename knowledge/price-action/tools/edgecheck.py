@@ -89,7 +89,7 @@ def check(signals: pd.DataFrame, tf: str, atr: str, exit: Exit, out: str | Path 
     res = {
         "n": int(len(R)), "signals": int(len(sig)), "skipped_instruments": skipped,
         "period": f"{pd.Timestamp(lo, unit='ms').date()} to {pd.Timestamp(hi, unit='ms').date()}",
-        "split": str(pd.Timestamp(split_ms, unit="ms").date()), "tf": tf, "atr": atr, "exit": exit.__dict__,
+        "split": str(pd.Timestamp(split_ms, unit="ms").date()), "split_ms": int(split_ms), "tf": tf, "atr": atr, "exit": exit.__dict__,
         "gross_r": float(R.gross_r.mean()), "placebo_gross_r": float(P.gross_r.mean()) if len(P) else float("nan"),
         "cost_r": float(R.cost_r.mean()), "net_r": float(R.net_r.mean()), "net_r_2x": float(R.net_r2x.mean()),
         "t": _tstat(R.net_r), "ci_lo": ci[0], "ci_hi": ci[1], "win_rate": float((R.net_r > 0).mean()),
