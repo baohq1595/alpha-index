@@ -103,3 +103,20 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E025, but the trap springs only on a daily close beyond the build's extreme (long: above the highest high of the 3 build bars; short: below their lowest low) within 3 days
 - Family `oi_trap`, stage research, trials 5.
 - Page: `wiki/exp-026-oi-trap-build-extreme.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E026 results recorded
+
+- Source: `data/evaluation/edge-research/E026.json`.
+- net R 0.047348584823015884, halves 0.07018349026637685 / 0.025536831965711812, gate —, edge vs placebo 0.06079999440601647.
+
+## [2026-12-09] experiment | E026 context map
+
+- 4 buckets tested (each a trial); table `data/evaluation/edge-research/E026.context.csv`.
+- Wins in both halves: side=short (+0.041 / +0.057, n 549), volatility regime (BB width percentile)=contraction (+0.102 / +0.061, n 572).
+- Loses in both halves: none.
+
+## [2026-12-09] experiment | E027 registered: OI-build trap, no shorts in a washed-out market
+
+- Rule: E026, but no new SHORT when fewer than 5% of perp_core members close above their EMA 200 (breadth200 < 0.05, E024's rule)
+- Family `oi_trap`, stage research, trials 1.
+- Page: `wiki/exp-027-oi-trap-no-washed-shorts.md`. Commit it before running anything.
