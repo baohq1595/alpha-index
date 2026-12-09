@@ -353,3 +353,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Verdicts: E036 fails (no edge over a plain 3-day break), E037 fails (filter works, signal does not); line closed.
 - Updated: order-flow-and-urgency, trapped-traders (crowd ranking; washed-out shorts on five entries), E024 Next,
   crypto-backtest-evidence §10, signal-builder-guide candidate A.
+
+## [2026-12-09] experiment | E038 registered: trend@1.2.0 under the risk engine
+
+- Rule: E024 as a family version (trend@1.2.0): trend@1.1.0 with no new short when breadth200 < 0.05; runner backtest with the paper desk's risk config
+- Family `trend`, stage backtest, trials 0.
+- Page: `wiki/exp-038-trend-1-2-runner.md`. Commit it before running anything.
