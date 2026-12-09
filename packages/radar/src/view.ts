@@ -96,7 +96,7 @@ export class RadarView {
    * The radar list at the last 1h close at or before t: the band's top N by same-hour RVOL among coins passing the
    * floors, plus every coin with an event in the last 24 h. Sorted: events first (newest), then rank.
    */
-  list(t: number, o: { venue?: string; candidate?: CandidateLookup; delisting?: (i: InstrumentId) => boolean; inBand?: (i: InstrumentId) => boolean; daily?: (i: InstrumentId) => DailyTrend | null } = {}): { closeTime: number | null; rows: RadarListRow[] } {
+  list(t: number, o: { venue?: string; candidate?: CandidateLookup; delisting?: (i: InstrumentId) => boolean; inBand?: (i: InstrumentId) => boolean; daily?: (i: InstrumentId) => DailyTrend | null; offHigh24h?: (i: InstrumentId) => number | null } = {}): { closeTime: number | null; rows: RadarListRow[] } {
     const close = this.repo.lastFrameClose('1h', RADAR_FEATURES_VERSION, t);
     if (close === null) return { closeTime: null, rows: [] };
     const frames = this.repo.framesAt('1h', close, RADAR_FEATURES_VERSION).filter((f) => (!o.venue || f.instrument.startsWith(`${o.venue}:`)) && f.finalAt <= t);
@@ -121,6 +121,7 @@ export class RadarView {
       const label = (e?.label as AttentionLabel | undefined) ?? null;
       const potential = longPotential({
         features: f, label, shortable, daily: o.daily?.(i) ?? null,
+        fresh: byInst.has(i), eventAgeH: e ? Math.round((close - e.closeTime) / 3_600_000) : null, offHigh24hPct: o.offHigh24h?.(i) ?? null,
         blockedReason: status.kind === 'blocked' ? status.reason : null,
       });
       rows.push({

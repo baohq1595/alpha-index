@@ -9,7 +9,12 @@
 import type { Candle } from '@alpha/core';
 import type { AttentionLabel } from './config.ts';
 
-export const POTENTIAL_VERSION = 'potential@1.0.0';
+export const POTENTIAL_VERSION = 'potential@1.1.0';
+// 1.1.0 (9 Dec 2026, replay of the first 25 radar hours, apps/server/scripts/radar-potential-replay.ts):
+//  - no score without this hour's frame: the list fell back to the last event's facts, up to 24 h old (ACT, 8 Dec)
+//  - the breakout bonus only while the breakout is at most 2 h old (fresh breakouts beat the hour by +2.7% over 4 h,
+//    older ones lagged it by -0.9%)
+//  - a pop that faded: 8% or more under the 24 h high once the attention run is over (MARSCOIN, 8-9 Dec, scored 0)
 
 export type PotentialTier = 'early' | 'building' | 'neutral' | 'late' | 'avoid';
 
@@ -48,6 +53,12 @@ export interface PotentialInput {
   blockedReason: string | null;
   shortable: boolean;
   daily: DailyTrend | null;
+  /** the coin has a radar frame at this close; false: the features are the last event's, up to 24 h old. Default true. */
+  fresh?: boolean;
+  /** hours since the latest attention event's bar (null: no event in the last 24 h) */
+  eventAgeH?: number | null;
+  /** last close vs the highest high of the last 24 1h bars, in % (0 = at the high) */
+  offHigh24hPct?: number | null;
 }
 
 export const POTENTIAL_CONFIG = {
@@ -79,9 +90,20 @@ export function dailyTrend(bars: Candle[]): DailyTrend | null {
   };
 }
 
+/** Last close vs the highest high of these 1h bars (the last 24), in %; null without bars. */
+export function offHigh24hPct(bars: Candle[]): number | null {
+  if (!bars.length) return null;
+  const high = Math.max(...bars.map((b) => b.high.toNumber()));
+  const last = bars.at(-1)!.close.toNumber();
+  return high > 0 ? (last / high - 1) * 100 : null;
+}
+
 /** Score one radar row. Higher = earlier, cleaner long; lower = late, crowded, or breaking down. */
 export function longPotential(i: PotentialInput): Potential {
   const f = i.features;
+  if (i.fresh === false && !i.blockedReason) {
+    return { version: POTENTIAL_VERSION, score: 0, tier: 'neutral', reasons: [{ pts: 0, text: 'No radar data this hour: scored again when it is back' }] };
+  }
   const out: PotentialReason[] = [];
   const add = (pts: number, text: string) => void out.push({ pts, text });
   let avoid = false;
@@ -119,6 +141,9 @@ export function longPotential(i: PotentialInput): Potential {
   if (runChg !== null && runChg >= 30) add(-25, `Already ${pct(runChg)} since the move started`);
   else if (runChg !== null && runChg >= 15) add(-10, `Stretched: ${pct(runChg)} since the move started`);
   if (runBars >= 12) add(-10, `Attention has lasted ${runBars} hours`);
+  // after the run: the pop is over and price gave it back (the run fields reset to zero, so they no longer see it)
+  const off24 = i.offHigh24hPct ?? null;
+  if (runBars === 0 && i.label !== null && off24 !== null && off24 <= -8) add(off24 <= -15 ? -30 : -20, `Faded ${pct(off24)} from its 24h high after the pop`);
   if (moveAtr !== null && moveAtr >= 3) add(-15, `One-bar jump of ${moveAtr.toFixed(1)} ATR`);
   if (upperWick !== null && upperWick >= 0.4 && (chg ?? 0) >= 0) add(-10, 'Long upper wick: sold into the high');
   if (funding !== null && funding >= 0.0005) add(-20, `Longs crowded: funding ${(funding * 100).toFixed(3)}%/8h`);
@@ -141,7 +166,7 @@ export function longPotential(i: PotentialInput): Potential {
 
   // --- early, broad, uncrowded ---
   if (i.label === 'quiet_build') add(25, 'Quiet build: positions loading while price is flat');
-  if (i.label === 'breakout') add(20, 'Breakout on volume with broad participation');
+  if (i.label === 'breakout' && (i.eventAgeH ?? 0) <= 2) add(20, 'Breakout on volume with broad participation');
   else if (donchian === 1) add(10, 'Closed above its 20-bar high');
   if (runBars >= 1 && runBars <= 3 && runChg !== null && runChg >= 0 && runChg < 10) add(20, `Early: ${runBars}h into the move, ${pct(runChg)}`);
   else if (runBars >= 4 && runBars <= 8 && runChg !== null && runChg >= 0 && runChg < 15) add(8, `${runBars}h into the move, ${pct(runChg)}`);

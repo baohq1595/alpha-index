@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { D, type Candle, type InstrumentId } from '@alpha/core';
-import { dailyTrend, longPotential, type DailyTrend, type PotentialInput } from '../src/index.ts';
+import { dailyTrend, longPotential, offHigh24hPct, type DailyTrend, type PotentialInput } from '../src/index.ts';
 
 const UP: DailyTrend = { up: true, down: false, breakdown: false, ret7dPct: 8, ret30dPct: 25, offHigh30dPct: -4 };
 const DOWN: DailyTrend = { up: false, down: true, breakdown: true, ret7dPct: -20, ret30dPct: -35, offHigh30dPct: -45 };
@@ -22,7 +22,7 @@ describe('long potential', () => {
     expect(p.score).toBeGreaterThanOrEqual(40);
     expect(p.reasons.reduce((a, r) => a + r.pts, 0)).toBe(p.score);
     expect(p.reasons.map((r) => r.text)).toEqual(expect.arrayContaining(['Daily uptrend: over a rising 20-day average', 'Early: 2h into the move, +4%']));
-    expect(p.version).toBe('potential@1.0.0');
+    expect(p.version).toBe('potential@1.1.0');
   });
 
   it('a strong pop inside a daily downtrend is at most building: a bounce, not an early long', () => {
@@ -64,6 +64,39 @@ describe('long potential', () => {
     const none = longPotential(early({ daily: null }));
     expect(none.reasons.map((r) => r.text)).toContain('No daily trend yet (under 21 daily bars)');
     expect(none.score).toBe(base - 12 - 5);
+  });
+});
+
+describe('long potential 1.1.0 (replay of the first radar hours)', () => {
+  it('no frame this hour: no score from old event facts, unless a block makes it avoid', () => {
+    expect(longPotential(early({ label: 'breakout', fresh: false }))).toEqual({
+      version: 'potential@1.1.0', score: 0, tier: 'neutral', reasons: [{ pts: 0, text: 'No radar data this hour: scored again when it is back' }],
+    });
+    expect(longPotential(early({ fresh: false, blockedReason: 'delisting' })).tier).toBe('avoid');
+  });
+
+  it('the breakout bonus lasts 2 hours after the breakout bar', () => {
+    const at = (h: number) => longPotential(early({ label: 'breakout', eventAgeH: h }));
+    expect(at(0).score - at(3).score).toBe(10); // +20 breakout gives way to +10 for closing above the 20-bar high
+    expect(at(2).reasons.map((r) => r.text)).toContain('Breakout on volume with broad participation');
+    expect(at(3).reasons.map((r) => r.text)).not.toContain('Breakout on volume with broad participation');
+  });
+
+  it('a pop that faded: 8% under the 24h high after the run is -20, 15% is -30; not during a run or without attention', () => {
+    const after = (off: number, o: Partial<PotentialInput> = {}) =>
+      longPotential(early({ label: 'unusual_volume', offHigh24hPct: off, ...o }, { run_bars: 0, run_chg_pct: null, run_off_high_pct: null }));
+    const base = after(-2).score;
+    expect(after(-9).score - base).toBe(-20);
+    expect(after(-16).score - base).toBe(-30);
+    expect(after(-16).reasons.map((r) => r.text)).toContain('Faded -16% from its 24h high after the pop');
+    expect(after(-16, { label: null }).reasons.some((r) => r.text.startsWith('Faded'))).toBe(false);
+    expect(longPotential(early({ label: 'unusual_volume', offHigh24hPct: -16 })).reasons.some((r) => r.text.startsWith('Faded'))).toBe(false);
+  });
+
+  it('24h high: last close against the highest high of the bars', () => {
+    const bar = (high: number, close: number) => ({ high: D(high), close: D(close) }) as unknown as Candle;
+    expect(offHigh24hPct([bar(110, 105), bar(108, 99)])).toBeCloseTo(-10);
+    expect(offHigh24hPct([])).toBeNull();
   });
 });
 

@@ -7,7 +7,7 @@ import {
   type AnalysisEngine, type Instrument, barOpen, TF_MS,
 } from '@alpha/core';
 import { AnnouncementRepo, AttentionRepo, AuditRepo, CollectorRepo, BriefRepo, CardRepo, ChatRepo, InboxRepo, NewsRepo, GuardianRepo, LedgerRepo, MarketRepo, openDb, SignalRepo, TradingRepo, type AttentionEventRow, type FamilyStatus } from '@alpha/db';
-import { dailyTrend, LABEL_NAMES, oiStopScale, POTENTIAL_VERSION, RADAR_CONFIG, RadarJob, RadarView, smallCapUniverse, type AttentionLabel } from '@alpha/radar';
+import { dailyTrend, LABEL_NAMES, offHigh24hPct, oiStopScale, POTENTIAL_VERSION, RADAR_CONFIG, RadarJob, RadarView, smallCapUniverse, type AttentionLabel } from '@alpha/radar';
 import type { AttentionRisk } from '@alpha/risk';
 import { Guardian, GuardianAnnotator } from '@alpha/guardian';
 import { alphaAlert, CandleSync, FreshnessTracker, perpCoreUniverse, recordListingEvents, runAlphaWatch, type FeedKind } from '@alpha/marketdata';
@@ -727,7 +727,9 @@ export function createRuntime(cfg: Config, deps: {
           const band = new Set(market.universeAt(smallCapUniverse(venue), now));
           // the daily trend for the long-potential score: the coin's last 40 closed 1d bars (the radar syncs 1d for members)
           const daily = (i: InstrumentId) => dailyTrend(market.lastCandles(i, '1d', 40, now));
-          return { venue, band: band.size, ...radarView.list(now, { venue, candidate: radarCandidate, delisting, inBand: (i) => band.has(i), daily }) };
+          // how far under its 24h high: a pop that faded once the attention run is over (potential 1.1.0)
+          const offHigh24h = (i: InstrumentId) => offHigh24hPct(market.lastCandles(i, '1h', 24, now));
+          return { venue, band: band.size, ...radarView.list(now, { venue, candidate: radarCandidate, delisting, inBand: (i) => band.has(i), daily, offHigh24h }) };
         });
         return {
           enabled: !!radarJob, featuresVersion: 'radar@1.0.0', labelsVersion: 'attention@1.0.0', potentialVersion: POTENTIAL_VERSION, now,

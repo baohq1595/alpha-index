@@ -145,7 +145,7 @@ job, so no new cost.
 
 ### Long potential score (owner request, 8 Dec 2026; not tested yet)
 
-The list is sorted by a **long potential** score (`potential@1.0.0`, `packages/radar/src/potential.ts`): from "could
+The list is sorted by a **long potential** score (`potential@1.1.0`, `packages/radar/src/potential.ts`): from "could
 enter long early and make money" at the top down to "possible rug, flush, or the move is over" at the bottom. It is a
 points table over the facts the radar already has at the last closed 1h bar, plus the coin's daily trend from its
 stored closed 1d bars. Every point it gives or takes is a reason in the chip's tooltip.
@@ -163,6 +163,20 @@ stored closed 1d bars. Every point it gives or takes is a reason in the chip's t
   look at; it does not say a long will pay. **Before relying on it, the event study (§5) scores it:** forward returns
   net of per-coin costs by score decile and by tier, on the hold-out. Until then the panel marks it "untested", and a
   change to any number is a new version.
+- **1.1.0 (9 Dec 2026), from a replay of the first 25 stored radar hours** (7-9 Dec, 1,600 rows with a frame, 119
+  coins; `apps/server/scripts/radar-potential-replay.ts`, read-only on market.db, forward returns from 1h closes):
+  - A coin with no frame at the hour was scored from its last event's facts, up to 24 h old (ACT showed the same
+    numbers for 13 hours on 8 Dec). Now: no score until a frame is back.
+  - The breakout bonus counts for 2 hours after the breakout bar. Fresh breakouts beat the hour's average by +2.7%
+    over the next 4 h (52 rows, 26 coins); breakouts 3-24 h old lagged it by -0.9% (30 rows, 5 coins).
+  - A pop that faded was invisible: once the run ends its fields reset, so MARSCOIN 13% under its 24 h high scored 0.
+    Now -20 at 8% under the 24 h high after an attention event, -30 at 15%.
+  - What the replay says overall (thin: two days, one market mood): the score ranks a little (per-hour rank
+    correlation with the 4 h return +0.06, positive in 15 of 21 hours). Building beat the hour by +1.3% over 4 h and
+    +7.8% over 24 h; Avoid lagged it by -0.9% and -2.2%. **Early did worst** (-4.5% over 4 h, 9 rows, about 7 coins),
+    and the points for a daily uptrend, new OI on a calm rise and shorts paying funding went with below-average 4 h
+    returns, while the daily-downtrend penalty did not. Not changed on two days of data: **re-run the replay when
+    there are two weeks of radar hours** and decide then on the Early tier, the daily-trend cap and those weights.
 
 ## 4. Protection rules (no edge needed, can ship first)
 
