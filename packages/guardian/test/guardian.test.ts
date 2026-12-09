@@ -178,6 +178,31 @@ describe('Guardian: each event kind fires on a fixture, once', () => {
   });
 });
 
+describe('Guardian: fading', () => {
+  it('a trade that gave back its gain with the trend turned fires one fading alert, past the cooldown; the web reads the same check', async () => {
+    const s = await setup();
+    const tr = s.store.trade(s.tradeId)!;
+    // 1h bars: flat at 100 before the entry, up to 108 (1 R = risk 2.5 / qty 0.5 = 5 per unit, so best +1.6 R), then a slide to 100.6
+    const first = Math.floor(tr.openedAt! / H) * H - 100 * H;
+    const closes = [...Array.from({ length: 100 }, () => 100), 102, 104, 106, 108, ...Array.from({ length: 40 }, (_, k) => 107.5 - k * 0.17)];
+    s.market.insertCandles(closes.map((c, k) => ({
+      instrument: I, tf: '1h', openTime: first + k * H, closeTime: first + (k + 1) * H - 1,
+      open: D(c), high: D(c), low: D(c), close: D(c), volume: D(1), quoteVolume: D(c), trades: 1, takerBuyBase: D(0.5),
+    }) as never), 0);
+    s.clock.set(first + closes.length * H + 60_000);
+    s.setMark('100.6');
+    // another alert just went out for the symbol: fading still goes (always-alert)
+    s.trading.setTradingState('REDUCING', 'test', 'risk', s.clock.now() - 1);
+    const r = await s.g.tick();
+    expect(kinds(r)).toEqual(['fading', 'risk_state']);
+    const f = r.fired.find((x) => x.kind === 'fading')!;
+    expect(f.text).toMatch(/^<b>Fading before the target: consider closing\.<\/b> Gave back most of the gain: best \+1\.\dR, now \+0\.\dR; /);
+    expect(s.g.fade(tr, s.clock.now())!.status).toBe('fading');
+    s.later(60 * 60_000);
+    expect((await s.g.tick()).fired).toEqual([]);
+  });
+});
+
 describe('Guardian cooldowns', () => {
   it('one alert per symbol per 30 minutes, except stop and invalidation events', async () => {
     const s = await setup();

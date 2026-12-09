@@ -237,6 +237,16 @@ export interface OpenTrade {
   pnlNow: number | null;
   openedAt: number | null;
   source: string;
+  /** the guardian's fade check: is the trade losing its move before the target? */
+  fade?: TradeFade | null;
+}
+
+export interface TradeFade {
+  status: 'ok' | 'weakening' | 'fading';
+  score: number;
+  reasons: string[];
+  bestR: number | null;
+  version: string;
 }
 
 export interface DeskSummary {

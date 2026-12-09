@@ -10,6 +10,7 @@ import type { SignalFamily } from '@alpha/signals';
 import { eventFacts } from '@alpha/snapshot';
 import { tradeInstrument } from '@alpha/plan';
 import { escapeHtml } from '@alpha/notify';
+import { fadeCheck, type Fade, type FadeStatus } from './fade.ts';
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -36,11 +37,11 @@ export const DEFAULT_GUARDIAN_CONFIG: GuardianConfig = {
 };
 
 /** Stop and invalidation events (and delistings) bypass the per-symbol cooldown (F7). */
-export const ALWAYS_ALERT: ReadonlySet<GuardianKind> = new Set(['stop_near', 'invalidation_hit', 'invalidation_near', 'delist_notice']);
+export const ALWAYS_ALERT: ReadonlySet<GuardianKind> = new Set(['stop_near', 'invalidation_hit', 'invalidation_near', 'delist_notice', 'fading']);
 
 const SEVERITY: Record<GuardianKind, Severity> = {
   delist_notice: 'urgent', stop_near: 'high', invalidation_hit: 'high', invalidation_near: 'info', target_touched: 'info',
-  funding_flip: 'info', funding_extreme: 'high', vol_anomaly: 'info', unlock_near: 'high', risk_state: 'high', stale_feed: 'high',
+  funding_flip: 'info', funding_extreme: 'high', vol_anomaly: 'info', unlock_near: 'high', risk_state: 'high', stale_feed: 'high', fading: 'high',
 };
 const RANK: Record<Severity, number> = { info: 0, high: 1, urgent: 2 };
 
@@ -54,6 +55,8 @@ export interface GuardianOptions {
   clock: Clock;
   mark: (i: InstrumentId) => { price: Decimal; ts: number } | undefined;
   staleFeeds: (i: InstrumentId) => string[];
+  /** the radar's long-potential tier for a coin on its list (the fade check counts late and avoid against a long) */
+  radarTier?: (i: InstrumentId) => { tier: string; reason: string | null } | null;
   /** the venue holds the stop (live); on the paper venue the desk checks it on fresh prices. Default true. */
   stopsOnVenue?: boolean;
   notify: (m: OutboundMessage) => Promise<unknown>;
@@ -80,6 +83,31 @@ export class Guardian {
   readonly cfg: GuardianConfig;
   constructor(private readonly o: GuardianOptions) {
     this.cfg = { ...DEFAULT_GUARDIAN_CONFIG, ...o.config };
+  }
+
+  private readonly fadeCache = new Map<string, { at: number; fade: Fade | null }>();
+  /** the last fade status per trade (in memory: after a restart a trade needs the full score to be fading again) */
+  private readonly fadePrev = new Map<string, FadeStatus>();
+
+  /**
+   * Is the trade losing its move before the target (fade.ts)? From the 1h bars since entry and the mark; null without
+   * an entry fill or bars. Kept a minute: the web reads it on every desk poll.
+   */
+  fade(tr: TradeRow, now: number): Fade | null {
+    const hit = this.fadeCache.get(tr.id);
+    if (hit && now - hit.at < 60_000) return hit.fade;
+    const i = tradeInstrument(tr);
+    const en = this.o.store.fills(tr.id).filter((f) => f.role === 'en');
+    const qty = en.reduce((a, f) => a + f.qty.toNumber(), 0);
+    const entry = entryPrice(this.o.store, tr)?.toNumber();
+    const bars1h = this.o.market.lastCandles(i, '1h', 120, now);
+    const fade = !tr.openedAt || !entry || qty <= 0 || !bars1h.length ? null : fadeCheck({
+      side: tr.side, entry, rUnit: tr.riskAmount.toNumber() / qty, openedAt: tr.openedAt, now,
+      price: this.o.mark(i)?.price.toNumber() ?? null, bars1h, radar: this.o.radarTier?.(i) ?? null, prev: this.fadePrev.get(tr.id) ?? null,
+    });
+    if (fade) this.fadePrev.set(tr.id, fade.status);
+    this.fadeCache.set(tr.id, { at: now, fade });
+    return fade;
   }
 
   /** One pass over every open trade of the broker's venue (a desk per venue, R5). Protective actions first, then alerts. */
@@ -235,6 +263,11 @@ export class Guardian {
     const sc = this.o.events.lastStateChange();
     if (sc && sc.ts > tr.openedAt!) out.push({ kind: 'risk_state', key: `state:${sc.id}`, detail: { from: sc.from, to: sc.to, reason: sc.reason },
       text: `Trading state ${sc.from} → ${sc.to} (${escapeHtml(sc.reason)}).` });
+
+    // fading: the trade is losing its move before the target (fade.ts); once per trade, the web shows it as it changes
+    const fade = this.fade(tr, now);
+    if (fade?.status === 'fading') out.push({ kind: 'fading', key: 'fading', detail: { score: fade.score, bestR: fade.bestR, nowR: fade.nowR, version: fade.version },
+      text: `<b>Fading before the target: consider closing.</b> ${fade.reasons.map((r) => escapeHtml(r.text)).join('; ')}.` });
 
     // stale_feed: once per staleness episode (keyed by the last mark time)
     const stale = this.o.staleFeeds(i);

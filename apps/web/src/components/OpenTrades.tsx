@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import type { DeskSummary } from '../api/types';
 import { formatPrice } from '../chart/names';
+import { fadeBadge } from './fadeFormat';
 
 const usd = (x: number | null) => (x === null ? '—' : `${x >= 0 ? '+' : '−'}$${Math.abs(x).toLocaleString('en-US', { maximumFractionDigits: 2 })}`);
 
@@ -36,8 +37,10 @@ export function OpenTrades({ summary, onSelect, onChanged }: { summary: DeskSumm
       </div>
       {summary.trades.length === 0 && <div className="text-zinc-500">None.</div>}
       <ul className="space-y-1.5">
-        {summary.trades.map((t) => (
-          <li key={t.id} className="rounded border border-zinc-800 p-2">
+        {summary.trades.map((t) => {
+          const badge = fadeBadge(t.fade);
+          return (
+          <li key={t.id} className={`rounded border p-2 ${t.fade?.status === 'fading' ? 'border-red-800' : 'border-zinc-800'}`}>
             <div className="flex items-center gap-2">
               <button onClick={() => onSelect(t.instrument)} className="font-semibold text-zinc-200 hover:text-sky-300" title="Show on the chart">{t.instrument.split(':')[1]}</button>
               <span className={t.side === 'long' ? 'text-emerald-300' : 'text-red-300'}>{t.side.toUpperCase()}</span>
@@ -56,11 +59,18 @@ export function OpenTrades({ summary, onSelect, onChanged }: { summary: DeskSumm
                   <button disabled={busy} onClick={() => setClosing(null)} className="rounded border border-zinc-700 px-2 py-0.5 text-zinc-300">Keep</button>
                 </span>
               ) : (
-                <button onClick={() => setClosing(t.id)} className="ml-auto rounded border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:bg-zinc-800">Close</button>
+                <button onClick={() => setClosing(t.id)} className={`ml-auto rounded border px-2 py-0.5 hover:bg-zinc-800 ${t.fade?.status === 'fading' ? 'border-red-700 text-red-200' : 'border-zinc-700 text-zinc-300'}`}>Close</button>
               )}
             </div>
+            {badge && (
+              <div className="mt-1 flex items-start gap-2" title={badge.title}>
+                <span className={`shrink-0 rounded px-1.5 py-0.5 ${badge.className}`}>{badge.label}</span>
+                <span className="text-zinc-400">{t.fade!.reasons.join(' · ')}</span>
+              </div>
+            )}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {msg && <div className="mt-1 text-zinc-400">{msg}</div>}
     </div>

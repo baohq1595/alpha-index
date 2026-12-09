@@ -8,7 +8,7 @@ type Row = Record<string, unknown>;
 
 export const GUARDIAN_KINDS = [
   'stop_near', 'invalidation_hit', 'invalidation_near', 'target_touched', 'funding_flip', 'funding_extreme', 'vol_anomaly',
-  'delist_notice', 'unlock_near', 'risk_state', 'stale_feed',
+  'delist_notice', 'unlock_near', 'risk_state', 'stale_feed', 'fading',
 ] as const;
 export type GuardianKind = (typeof GUARDIAN_KINDS)[number];
 
