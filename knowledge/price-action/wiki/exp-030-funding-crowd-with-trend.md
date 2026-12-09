@@ -1,7 +1,7 @@
 ---
 title: E030 Funding crowd break, not against the daily trend
 type: experiment
-summary: 'Round 1 of E029: skip funding-crowd traps that run against the daily swing trend, the book''s own filter for trapped-trader setups.'
+summary: Skipping traps against the daily swing trend (book p.223) dropped 520 signals that lost -0.047 / -0.034 R and lifted the signal to +0.034 R (t 2.37), halves +0.047 / +0.028, +0.053 R with portfolio limits; in-sample.
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - trend
 - round-1
 codability: codable
-evidence: pending
+evidence: 'promising: net R 0.03436254292643476, halves 0.047429260366416204 / 0.027772723081703372'
 sources:
 - exp
 updated: '2026-12-09'
@@ -23,13 +23,33 @@ idea_from:
 - setup-bof
 - exp-029-funding-crowd-break
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: promising
 family: funding_trap
 trials: 1
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 2437
+  net_r: 0.03436254292643476
+  gross_r: 0.020975296823046594
+  placebo_gross_r: 0.005681882745355331
+  edge_vs_placebo: 0.015293414077691261
+  cost_r: -0.013387246103388165
+  ci_lo: -0.001054529055125553
+  ci_hi: 0.07040434433661774
+  t: 2.373946441837067
+  first_half: 0.047429260366416204
+  second_half: 0.027772723081703372
+  split: '2024-01-04'
+  period: 2021-02-02 to 2026-12-05
+  advance: true
+  base_net_r: 0.020154998721873527
+  dropped_n: 520
+  dropped_net_r: -0.03854470893780288
+  capped_n: 1326
+  capped_net_r: 0.0533
+  capped_dsr: 0.739
+run: data/evaluation/edge-research/E030.json
 ---
 
 # E030 Funding crowd break, not against the daily trend
@@ -73,18 +93,30 @@ both halves. Capped replica next to it.
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-02-02 to 2026-12-05, result file `data/evaluation/edge-research/E030.json`.
+
+- Filter check. Without the filter: net +0.020 (halves +0.025 / +0.018). Dropped signals traded alone: n 520, net -0.039 (t -1.56; halves -0.047 / -0.034). The lines below are the kept signals.
+- Signals 2437; gross R +0.021 vs placebo +0.006: edge before costs +0.015 R.
+- Costs -0.013 R; net R +0.034 (t 2.37); 95% CI -0.001 to +0.070.
+- Halves (split 2024-01-04): net +0.047 / +0.028; edge vs placebo +0.037 / +0.005.
+- Advance to a family backtest: **yes** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 1326, net +0.053 (halves +0.039 / +0.061), annual Sharpe 1.02, DSR 0.739 at N 22. Without limits: annual Sharpe 0.72, DSR 0.427.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**promising.** Skipping traps against the daily swing trend (book p.223) dropped 520 signals that lost -0.047 / -0.034 R and lifted the signal to +0.034 R (t 2.37), halves +0.047 / +0.028, +0.053 R with portfolio limits; in-sample.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **The book's trend filter for traps works on a measured crowd.** Signals that ran against the daily swing trend lost
+  −0.047 / −0.034 R traded alone; dropping them turned the edge over the placebo positive in both halves
+  (+0.037 / +0.005) and net R to +0.034 (t 2.37). A crowd that sits with a steady trend is not trapped by a 3-day break.
+- Pages updated: [trapped traders](trapped-traders.md), [setup BOF](setup-bof.md).
 
 ## Next
+
+- Round 2: [E031](exp-031-funding-crowd-no-washed-shorts.md).
 
 ## Related
 

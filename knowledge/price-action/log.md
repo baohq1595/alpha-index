@@ -211,3 +211,34 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E031, but a crowded-long (short) signal also needs 3-day funding above the exchange default (f3d > 9 x 0.01% = 0.0009)
 - Family `funding_trap`, stage research, trials 1.
 - Page: `wiki/exp-032-funding-crowd-premium.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E032 results recorded
+
+- Source: `data/evaluation/edge-research/E032.json`.
+- net R 0.06466782313522507, halves 0.1117219547336872 / 0.04286224995544992, gate —, edge vs placebo 0.03783551086120183.
+
+## [2026-12-09] experiment | E029 verdict: fails
+
+- The funding crowd caught by a 3-day break has no price edge: gross +0.008 R against +0.008 for random entries and below a plain 3-day break; its +0.020 R net is funding collected, and against-trend and washed-out signals lose in both halves.
+- Update the Crypto notes / evidence of: `trapped-traders`, `order-flow-and-urgency`, `strength-and-weakness`, `crypto-adaptation`, `crypto-backtest-evidence`, `exp-020-funding-fade`, `exp-027-oi-trap-no-washed-shorts`, then rebuild.
+
+## [2026-12-09] experiment | E030 verdict: promising
+
+- Skipping traps against the daily swing trend (book p.223) dropped 520 signals that lost -0.047 / -0.034 R and lifted the signal to +0.034 R (t 2.37), halves +0.047 / +0.028, +0.053 R with portfolio limits; in-sample.
+- Update the Crypto notes / evidence of: `trapped-traders`, `setup-bof`, `exp-029-funding-crowd-break`, then rebuild.
+
+## [2026-12-09] experiment | E031 verdict: promising
+
+- No shorts when breadth200 < 0.05 dropped 219 signals that lost -0.083 R in both halves (third signal where E024's rule holds) and lifted the trap to +0.042 R (t 2.72), halves +0.065 / +0.031; +0.056 R, Sharpe 1.04, DSR 0.75 at N 23 with portfolio limits; in-sample.
+- Update the Crypto notes / evidence of: `trapped-traders`, `exp-024-washed-out-shorts`, `exp-027-oi-trap-no-washed-shorts`, `exp-030-funding-crowd-with-trend`, then rebuild.
+
+## [2026-12-09] experiment | E032 verdict: inconclusive
+
+- Requiring crowded longs to pay above the default funding failed its drop test: the dropped shorts made -0.069 / +0.005 R; the kept set rose to +0.065 R (Sharpe 1.19 capped) by shedding flat trades, not losers; not adopted.
+- Update the Crypto notes / evidence of: `trapped-traders`, `crypto-adaptation`, `exp-031-funding-crowd-no-washed-shorts`, then rebuild.
+
+## [2026-12-09] lint | E029-E032 funding-crowd trap filed into the wiki
+
+- Verdicts: E029 fails (no price edge; net is carry), E030 promising, E031 promising (best version), E032 inconclusive.
+- Crypto notes / evidence updated: trapped-traders, order-flow-and-urgency, strength-and-weakness, crypto-adaptation,
+  setup-bof; crypto-backtest-evidence §8; signal-builder-guide candidate A; E020 and E024 Next.

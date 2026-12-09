@@ -12,7 +12,7 @@ tags:
 - stops
 - contrarian
 codability: proxy
-evidence: 'OI-build trap promising: +0.058 R, halves +0.084 / +0.034, past the build''s extreme, no washed-out shorts (E026, E027); washed-out shorts lose on two signals (E024, E027); BOF in ranges +0.02 R, t<1 (fg §12.3); retail-short positioning +0.07 R, faded 2025-26 (fg §14.4)'
+evidence: OI-build trap +0.058 R and funding-crowd trap +0.042 R, both halves, in-sample (E027, E031); against-trend traps lose (E030); washed-out shorts lose on three signals (E024, E027, E031); BOF in ranges +0.02 R, t<1 (fg §12.3)
 sources:
 - ytc
 - fg
@@ -122,6 +122,13 @@ Our design, not the book's. Every number below is **our choice** unless a page i
   hedgers and basis traders, who are not stopped out by a reclaim; long builds are mostly leveraged and get forced out.
 - **The washed-out short trap is general.** Shorts opened when breadth200 < 0.05 lost on a second, unrelated signal
   (−0.111 / −0.254 R, E027), as they did on trend breakouts (E024).
+- **The book's "skip a trap against a strong trend" holds on measured crowds.** On the funding-crowd trap, signals
+  against the daily swing trend lost −0.047 / −0.034 R; dropping them made the edge positive in both halves
+  ([E030](exp-030-funding-crowd-with-trend.md)).
+- **Washed-out shorts lose on a third signal** (−0.083 R in both halves, [E031](exp-031-funding-crowd-no-washed-shorts.md)).
+- **Which crowd can be trapped depends on the measure.** OI builds: fading failed *long* builds worked (E027). Funding:
+  fading crowded *shorts* (negative funding) worked, crowded longs were flat (E031), partly because negative-funding
+  shorts pay large carry to the side that fades them.
 
 ## Pitfalls
 

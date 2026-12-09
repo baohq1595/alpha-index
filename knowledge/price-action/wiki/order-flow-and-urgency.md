@@ -11,7 +11,7 @@ tags:
 - supply-demand
 - sentiment
 codability: proxy
-evidence: 'Positioning informative: retail long/short ratio (fg §14.3); OI build plus a close beyond the build''s extreme +0.058 R in both halves (E027); taker ratio mixed, OI change alone and funding alone no edge (fg §14.1, §14.3)'
+evidence: 'Positioning: retail long/short ratio informative (fg §14.3); OI build plus a close beyond the build''s extreme +0.058 R (E027); funding alone (E020) and funding plus price proof (E029) no price edge; taker ratio mixed (fg §14.3)'
 sources:
 - ytc
 - fg
@@ -107,6 +107,10 @@ Our inferences; the book gives no formula.
 - **Crowding on the trapped side helped a little.** In the context map of [E025](exp-025-oi-build-trap.md), signals
   where retail leaned with the trapped side (+0.030 / +0.021 R) or the trapped side paid the most funding
   (+0.011 / +0.021 R) beat the rest; a crowd leaning our way hurt. All effects under 0.05 R.
+- **Funding with price proof added no price edge.** Fading the market's top/bottom funding decile after a close
+  beyond the prior 3 days' extreme had gross R equal to random entries and below a plain 3-day break
+  ([E029](exp-029-funding-crowd-break.md)). Unlike OI (E027), funding does not locate a crowd whose exits move price;
+  its value was the carry the crowd pays.
 
 ## Pitfalls
 

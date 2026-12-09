@@ -62,6 +62,11 @@ attached to it has to be re-derived.**
 - Open-interest history lives outside market.db: the archive behind fg §14 and E025-E028 is `data/raw/binance_metrics`
   → `data/evaluation/family-gate-2026-12/oi_daily.parquet`; the desk's `open_interest` table starts 2026-12-04. A
   family built on OI needs that history loaded first.
+- Funding is a return source, not only a cost: fading crowded shorts (bottom-decile, negative funding) for 7 days
+  collected about 0.05 R a trade ([E031](exp-031-funding-crowd-no-washed-shorts.md)).
+- Binance's default funding is 0.01% per 8 h (the interest component). A coin at that rate pays no long premium even
+  when it ranks in the market's top funding decile; 43% of top-decile shorts were such coins
+  ([E032](exp-032-funding-crowd-premium.md)). Test crowds against the default, not only by rank.
 
 ## What does not change
 

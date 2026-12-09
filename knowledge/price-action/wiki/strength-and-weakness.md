@@ -153,6 +153,8 @@ Lookahead traps:
   build bars' highest high) made +0.047 R; one that only gets back to its starting close made +0.004 R
   ([E026](exp-026-oi-trap-build-extreme.md), [E025](exp-025-oi-build-trap.md)). In volatility expansion the partial
   version lost in both halves (−0.031 / −0.035 R): a strong, volatile leg that pauses is not a failure.
+- A close beyond the prior 3 days' extreme, used as "strength against the crowd" after a funding extreme, was no
+  better than the same break on any day ([E029](exp-029-funding-crowd-break.md)).
 
 ## Pitfalls
 

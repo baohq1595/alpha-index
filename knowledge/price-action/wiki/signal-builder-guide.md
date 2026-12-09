@@ -98,6 +98,10 @@ funding extremes. One trial each.
   in both halves, +0.042 R with portfolio limits ([E027](exp-027-oi-trap-no-washed-shorts.md), promising, in-sample;
   [crypto backtest evidence](crypto-backtest-evidence.md) §7). Next for it: the OI history in market.db and a family,
   then forward evidence. Judge by context: shorts and volatility contraction carry it.
+  Done for funding (E029-E032): funding plus price proof had no price edge, but with the book's trend filter and no
+  washed-out shorts it made +0.042 R in both halves, +0.056 R and Sharpe 1.04 with portfolio limits, mostly from longs
+  that fade negative-funding crowds and collect their carry ([E031](exp-031-funding-crowd-no-washed-shorts.md),
+  promising, in-sample; [crypto backtest evidence](crypto-backtest-evidence.md) §8).
 
 **B. One fair test of the book's top layers (`ytc_lite`).** From fg §11.6, all numbers fixed before any run:
 structure on 1d, trade on 4h; 2-bar swings used 2 bars late; top 3-5 daily zones ranked by departure speed; swing

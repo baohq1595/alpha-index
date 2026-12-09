@@ -11,7 +11,7 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E028 (9 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E032 (9 Dec 2026)
 sources:
 - fg
 updated: '2026-12-09'
@@ -150,6 +150,24 @@ fade the crowd that built (7-day hold, 3 ATR stop). 1d bars, 2021-12 to 2026-12,
   +0.017 to +0.061 R.
 - Costs were 0.013-0.015 R a trade on 1d. All in-sample: promising at best.
 
+## 8. A funding crowd caught by a 3-day break (E029-E032)
+
+Signal: the coin's 3-day funding in the market's top decile (positive) or bottom decile (negative) at the previous close,
+then a close beyond the prior 3 days' extreme against that crowd; fade it for 7 days (3 ATR stop). ~160 perp_core coins,
+1d, 2021-02 to 2026-12.
+
+| Version | n | Net R | Halves | With portfolio limits (K 4, 6 a day) |
+|---|---|---|---|---|
+| [E029](exp-029-funding-crowd-break.md) as registered | 2,847 | +0.020 | +0.025 / +0.018 | +0.043 (+0.032 / +0.048) |
+| [E030](exp-030-funding-crowd-with-trend.md) + not against the daily swing trend | 2,437 | +0.034 | +0.047 / +0.028 | +0.053 (+0.039 / +0.061) |
+| [E031](exp-031-funding-crowd-no-washed-shorts.md) + no shorts when breadth200 < 0.05 | 2,268 | +0.042 | +0.065 / +0.031 | +0.056 (+0.045 / +0.059), Sharpe 1.04, DSR 0.75 at N 23 |
+| [E032](exp-032-funding-crowd-premium.md) + shorts need funding above the default (not adopted) | 1,680 | +0.065 | +0.112 / +0.043 | failed its drop test |
+
+- No price edge as registered (gross equal to the placebo, below a plain 3-day break); the net was funding collected.
+- **Where it wins:** longs that fade negative-funding crowds (+0.138 / +0.081 R in E031), trades with the daily swing
+  trend. **Where it loses:** against the trend, washed-out markets for shorts. Shorts are flat.
+- In-sample: promising at best.
+
 ## What this means for a signal builder
 
 - Do not build another candle-shape family. The information is not there on 4h/1d.
@@ -160,7 +178,7 @@ fade the crowd that built (7-day hold, 3 ATR stop). 1d bars, 2021-12 to 2026-12,
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E028).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E032).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

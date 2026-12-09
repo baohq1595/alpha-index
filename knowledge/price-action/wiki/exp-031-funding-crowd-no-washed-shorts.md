@@ -1,7 +1,7 @@
 ---
 title: E031 Funding crowd break, no washed-out shorts
 type: experiment
-summary: 'Round 2 of E029: E030 without shorts when breadth200 < 0.05; a third test of E024''s washed-out rule on an unrelated signal.'
+summary: No shorts when breadth200 < 0.05 dropped 219 signals that lost -0.083 R in both halves (third signal where E024's rule holds) and lifted the trap to +0.042 R (t 2.72), halves +0.065 / +0.031; +0.056 R, Sharpe 1.04, DSR 0.75 at N 23 with portfolio limits; in-sample.
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - breadth
 - round-2
 codability: codable
-evidence: pending
+evidence: 'promising: net R 0.04166518188072243, halves 0.06524687818786014 / 0.031137638886464522'
 sources:
 - exp
 updated: '2026-12-09'
@@ -24,13 +24,33 @@ idea_from:
 - exp-027-oi-trap-no-washed-shorts
 - exp-030-funding-crowd-with-trend
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: promising
 family: funding_trap
 trials: 1
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 2268
+  net_r: 0.04166518188072243
+  gross_r: 0.026768664197984713
+  placebo_gross_r: 0.003981775564570472
+  edge_vs_placebo: 0.022786888633414243
+  cost_r: -0.014896517682737719
+  ci_lo: 0.005781862142708567
+  ci_hi: 0.07911903466375048
+  t: 2.7154429677986007
+  first_half: 0.06524687818786014
+  second_half: 0.031137638886464522
+  split: '2024-01-04'
+  period: 2021-02-02 to 2026-12-05
+  advance: true
+  base_net_r: 0.03436254292643476
+  dropped_n: 219
+  dropped_net_r: -0.08289042204437248
+  capped_n: 1270
+  capped_net_r: 0.0556
+  capped_dsr: 0.753
+run: data/evaluation/edge-research/E031.json
 ---
 
 # E031 Funding crowd break, no washed-out shorts
@@ -70,18 +90,35 @@ Progress = dropped net R < 0 in both halves and kept > base in both halves. Capp
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-02-02 to 2026-12-05, result file `data/evaluation/edge-research/E031.json`.
+
+- Filter check. Without the filter: net +0.034 (halves +0.047 / +0.028). Dropped signals traded alone: n 219, net -0.083 (t -3.00; halves -0.083 / -0.083). The lines below are the kept signals.
+- Signals 2268; gross R +0.027 vs placebo +0.004: edge before costs +0.023 R.
+- Costs -0.015 R; net R +0.042 (t 2.72); 95% CI +0.006 to +0.079.
+- Halves (split 2024-01-04): net +0.065 / +0.031; edge vs placebo +0.048 / +0.012.
+- Advance to a family backtest: **yes** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 1270, net +0.056 (halves +0.045 / +0.059), annual Sharpe 1.04, DSR 0.753 at N 23. Without limits: annual Sharpe 0.86, DSR 0.555.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**promising.** No shorts when breadth200 < 0.05 dropped 219 signals that lost -0.083 R in both halves (third signal where E024's rule holds) and lifted the trap to +0.042 R (t 2.72), halves +0.065 / +0.031; +0.056 R, Sharpe 1.04, DSR 0.75 at N 23 with portfolio limits; in-sample.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **E024's washed-out rule holds on a third signal.** Shorts opened when breadth200 < 0.05 lost −0.083 R in both halves
+  (t −3.0, n 219) on the funding trap, after trend breakouts (E024) and OI-build traps (E027).
+- Best version of the funding trap: +0.042 R (t 2.72), halves +0.065 / +0.031; with portfolio limits +0.056 R, halves
+  +0.045 / +0.059, Sharpe 1.04, DSR 0.75 at N 23. Longs carry it (+0.138 / +0.081 R, about 0.05 R of it funding
+  collected); shorts are flat (+0.013 / +0.005).
+- Pages updated: [trapped traders](trapped-traders.md), [E024](exp-024-washed-out-shorts.md),
+  [crypto backtest evidence](crypto-backtest-evidence.md).
 
 ## Next
+
+- Round 3: [E032](exp-032-funding-crowd-premium.md) (not adopted).
+- Not a family yet: it needs the cross-sectional 3-day funding percentile and the daily swing trend as analysis-worker
+  features, then a runner backtest under the real risk engine and a check of its correlation with trend@1.1.0.
 
 ## Related
 

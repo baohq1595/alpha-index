@@ -1,7 +1,7 @@
 ---
 title: E032 Funding crowd break, longs must pay a premium
 type: experiment
-summary: 'Round 3 of E029: shorts only when the crowded longs pay more than Binance''s default funding, so a crowd actually exists.'
+summary: 'Requiring crowded longs to pay above the default funding failed its drop test: the dropped shorts made -0.069 / +0.005 R; the kept set rose to +0.065 R (Sharpe 1.19 capped) by shedding flat trades, not losers; not adopted.'
 chapter: ''
 pages: n/a
 tags:
@@ -10,7 +10,7 @@ tags:
 - funding
 - round-3
 codability: codable
-evidence: pending
+evidence: 'inconclusive: net R 0.06466782313522507, halves 0.1117219547336872 / 0.04286224995544992'
 sources:
 - exp
 updated: '2026-12-09'
@@ -22,13 +22,33 @@ idea_from:
 - crypto-adaptation
 - exp-031-funding-crowd-no-washed-shorts
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: inconclusive
 family: funding_trap
 trials: 1
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 1680
+  net_r: 0.06466782313522507
+  gross_r: 0.04254596098800322
+  placebo_gross_r: 0.004710450126801394
+  edge_vs_placebo: 0.03783551086120183
+  cost_r: -0.022121862147221834
+  ci_lo: 0.020206260652816836
+  ci_hi: 0.11113036900283195
+  t: 3.2817548739332
+  first_half: 0.1117219547336872
+  second_half: 0.04286224995544992
+  split: '2024-01-04'
+  period: 2021-02-02 to 2026-12-05
+  advance: false
+  base_net_r: 0.04166518188072243
+  dropped_n: 615
+  dropped_net_r: -0.01595318978508557
+  capped_n: 1103
+  capped_net_r: 0.0732
+  capped_dsr: 0.855
+run: data/evaluation/edge-research/E032.json
 ---
 
 # E032 Funding crowd break, longs must pay a premium
@@ -69,18 +89,31 @@ alone. Progress = dropped net R < 0 in both halves and kept > base in both halve
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-02-02 to 2026-12-05, result file `data/evaluation/edge-research/E032.json`.
+
+- Filter check. Without the filter: net +0.042 (halves +0.065 / +0.031). Dropped signals traded alone: n 615, net -0.016 (t -0.91; halves -0.069 / +0.005). The lines below are the kept signals.
+- Signals 1680; gross R +0.043 vs placebo +0.005: edge before costs +0.038 R.
+- Costs -0.022 R; net R +0.065 (t 3.28); 95% CI +0.020 to +0.111.
+- Halves (split 2024-01-04): net +0.112 / +0.043; edge vs placebo +0.075 / +0.020.
+- Advance to a family backtest: **no** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 1103, net +0.073 (halves +0.078 / +0.066), annual Sharpe 1.19, DSR 0.855 at N 24. Without limits: annual Sharpe 1.14, DSR 0.799.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**inconclusive.** Requiring crowded longs to pay above the default funding failed its drop test: the dropped shorts made -0.069 / +0.005 R; the kept set rose to +0.065 R (Sharpe 1.19 capped) by shedding flat trades, not losers; not adopted.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **A top-decile funding rank is not a crowd when the coin pays only the default rate.** 43% of E031's short signals had
+  3-day funding at or below 9 x 0.01%. Dropping them shed trades that lost in the first half (−0.069 R) and were flat in
+  the second (+0.005), so the pre-registered drop test failed. The kept set rose to +0.065 R (t 3.28) and to Sharpe
+  1.19 with portfolio limits because flat trades left, not losers.
+- Pages updated: [crypto adaptation](crypto-adaptation.md).
 
 ## Next
+
+- Not adopted. Worth checking on forward data before anything is built on it.
 
 ## Related
 

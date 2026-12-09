@@ -71,6 +71,9 @@ Funding level alone is not a signal.
 
 ## Next
 
+- [E029](exp-029-funding-crowd-break.md) added a price proof (a close beyond the prior 3 days' extreme against the crowd):
+  still no price edge; the net came from funding carry.
+
 ## Related
 
 - [trapped-traders](trapped-traders.md): where the idea came from.

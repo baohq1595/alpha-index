@@ -2,13 +2,21 @@
 title: Breakout failure (BOF)
 type: setup
 summary: Price breaks an S/R level, shows weakness beyond it and falls back; trade the failure against the trapped breakout traders.
-chapter: "4"
-pages: "p.218, p.228-232, p.243-251, p.261-262"
-tags: [setup, bof, reversal, range, breakout, trapped-traders]
+chapter: '4'
+pages: p.218, p.228-232, p.243-251, p.261-262
+tags:
+- setup
+- bof
+- reversal
+- range
+- breakout
+- trapped-traders
 codability: proxy
-evidence: "Daily alts: +0.020 R in ranges in both periods, t<1; -0.191 R then -0.016 R with trend (fg §12.3)"
-sources: [ytc, fg]
-updated: 2026-12-09
+evidence: 'Daily alts: +0.020 R in ranges in both periods, t<1; -0.191 R then -0.016 R with trend (fg §12.3)'
+sources:
+- ytc
+- fg
+updated: '2026-12-09'
 ---
 
 # Breakout failure (BOF)
@@ -137,6 +145,8 @@ confirmed swing point), trend state, a strength measure.
 - The coding had no strength-on-approach gate and no post-break weakness measure. Both are the book's core conditions.
 - 24/7 crypto has stop runs through obvious swing lows all the time; many "failures" are liquidations, not trapped
   breakout traders. A level ranking (higher-TF zones) may separate them. Untested.
+- **Trend routing matters for measured traps too.** On the funding-crowd trap, signals against the daily swing trend
+  lost in both halves (−0.047 / −0.034 R, [E030](exp-030-funding-crowd-with-trend.md)), as the book's routing predicts.
 
 ## Pitfalls
 
