@@ -166,3 +166,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - New tooling: `edge.py context` (pre-registered context map, n >= 50, same sign in both halves) and `edge.py attribute`
   on research checks; research reads the snapshot via ALPHA_MARKET_DB.
 - `build.py --check`: 73 pages, 0 errors, 0 warnings.
+
+## [2026-12-09] experiment | E029 registered: Funding crowd caught by a 3-day break
+
+- Rule: Short when a coin's 3-day funding was in the market's top decile (and positive) at the previous close and it closes below the lowest low of the prior 3 days; long on the mirror (bottom decile, negative funding, close above the prior 3 days' highest high); 3 ATR(20) stop, exit at the 7th daily close
+- Family `funding_trap`, stage research, trials 21.
+- Page: `wiki/exp-029-funding-crowd-break.md`. Commit it before running anything.
