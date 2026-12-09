@@ -190,23 +190,27 @@ const POSITIONING_MAX_AGE_MS = 2 * 60 * 60_000;
 /** Statistics of a non-price input (as fundingPctile30d above), not an indicator: no candle goes in. */
 function positioningBlock(m: MarketRepo, instrument: InstrumentId, t: number, venue: string): Snapshot['positioning'] {
   const day = Math.floor(t / DAY_MS) * DAY_MS;
-  const rows = m.longShortDaily(instrument, day - (Z_DAYS - 1) * DAY_MS, t);
+  // one day more than the z window: the day before also gets its z-score
+  const rows = m.longShortDaily(instrument, day - Z_DAYS * DAY_MS, t);
   const today = rows.at(-1);
   if (!today || today.day !== day) return undefined;
-  let z: number | null = null;
-  if (rows.length === Z_DAYS) { // one row per day: all 90 days have samples
-    let sum = 0;
-    for (const r of rows) sum += r.mean;
-    const mean = sum / Z_DAYS;
-    let ss = 0;
-    for (const r of rows) ss += (r.mean - mean) ** 2;
-    const sd = Math.sqrt(ss / (Z_DAYS - 1));
-    if (sd > 0) z = (today.mean - mean) / sd; // not rounded: families compare it with a threshold
-  }
   return {
     asOf: today.last, src: venue, stale: t - today.last > POSITIONING_MAX_AGE_MS,
-    day, hours: today.hours, globalLs: round(today.mean, 4), globalLsZ90d: z,
+    day, hours: today.hours, globalLs: round(today.mean, 4), globalLsZ90d: zOf(rows, day), globalLsZ90dPrev: zOf(rows, day - DAY_MS),
   };
+}
+
+/** z-score of day `end`'s mean ratio against the 90 daily means ending that day; null unless all 90 days have samples */
+function zOf(rows: ReadonlyArray<{ day: number; mean: number }>, end: number): number | null {
+  const win = rows.filter((r) => r.day > end - Z_DAYS * DAY_MS && r.day <= end);
+  if (win.length !== Z_DAYS || win.at(-1)!.day !== end) return null; // one row per day: all 90 days have samples
+  let sum = 0;
+  for (const r of win) sum += r.mean;
+  const mean = sum / Z_DAYS;
+  let ss = 0;
+  for (const r of win) ss += (r.mean - mean) ** 2;
+  const sd = Math.sqrt(ss / (Z_DAYS - 1));
+  return sd > 0 ? (win.at(-1)!.mean - mean) / sd : null; // not rounded: families compare it with a threshold
 }
 
 /**
