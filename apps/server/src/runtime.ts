@@ -25,7 +25,7 @@ import { contextSources, tokenResolver } from './context.ts';
 import { createOnchainSource } from '@alpha/adapter-ctx-onchain';
 import { buildLlm } from './llm.ts';
 import { chatTools } from './chat.ts';
-import { briefHtml, dueSlot, newsInputs, produceBrief, readChart, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type ImageMime, type Llm, type NewsIn } from '@alpha/llm';
+import { dueSlot, newsInputs, produceBrief, readChart, readNews, runAudit, runChatTurn, TOOL_CALLS_ROW, type AuditIn, type ImageMime, type Llm, type NewsIn } from '@alpha/llm';
 import { createApp, type FeedHealth } from './http.ts';
 import { testnetRunner } from './testnet-runs.ts';
 import { hyperliquidLive, liveExecution, runHyperliquidGuard, runLiveGuard, spotLiveExecution } from './live-desk.ts';
@@ -37,6 +37,8 @@ import { storeDepthSample } from './depth.ts';
 import { alphaSnapshots, liquidations } from './collectors.ts';
 import { announcementSource, announcementWatcher } from './announcements.ts';
 import { BackupJob, type BackupTarget } from './backup.ts';
+import { pausedHtml, SuspendWatch } from './suspend-watch.ts';
+import { ownerBrief, type BriefMarket, type BriefRadarRow } from './owner-brief.ts';
 import { CommandOffsite } from '@alpha/adapter-backup-command';
 
 export const MTF: Tf[] = ['15m', '1h', '4h', '1d'];
@@ -197,6 +199,12 @@ export function createRuntime(cfg: Config, deps: {
   const inboxRepo = new InboxRepo(trading.db);
   const notifiers: Notifier[] = [new WebInbox(inboxRepo, clock, (row) => hub.emit('inbox', row))];
   const alerts: AlertQueue | undefined = new AlertQueue({ notifiers, clock, log });
+  // a sleeping computer pauses the whole process; briefs and stale-data alerts wait until it has run a while, and a
+  // night of dark wakes ends in one note (suspend-watch.ts)
+  const suspend = new SuspendWatch({
+    now: () => clock.now(),
+    onResumed: (p) => void alerts.push({ html: pausedHtml(p, { tz: cfg.TZ_DISPLAY, mode: cfg.MODE }), severity: 'high', key: `paused:${p.from}`, audience: 'owner' }),
+  });
   let notifierStop: (() => Promise<void>) | undefined;
   let notifierRetry: NodeJS.Timeout | undefined;
   let server: Server | undefined;
@@ -582,7 +590,9 @@ export function createRuntime(cfg: Config, deps: {
 
   const riskView = () => {
     const state = trading.tradingState();
-    return { state, heatPct: 0, heatCapPct: trading.riskConfig().config.heatCapPct, newEntry: state === 'ACTIVE' ? ('ALLOWED' as const) : { blocked: [`state=${state}`] } };
+    const d = primary();
+    const heatPct = d ? accountNumbers(d.sources, clock.now()).heatPct : 0;
+    return { state, heatPct, heatCapPct: trading.riskConfig().config.heatCapPct, newEntry: state === 'ACTIVE' ? ('ALLOWED' as const) : { blocked: [`state=${state}`] } };
   };
 
   /** One guardian pass; its annotation runs after it and is not awaited, so the next tick never waits on the LLM. */
@@ -841,8 +851,10 @@ export function createRuntime(cfg: Config, deps: {
     const guardian = new Guardian({
       market, trading, events: guardianEvents, store, broker, families, clock, log, analysisVersion: cfg.ANALYSIS_VERSION,
       mark: (i) => marks.get(i),
-      staleFeeds: (i) => freshness.staleFeeds(clock.now()).filter((s) => s.instrument === i).map((s) => s.feed),
+      // quiet while the process is catching up after a pause: every feed is old then, and the pause note says so
+      staleFeeds: (i) => (suspend.settling(clock.now()) ? [] : freshness.staleFeeds(clock.now()).filter((s) => s.instrument === i).map((s) => s.feed)),
       notify: async (m) => { await alerts?.push(m); },
+      stopsOnVenue: cfg.MODE !== 'paper',
     });
     // guardian annotations (WP-24): after a tick, one LLM call for every trade with a new event, each from its triage
     // view with its position and invalidation lines; the verdict replies to the rule alert, which never waits for it
@@ -1034,14 +1046,54 @@ export function createRuntime(cfg: Config, deps: {
   }
   const briefTitle = (t: number, slot: string) =>
     `${new Date(t).toLocaleString('en-GB', { timeZone: cfg.TZ_DISPLAY, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}${slot === 'adhoc' ? '' : ` (${slot})`}`;
+  /** The owner's brief now (owner-brief.ts): desk, trades closed since the last brief, open trades, radar, BTC and ETH. */
+  function ownerBriefNow(now: number, title: string): string {
+    const d = primary();
+    const n = d ? accountNumbers(d.sources, now) : undefined;
+    const since = briefs.latest()?.t ?? now - 12 * 3_600_000;
+    const closed = (d?.store.closedTrades(since, now) ?? []).map((t) => ({
+      symbol: t.symbol, side: t.side, netR: t.netR, netUsd: t.netPnl?.toNumber() ?? 0, exitReason: t.exitReason,
+    }));
+    const open = d ? openTradesView(d.sources, d.store, cardRepo).map((t) => ({ symbol: t.instrument, side: t.side, rNow: t.rNow, mark: t.mark, stop: t.stop, openedAt: t.openedAt })) : [];
+    let radar: BriefRadarRow[] = [];
+    try {
+      radar = radarApi().list().venues.flatMap((v) => v.rows).map((r) => ({
+        symbol: r.instrument, score: r.potential.score, tier: r.potential.tier, reason: r.potential.reasons[0]?.text ?? null, mcapUsd: r.mcapUsd, chgPct: r.chgPct,
+      })).sort((a, b) => b.score - a.score);
+    } catch (err) {
+      log.warn({ err: (err as Error).message }, 'brief: radar list failed');
+    }
+    const market: BriefMarket[] = [];
+    for (const sym of ['BTCUSDT', 'ETHUSDT']) {
+      const venue = [...venues.keys()].find((id) => VENUE_KINDS[id] === 'usdm') ?? [...venues.keys()][0];
+      if (!venue) break;
+      try {
+        const s = snapshot(snapshotSources, `${venue}:${sym}` as InstrumentId, now);
+        const row = (tf: string) => s.mtf.rows.find((x) => x.tf === tf);
+        market.push({
+          symbol: sym, price: s.pxRef.toString(), chg1dPct: row('1d')?.chgPct ?? null, chg4hPct: row('4h')?.chgPct ?? null,
+          trend: `${row('1d')?.structure ?? '?'} 1d, ${row('4h')?.structure ?? '?'} 4h`, funding8hPct: s.deriv ? s.deriv.funding8h.mul(100).toNumber() : null,
+        });
+      } catch {
+        // no price yet: left out
+      }
+    }
+    const stale = freshness.staleFeeds(now).map((s) => ({ symbol: s.instrument, feed: s.feed }));
+    return ownerBrief({
+      title, now, closed, open, radar, market, stale,
+      desk: { mode: cfg.MODE, state: trading.tradingState(), equity: n ? Number(n.equity) : 0, heatPct: n?.heatPct ?? 0, heatCapPct: trading.riskConfig().config.heatCapPct, lossTodayR: n?.lossTodayR ?? 0 },
+    });
+  }
   async function briefTick(): Promise<void> {
     const now = clock.now();
+    // after a pause (the computer slept) the data is hours old: wait until the desk has caught up
+    if (suspend.settling(now)) return;
     const slot = dueSlot(briefs, now);
     if (!slot || briefBusy) return;
     briefBusy = true;
     try {
       await job('brief', async () => void (await produceBrief({
-        llm, repo: briefs, slot, rendered: briefRendered(now), t: now, now, title: briefTitle(now, slot), log,
+        llm, repo: briefs, slot, rendered: briefRendered(now), owner: ownerBriefNow(now, briefTitle(now, slot)), t: now, now, title: briefTitle(now, slot), log,
         notify: async (m) => { await alerts?.push(m); },
       })));
     } finally {
@@ -1201,12 +1253,10 @@ export function createRuntime(cfg: Config, deps: {
     router.on('status', statusCommand(provider, { tz: cfg.TZ_DISPLAY, clock }), 'trading state, feeds, jobs');
     router.on('scorecard', async () => ({ html: scorecardHtml(ledger, signals) }), 'family results, gate and kill rules');
     router.on('brief', async () => {
-      const b = briefs.latest();
-      if (b) return { html: briefHtml(b, briefTitle(b.t, b.slot)) };
-      // none made yet: the rendered brief now (the template; /brief never calls the LLM)
+      // the owner's brief as of now (never calls the LLM); "since the last brief" counts from the last scheduled one
       const now = clock.now();
-      return { html: briefHtml({ slot: 'adhoc', text: briefRendered(now).text, source: 'template' }, briefTitle(now, 'adhoc')) };
-    }, 'the latest brief (07:05 and 19:05 ICT)');
+      return { html: ownerBriefNow(now, briefTitle(now, 'adhoc')) };
+    }, 'the brief as of now (sent on its own at 07:05 and 19:05 ICT)');
     router.on('remember', async (cmd) => {
       const rule = cmd.args.trim();
       if (!rule) return { html: 'Usage: /remember RULE (e.g. /remember never suggest longs on coins listed under 30 days)' };
@@ -1296,6 +1346,8 @@ export function createRuntime(cfg: Config, deps: {
       for (const d of desks.values()) timers.push(setInterval(() => void job(`guardian:${d.venue}`, () => guardianTick(d)), GUARDIAN_MS));
       void ledgerJob();
       timers.push(setInterval(() => void ledgerJob(), 60_000));
+      suspend.begin();
+      timers.push(setInterval(() => suspend.tick(), 5_000));
       void briefTick();
       timers.push(setInterval(() => void briefTick(), 60_000));
       void auditTick();

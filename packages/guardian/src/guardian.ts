@@ -54,6 +54,8 @@ export interface GuardianOptions {
   clock: Clock;
   mark: (i: InstrumentId) => { price: Decimal; ts: number } | undefined;
   staleFeeds: (i: InstrumentId) => string[];
+  /** the venue holds the stop (live); on the paper venue the desk checks it on fresh prices. Default true. */
+  stopsOnVenue?: boolean;
   notify: (m: OutboundMessage) => Promise<unknown>;
   /** analysis version for trades without a family (owner trades) */
   analysisVersion: string;
@@ -237,7 +239,7 @@ export class Guardian {
     // stale_feed: once per staleness episode (keyed by the last mark time)
     const stale = this.o.staleFeeds(i);
     if (stale.length) out.push({ kind: 'stale_feed', key: `stale:${mark?.ts ?? 'none'}`, detail: { feeds: stale, markTs: mark?.ts ?? null },
-      text: `Stale data: ${stale.join(', ')}. The stop still works on the venue's side; new entries on this coin are blocked.` });
+      text: `Stale data: ${stale.join(', ')}. ${this.o.stopsOnVenue === false ? 'The paper stop is checked only on fresh prices, so it waits for the data' : "The stop still works on the venue's side"}; new entries on this coin are blocked.` });
     return out;
   }
 }

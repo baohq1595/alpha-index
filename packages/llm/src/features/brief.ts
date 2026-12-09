@@ -23,6 +23,8 @@ export interface BriefIn {
   id: string;
   slot: BriefSlot;
   rendered: Rendered;
+  /** the owner's brief (Telegram HTML, starts with <b>Brief): sent instead of the rendered block when the model is not used */
+  owner?: string;
 }
 
 const SYSTEM = `You write the twice-daily brief of a personal crypto trading desk for its owner.
@@ -54,7 +56,7 @@ export const briefSpec: FeatureSpec<BriefIn, string> = {
     if (/[*#`]|^\s*[-=]{3,}/m.test(p.value)) return { ok: false, outcome: 'schema_fail', error: 'write plain text: no markdown (*, #, `)' };
     return p;
   },
-  template: (b, why) => briefTemplate(b.rendered.text, why),
+  template: (b, why) => b.owner ?? briefTemplate(b.rendered.text, why),
 };
 
 /** The scheduled slot due at `now` that has no brief yet today, if any. A slot missed by more than a slot is skipped. */
@@ -68,7 +70,10 @@ export function dueSlot(repo: BriefRepo, now: number): Exclude<BriefSlot, 'adhoc
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** The Telegram text of a brief: the model's lines, or the rendered brief in a code block. */
-export function briefHtml(b: Pick<BriefRow, 'slot' | 'text' | 'source'>, title: string): string {
+export function briefHtml(b: Pick<BriefRow, 'slot' | 'text' | 'source'>, title: string, owner?: string): string {
+  // an owner brief is already Telegram HTML with its own title
+  if (b.source === 'template' && b.text.startsWith('<b>Brief')) return b.text;
+  if (b.source !== 'template' && owner) return `${owner}\n\n<b>Model read</b>\n${esc(b.text)}`;
   const head = `<b>Brief · ${esc(title)}</b>${b.source === 'template' ? ' <i>(template)</i>' : ''}`;
   return b.source === 'template' ? `${head}\n<pre>${esc(b.text)}</pre>` : `${head}\n${esc(b.text)}`;
 }
@@ -82,6 +87,8 @@ export async function produceBrief(o: {
   repo: BriefRepo;
   slot: BriefSlot;
   rendered: Rendered;
+  /** the owner's brief (owner-brief.ts in the server): the template, and the head of a model brief */
+  owner?: string;
   t: number;
   now: number;
   title: string;
@@ -89,7 +96,7 @@ export async function produceBrief(o: {
   log?: Logger;
 }): Promise<BriefRow> {
   const id = o.slot === 'adhoc' ? `brief_adhoc_${o.t}` : `brief_${o.slot}_${new Date(utcDay(o.t)).toISOString().slice(0, 10)}`;
-  const r = await o.llm.run(briefSpec, { id, slot: o.slot, rendered: o.rendered });
+  const r = await o.llm.run(briefSpec, { id, slot: o.slot, rendered: o.rendered, ...(o.owner ? { owner: o.owner } : {}) });
   const row: BriefRow = {
     id, slot: o.slot, t: o.t, renderVersion: o.rendered.renderVersion, text: r.value,
     source: r.source === 'template' ? 'template' : 'llm',
@@ -98,6 +105,6 @@ export async function produceBrief(o: {
   };
   o.repo.insert(row);
   o.log?.info({ slot: o.slot, source: row.source, reason: r.reason, costUsd: r.costUsd }, 'brief');
-  await o.notify?.({ html: briefHtml(row, o.title), severity: 'info', key: `brief:${id}`, audience: 'owner_and_groups' });
+  await o.notify?.({ html: briefHtml(row, o.title, o.owner), severity: 'info', key: `brief:${id}`, audience: 'owner_and_groups' });
   return row;
 }

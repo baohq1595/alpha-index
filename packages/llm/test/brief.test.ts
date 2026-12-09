@@ -80,4 +80,13 @@ describe('produceBrief', () => {
   it('the brief html escapes the model text', () => {
     expect(briefHtml({ slot: 'am', text: 'A < B & C', source: 'llm' }, 'x')).toBe('<b>Brief · x</b>\nA &lt; B &amp; C');
   });
+
+  it("with the owner's brief: the template is that brief as is, and a model brief follows it", async () => {
+    const owner = '<b>Brief · t</b> (paper)\nEquity $1.00';
+    const row = await produceBrief({ llm: llmWith([res('Desk ACT', { finish: 'length' })]), repo: briefs, slot: 'pm', rendered, owner, t: DAY0, now: DAY0, title: 't' });
+    expect(row.source).toBe('template');
+    expect(row.text).toBe(owner);
+    expect(briefHtml(row, 't')).toBe(owner);
+    expect(briefHtml({ slot: 'am', text: 'A < B', source: 'llm' }, 't', owner)).toBe(`${owner}\n\n<b>Model read</b>\nA &lt; B`);
+  });
 });

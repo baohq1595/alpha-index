@@ -11,7 +11,7 @@ const AV = '1.0.0';
 const inst = { ...instrument(), onboardAt: T0 - 400 * DAY };
 const I = inst.id as InstrumentId;
 
-async function setup(o: { notify?: (m: OutboundMessage) => Promise<unknown> } = {}) {
+async function setup(o: { notify?: (m: OutboundMessage) => Promise<unknown>; stopsOnVenue?: boolean } = {}) {
   const clock = new ManualClock(T0);
   const trading = tradingRepo();
   const market = new MarketRepo(openDb(':memory:', 'market'));
@@ -35,6 +35,7 @@ async function setup(o: { notify?: (m: OutboundMessage) => Promise<unknown> } = 
   const g = new Guardian({
     market, trading, events, store, broker, families: [], clock, analysisVersion: AV,
     mark: () => mark, staleFeeds: () => stale, notify: o.notify ?? (async (m) => void sent.push(m)),
+    ...(o.stopsOnVenue === undefined ? {} : { stopsOnVenue: o.stopsOnVenue }),
   });
   const ev = (tf: StructureEvent['tf'], kind: StructureEvent['kind'], id: string, price = '100'): StructureEvent =>
     ({ id, instrument: I, tf, kind, drawnAt: clock.now() - 1, finalAt: clock.now() - 1, price: D(price) });
@@ -163,6 +164,17 @@ describe('Guardian: each event kind fires on a fixture, once', () => {
     expect(kinds(await s.g.tick())).toEqual(['stale_feed']);
     s.later(60_000);
     expect((await s.g.tick()).fired).toEqual([]);
+  });
+
+  it('stale_feed on the paper venue says the stop waits for fresh data', async () => {
+    const live = await setup();
+    live.later();
+    live.setStale(['mark']);
+    expect((await live.g.tick()).fired[0]!.text).toContain("The stop still works on the venue's side");
+    const paper = await setup({ stopsOnVenue: false });
+    paper.later();
+    paper.setStale(['mark']);
+    expect((await paper.g.tick()).fired[0]!.text).toBe('Stale data: mark. The paper stop is checked only on fresh prices, so it waits for the data; new entries on this coin are blocked.');
   });
 });
 
