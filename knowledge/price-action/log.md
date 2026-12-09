@@ -86,3 +86,20 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: Long when a 3-day short build (close below the close 3 days earlier, open interest up >= 5%) is reclaimed by a daily close above that starting close within 3 days; short on the mirror (long build lost); 3 ATR(20) stop, exit at the 7th daily close
 - Family `oi_trap`, stage research, trials 22.
 - Page: `wiki/exp-025-oi-build-trap.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E025 results recorded
+
+- Source: `data/evaluation/edge-research/E025.json`.
+- net R 0.004281846790291046, halves 0.0022521970217457793 / 0.00615083826581163, gate —, edge vs placebo 0.017178850582139277.
+
+## [2026-12-09] experiment | E025 context map
+
+- 21 buckets tested (each a trial); table `data/evaluation/edge-research/E025.context.csv`.
+- Wins in both halves: breadth200=middle (+0.036 / +0.007, n 1067), coin ATR percentile (180 d)=low (+0.018 / +0.007, n 884), volatility regime (BB width percentile)=contraction (+0.029 / +0.030, n 821), trapped side pays the most funding=yes (+0.011 / +0.021, n 460), retail long/short z vs trade side=with_trapped (+0.030 / +0.021, n 329), size band (30 d quote volume rank)=top10 (+0.047 / +0.024, n 678), listing age=over_1y (+0.003 / +0.008, n 1377).
+- Loses in both halves: breadth200=washed_out (-0.063 / -0.293, n 115), coin ATR percentile (180 d)=high (-0.022 / -0.005, n 526), volatility regime (BB width percentile)=expansion (-0.031 / -0.035, n 588), trapped side pays the most funding=no (-0.002 / -0.007, n 977), retail long/short z vs trade side=with_us (-0.045 / -0.021, n 203), size band (30 d quote volume rank)=rest (-0.052 / -0.007, n 773), listing age=under_1y (-0.007 / -0.036, n 79).
+
+## [2026-12-09] experiment | E026 registered: OI-build trap, level at the build's extreme
+
+- Rule: E025, but the trap springs only on a daily close beyond the build's extreme (long: above the highest high of the 3 build bars; short: below their lowest low) within 3 days
+- Family `oi_trap`, stage research, trials 5.
+- Page: `wiki/exp-026-oi-trap-build-extreme.md`. Commit it before running anything.
