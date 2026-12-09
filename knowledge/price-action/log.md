@@ -286,3 +286,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Verdicts: E033 promising (best measured trap so far; beat retail_ls's own entries), E034 inconclusive (loop stopped).
 - Crypto notes / evidence updated: trapped-traders, order-flow-and-urgency, wholesale-vs-retail-entries,
   strength-and-weakness; crypto-backtest-evidence §9; signal-builder-guide candidate A; E003 Next.
+
+## [2026-12-09] experiment | E035 registered: retail_ls@1.1.0 under the risk engine
+
+- Rule: E033 as a family version (retail_ls@1.1.0): z of the day before <= -1 and a close above the prior 3 days' high -> long; z >= +1 and a close below their low -> short; 3 ATR(20) stop, exit after 7 days; runner backtest with the paper desk's risk config
+- Family `retail_ls`, stage backtest, trials 0.
+- Page: `wiki/exp-035-retail-ls-1-1-runner.md`. Commit it before running anything.
