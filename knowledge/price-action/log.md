@@ -200,3 +200,14 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E030, but no new SHORT when breadth200 < 0.05 (E024's rule)
 - Family `funding_trap`, stage research, trials 1.
 - Page: `wiki/exp-031-funding-crowd-no-washed-shorts.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E031 results recorded
+
+- Source: `data/evaluation/edge-research/E031.json`.
+- net R 0.04166518188072243, halves 0.06524687818786014 / 0.031137638886464522, gate —, edge vs placebo 0.022786888633414243.
+
+## [2026-12-09] experiment | E032 registered: Funding crowd break, longs must pay a premium
+
+- Rule: E031, but a crowded-long (short) signal also needs 3-day funding above the exchange default (f3d > 9 x 0.01% = 0.0009)
+- Family `funding_trap`, stage research, trials 1.
+- Page: `wiki/exp-032-funding-crowd-premium.md`. Commit it before running anything.

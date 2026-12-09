@@ -20,6 +20,8 @@ ROUNDS = {
                  drop=lambda F: F.trend_rel == "against"),
     "E031": dict(n_trials=23, base="E030", why="no new short when breadth200 < 0.05 (E024)",
                  drop=lambda F: (F.side == "short") & (F.breadth200 < 0.05)),
+    "E032": dict(n_trials=24, base="E031", why="a short needs 3-day funding above the exchange default (f3d > 0.0009)",
+                 drop=lambda F: (F.side == "short") & ~(F.f3d > 0.0009)),
 }
 
 
