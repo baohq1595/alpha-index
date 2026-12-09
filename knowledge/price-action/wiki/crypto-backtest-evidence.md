@@ -11,7 +11,7 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E035 (9 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E037 (9 Dec 2026)
 sources:
 - fg
 updated: '2026-12-09'
@@ -194,6 +194,18 @@ perp_core coins with long/short data, 2022-03 to 2026-12):
 - **Where it wins:** nearly every bucket. **Where it loses:** the washed-out market. Shorts carried 2025-26.
 - The runner number for E003 was 0.03 R below its research replica; expect the same haircut. In-sample: promising.
 
+## 10. Aggressive takers caught by a 3-day break (E036-E037)
+
+Signal: 3 days of taker-buy share at least 1 SD above (below) its 90-day norm, then a close below (above) those days'
+far extreme; fade for 7 days (3 ATR stop). 160 perp_core coins, 1d, 2021-04 to 2026-12.
+
+| Version | n | Net R | Edge over placebo (halves) | Plain 3-day break, same filter | With portfolio limits |
+|---|---|---|---|---|---|
+| [E036](exp-036-taker-crowd-break.md) as registered | 4,245 | +0.006 | −0.000 / +0.026 | +0.020 / +0.005 | −0.019, Sharpe −0.38 |
+| [E037](exp-037-taker-crowd-no-washed-shorts.md) + no washed-out shorts | 3,955 | +0.015 | +0.009 / +0.032 | +0.032 / +0.010 | −0.011, Sharpe −0.22 |
+
+- Fails: the taker condition adds nothing over the plain break. The washed-out-short filter helps both.
+
 ## What this means for a signal builder
 
 - Do not build another candle-shape family. The information is not there on 4h/1d.
@@ -204,7 +216,7 @@ perp_core coins with long/short data, 2022-03 to 2026-12):
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E034).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E037).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

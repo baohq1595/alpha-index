@@ -108,6 +108,8 @@ funding extremes. One trial each.
   §9). The strongest candidate of the three. Built as retail_ls@1.1.0 (research) and run under the risk engine
   ([E035](exp-035-retail-ls-1-1-runner.md)): +0.081 R, Sharpe 1.13, CI above zero, against +0.029 R and Sharpe 0.37 for
   retail_ls@1.0.0 on the same setup; gate fails on DSR only. Paper is the owner's call.
+  Done for aggressive taker volume (E036-E037): fails; it adds nothing over a plain 3-day break. Positioning measures
+  (who holds the trade) work, volume measures (who traded urgently) do not.
 
 **B. One fair test of the book's top layers (`ytc_lite`).** From fg §11.6, all numbers fixed before any run:
 structure on 1d, trade on 4h; 2-bar swings used 2 bars late; top 3-5 daily zones ranked by departure speed; swing

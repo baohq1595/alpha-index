@@ -135,6 +135,12 @@ Our design, not the book's. Every number below is **our choice** unless a page i
   same price proof: retail long/short (E033) > OI build (E027) > funding (E029, no price edge, only carry).
 - **The retail trap held up under the risk engine** ([E035](exp-035-retail-ls-1-1-runner.md)): retail_ls@1.1.0 made
   +0.081 R a trade with the CI above zero, against +0.029 R for the version that buys without waiting for proof.
+- **Crowd measures ranked on one template** (3-day close beyond the crowd's range, 7-day hold): retail long/short
+  (E033/E035) > OI build (E027) > funding (E029, carry only) = aggressive taker volume (E036, nothing). Measure who is
+  positioned, not who traded urgently.
+- **Washed-out shorts lose on almost any short entry:** trend (E024), OI trap (E027), funding trap (E031), taker trap
+  (E037, −0.109 / −0.135 R, t −6.4) and a plain 3-day break (E037). The one exception so far is the retail trap
+  (E033: +0.038 / −0.308, n 73).
 
 ## Pitfalls
 

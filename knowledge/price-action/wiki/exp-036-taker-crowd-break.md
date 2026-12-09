@@ -1,7 +1,7 @@
 ---
 title: E036 Aggressive takers caught by a 3-day break
 type: experiment
-summary: 'The E033 template on a fourth crowd measure: aggressive taker buying (selling) over 3 days, faded only after a close beyond those days'' far extreme.'
+summary: 'Aggressive taker volume with price proof adds nothing over a plain 3-day break: net -0.015 / +0.018 R, edge over random entries -0.000 / +0.026 against the plain break''s +0.020 / +0.005; -0.019 R and Sharpe -0.38 with portfolio limits.'
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - taker
 - trapped-traders
 codability: codable
-evidence: pending
+evidence: 'fails: net R 0.0064700656997674945, halves -0.015466743940221909 / 0.018054406859545916'
 sources:
 - exp
 updated: '2026-12-09'
@@ -25,8 +25,8 @@ idea_from:
 - exp-033-retail-crowd-break
 - exp-029-funding-crowd-break
 stage: research
-status: running
-verdict: pending
+status: done
+verdict: fails
 family: taker_trap
 trials: 23
 registered: '2026-12-09'
@@ -329,13 +329,26 @@ Context map of the research check `data/evaluation/edge-research/E036.json`: eve
 
 ## Verdict
 
-Pending.
+**fails.** Aggressive taker volume with price proof adds nothing over a plain 3-day break: net -0.015 / +0.018 R, edge over random entries -0.000 / +0.026 against the plain break's +0.020 / +0.005; -0.019 R and Sharpe -0.38 with portfolio limits.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **Aggressor volume does not locate a trapped crowd, even at the stressed location.** Gross edge over random entries
+  −0.000 / +0.026 R against +0.020 / +0.005 for the same 3-day break with no taker condition; net −0.015 / +0.018 R.
+  The wiki's "aggressor data alone is mixed" (fg §14.3) holds with price proof too.
+- Ranking of crowd measures with the same 3-day proof: retail long/short (E033, works under the risk engine, E035) > OI
+  build (E027) > funding (E029, carry only) = taker volume (E036, nothing).
+- **Context map (21 buckets).** Loses in both halves: the washed-out market (−0.089 / −0.117, all of it shorts), trades
+  against the daily swing trend, top-10 coins, coins under a year old, retail leaning with us. Wins in both halves:
+  retail leaning with the trapped side (+0.099 / +0.265, n 106) again, trades with the daily trend, the middle breadth
+  band. Signals overlap E033's on 10% of top-30 cases: a different crowd, and a worse one.
+- Pages updated: [order flow and urgency](order-flow-and-urgency.md), [trapped traders](trapped-traders.md),
+  [crypto backtest evidence](crypto-backtest-evidence.md), [signal-builder guide](signal-builder-guide.md).
 
 ## Next
+
+- Round 1: [E037](exp-037-taker-crowd-no-washed-shorts.md), no washed-out shorts (fails). Loop stopped: the taker measure
+  does no better than a plain 3-day break before or after the filter, so no filter round can give it an edge of its own.
 
 ## Related
 

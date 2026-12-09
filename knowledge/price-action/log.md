@@ -332,3 +332,24 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E036, but no new SHORT when breadth200 < 0.05 (E024's rule)
 - Family `taker_trap`, stage research, trials 1.
 - Page: `wiki/exp-037-taker-crowd-no-washed-shorts.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E037 results recorded
+
+- Source: `data/evaluation/edge-research/E037.json`.
+- net R 0.015409611545288466, halves -0.007231733744283009 / 0.026855255452616574, gate —, edge vs placebo 0.024589189338346158.
+
+## [2026-12-09] experiment | E036 verdict: fails
+
+- Aggressive taker volume with price proof adds nothing over a plain 3-day break: net -0.015 / +0.018 R, edge over random entries -0.000 / +0.026 against the plain break's +0.020 / +0.005; -0.019 R and Sharpe -0.38 with portfolio limits.
+- Update the Crypto notes / evidence of: `order-flow-and-urgency`, `trapped-traders`, `strength-and-weakness`, `exp-033-retail-crowd-break`, `exp-029-funding-crowd-break`, then rebuild.
+
+## [2026-12-09] experiment | E037 verdict: fails
+
+- No shorts when breadth200 < 0.05 passed its drop test (the dropped shorts lost -0.109 / -0.135 R, t -6.4, a fourth replication of E024), but the kept set still lost in the first half (-0.007) and did no better than the plain 3-day break with the same filter; the taker measure adds nothing.
+- Update the Crypto notes / evidence of: `trapped-traders`, `exp-024-washed-out-shorts`, `exp-036-taker-crowd-break`, then rebuild.
+
+## [2026-12-09] lint | E036-E037 taker-crowd trap filed into the wiki
+
+- Verdicts: E036 fails (no edge over a plain 3-day break), E037 fails (filter works, signal does not); line closed.
+- Updated: order-flow-and-urgency, trapped-traders (crowd ranking; washed-out shorts on five entries), E024 Next,
+  crypto-backtest-evidence §10, signal-builder-guide candidate A.

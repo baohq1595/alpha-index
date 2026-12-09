@@ -11,7 +11,7 @@ tags:
 - supply-demand
 - sentiment
 codability: proxy
-evidence: 'Positioning: retail long/short ratio informative (fg §14.3), and strongest with price proof (E033); OI build plus a close beyond the build''s extreme +0.058 R (E027); funding alone (E020) and funding plus price proof (E029) no price edge; taker ratio mixed (fg §14.3)'
+evidence: 'Positioning: retail long/short ratio informative (fg §14.3), and strongest with price proof (E033, E035 under the risk engine); OI build plus a close beyond the build''s extreme +0.058 R (E027); funding alone (E020) and with price proof (E029) no price edge; taker ratio mixed alone (fg §14.3) and nothing with price proof (E036)'
 sources:
 - ytc
 - fg
@@ -115,6 +115,9 @@ Our inferences; the book gives no formula.
   long/short (+0.105 / +0.060 R gross over the placebo, [E033](exp-033-retail-crowd-break.md)) and with OI (E027), not
   with funding (E029). Shorts on high-volatility coins were flat, not losing ([E034](exp-034-retail-crowd-quiet-shorts.md)):
   the "forced selling is already spent" story did not hold up in the second half.
+- **Aggressor volume with price proof added nothing** ([E036](exp-036-taker-crowd-break.md)): fading 3 days of unusual
+  taker buying (selling) after a close beyond the far side of those days did no better than the same close on any day.
+  Urgency measured this way is not a crowd; positioning is.
 
 ## Pitfalls
 
