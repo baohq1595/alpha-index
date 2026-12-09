@@ -309,3 +309,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Verdict: promising; replacement test against retail_ls@1.0.0 passed; gate fails on DSR only.
 - Updated: E003 Next (1.0.0 re-run under today's risk engine: +0.029 R, Sharpe 0.37), E033 Next, trapped-traders,
   crypto-backtest-evidence §9, signal-builder-guide candidate A.
+
+## [2026-12-09] experiment | E036 registered: Aggressive takers caught by a 3-day break
+
+- Rule: Short when a coin's 3-day taker-buy share of volume was >= 1 SD above its 90-day norm at the previous close and it closes below the lowest low of those 3 days; long on the mirror (share >= 1 SD below, close above their highest high); 3 ATR(20) stop, exit at the 7th daily close
+- Family `taker_trap`, stage research, trials 23.
+- Page: `wiki/exp-036-taker-crowd-break.md`. Commit it before running anything.
