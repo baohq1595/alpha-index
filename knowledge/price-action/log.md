@@ -172,3 +172,20 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: Short when a coin's 3-day funding was in the market's top decile (and positive) at the previous close and it closes below the lowest low of the prior 3 days; long on the mirror (bottom decile, negative funding, close above the prior 3 days' highest high); 3 ATR(20) stop, exit at the 7th daily close
 - Family `funding_trap`, stage research, trials 21.
 - Page: `wiki/exp-029-funding-crowd-break.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E029 results recorded
+
+- Source: `data/evaluation/edge-research/E029.json`.
+- net R 0.020154998721873527, halves 0.02493361666276054 / 0.017689354001575595, gate —, edge vs placebo 0.00044939173845624444.
+
+## [2026-12-09] experiment | E029 context map
+
+- 19 buckets tested (each a trial); table `data/evaluation/edge-research/E029.context.csv`.
+- Wins in both halves: side=long (+0.112 / +0.047, n 1023), breadth200=middle (+0.049 / +0.019, n 2072), coin ATR percentile (180 d)=low (+0.023 / +0.019, n 1650), volatility regime (BB width percentile)=contraction (+0.022 / +0.015, n 1282), daily swing trend vs trade side=with (+0.053 / +0.070, n 847), daily swing trend vs trade side=range (+0.043 / +0.004, n 1491), retail long/short z vs trade side=with_trapped (+0.376 / +0.058, n 105), size band (30 d quote volume rank)=top10 (+0.068 / +0.096, n 267), size band (30 d quote volume rank)=rest (+0.019 / +0.011, n 2563), listing age=under_1y (+0.040 / +0.045, n 861), listing age=over_1y (+0.019 / +0.005, n 1986).
+- Loses in both halves: breadth200=washed_out (-0.032 / -0.129, n 235), daily swing trend vs trade side=against (-0.064 / -0.035, n 507).
+
+## [2026-12-09] experiment | E030 registered: Funding crowd break, not against the daily trend
+
+- Rule: E029, but skip signals that run against the daily swing trend (short in a swing uptrend, long in a swing downtrend)
+- Family `funding_trap`, stage research, trials 1.
+- Page: `wiki/exp-030-funding-crowd-with-trend.md`. Commit it before running anything.

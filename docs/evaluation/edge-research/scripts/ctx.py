@@ -101,3 +101,34 @@ def capped(R: pd.DataFrame, closes: dict, split_ms: int, n_trials: int, seeds: i
     return {"rule": "at most 4 open per side, 6 entries a day", "seeds": seeds, "n": int(med.n), "net_r": float(med["mean"]),
             "first_half": float(med.first_half), "second_half": float(med.second_half), "sr_annual": float(med.sr_annual),
             "dsr": float(med.dsr), "n_trials": n_trials}, rel
+
+
+def filter_round(eid: str, S: pd.DataFrame, F: pd.DataFrame, drop, prev, n_trials: int, why: str, con) -> dict:
+    """a pre-registered filter round: base = S without `prev` (the rounds already adopted), kept = base without `drop`,
+    dropped = those alone. Pass: dropped net < 0 in both halves and kept > base in both halves. Same split every round."""
+    from edgecheck import Exit, check
+    ex = Exit(stop=3.0, trail=None, max_bars=7)
+    sig = S[["instrument", "bar_close_time", "side"]].reset_index(drop=True)
+    split = int(sig.bar_close_time.min() + (sig.bar_close_time.max() - sig.bar_close_time.min()) // 2)
+    drop, prev = np.asarray(drop, bool), np.asarray(prev, bool)
+    F[~prev].reset_index(drop=True).to_parquet(OUT / f"{eid}_features.parquet")
+    sig, drop = sig[~prev], drop[~prev]
+    res = {name: check(df, "1d", "atr20", ex, OUT / f"{eid}_{name}.json", split_ms=split)
+           for name, df in (("base", sig), ("kept", sig[~drop]), ("dropped", sig[drop]))}
+    k, b, d = res["kept"], res["base"], res["dropped"]
+    passed = bool(d["first_half"] < 0 and d["second_half"] < 0 and k["first_half"] > b["first_half"] and k["second_half"] > b["second_half"])
+    R = pd.read_parquet(OUT / f"{eid}_kept.trades.parquet")
+    cap, rel = capped(R, daily_closes(con, R.instrument.unique()), split, n_trials)
+    k.update({"base_net_r": b["net_r"], "base_first_half": b["first_half"], "base_second_half": b["second_half"],
+              "dropped_n": d["n"], "dropped_net_r": d["net_r"], "dropped_first_half": d["first_half"],
+              "dropped_second_half": d["second_half"], "dropped_t": d["t"], "filter": why, "advance": passed,
+              "advance_rule": "pre-registered: dropped net < 0 in both halves and kept net > base net in both halves",
+              "capped": cap, "relaxed_sr_annual": float(rel["sr_annual"]), "relaxed_dsr": float(rel["dsr"])})
+    import json
+    (OUT / f"{eid}.json").write_text(json.dumps(k, indent=1, default=float))
+    (OUT / f"{eid}.trades.parquet").write_bytes((OUT / f"{eid}_kept.trades.parquet").read_bytes())
+    for name, x in res.items():
+        print(f"{name:8} n {x['n']:4}  net {x['net_r']:+.3f} (t {x['t']:+.2f})  halves {x['first_half']:+.3f} / {x['second_half']:+.3f}  "
+              f"edge vs placebo {x['edge_vs_placebo']:+.3f} ({x['edge_first_half']:+.3f} / {x['edge_second_half']:+.3f})")
+    print("pass:", passed, "| capped:", {kk: (round(v, 3) if isinstance(v, float) else v) for kk, v in cap.items()})
+    return k
