@@ -209,6 +209,11 @@ def from_check(path):
             f"- Costs {c['cost_r']:.3f} R; net R {c['net_r']:+.3f} (t {c['t']:.2f}); 95% CI {c['ci_lo']:+.3f} to {c['ci_hi']:+.3f}.",
             f"- Halves (split {c['split']}): net {c['first_half']:+.3f} / {c['second_half']:+.3f}; edge vs placebo {c['edge_first_half']:+.3f} / {c['edge_second_half']:+.3f}.",
             f"- Advance to a family backtest: **{'yes' if c['advance'] else 'no'}** ({c['advance_rule']})."]
+    if "base_net_r" in c:  # a filter check: the family without the filter, and the signals the filter drops
+        text.insert(2, f"- Filter check. Without the filter: net {c['base_net_r']:+.3f} (halves {c['base_first_half']:+.3f} / "
+                       f"{c['base_second_half']:+.3f}). Dropped signals traded alone: n {c['dropped_n']}, net {c['dropped_net_r']:+.3f} "
+                       f"(t {c['dropped_t']:.2f}; halves {c['dropped_first_half']:+.3f} / {c['dropped_second_half']:+.3f}). The lines below are the kept signals.")
+        m.update({k: c[k] for k in ("base_net_r", "dropped_n", "dropped_net_r")})
     return m, "\n".join(text), str(path.relative_to(REPO) if path.is_relative_to(REPO) else path)
 
 

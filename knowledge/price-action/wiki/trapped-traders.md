@@ -6,7 +6,7 @@ chapter: "2, 4"
 pages: "p.40-43, p.47-49, p.57-59, p.69-70, p.218-224, p.275, p.298, p.607, p.611"
 tags: [concept, edge, foundations, trapped-traders, stops, contrarian]
 codability: proxy
-evidence: "Not tested directly; BOF in ranges +0.02 R both periods, t<1 (fg §12.3); retail-short positioning +0.07 R, faded 2025-26 (fg §14.4)"
+evidence: "Washed-out shorts lose −0.23 R, filter promising (E024); not tested directly as a setup; BOF in ranges +0.02 R both periods, t<1 (fg §12.3); retail-short positioning +0.07 R, faded 2025-26 (fg §14.4)"
 sources: [ytc, fg]
 updated: 2026-12-09
 ---
@@ -99,6 +99,9 @@ Our design, not the book's. Every number below is **our choice** unless a page i
 - **Crowded entries are where traps form.** Trend breakouts on a 3-day open-interest build above 5% earned −0.145 / +0.071 R, against +0.333 / +0.329 R with flat open interest. Samples are small (fg §14.3).
 - **The mechanical breakout-failure setup barely earned.** BOF in ranges made +0.020 R net in both periods, t < 1. BOF with the trend lost in 2021-23 (fg §12.3).
 - **Imagined traps at non-levels lose.** A long wick at a 20-bar low was more often the start of a breakdown than a rejection. Pin bars lost on 4h and 1d, worse than random entries on 1d (fg §11.4). This is the 1.5100 mistake below at scale: a 20-bar low is not a proven level.
+- **Late breakdown shorts in a washed-out market are trapped.** When fewer than 5% of perp_core coins close above
+  their EMA 200, trend shorts lost −0.234 R a trade (n 192, −0.137 / −0.370 R by half). Dropping them lifted trend from
+  +0.166 to +0.211 R in both halves. Found on the same data; promising ([E024](exp-024-washed-out-shorts.md)).
 - **Liquidations are forced exits.** On leveraged perps the exchange closes losers for them, so the "stress point" can be a liquidation price, not a stop. Our inference; untested.
 
 ## Pitfalls

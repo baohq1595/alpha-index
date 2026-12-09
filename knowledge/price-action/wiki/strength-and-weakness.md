@@ -6,7 +6,7 @@ chapter: "3"
 pages: "p.120-151"
 tags: [concept, trend, momentum, projection, depth, climax, analysis]
 codability: proxy
-evidence: "Untested as standalone features; mechanical pb and tst that lean on 'weak pullback / weak approach' lose on daily alts (fg §12.3)"
+evidence: "Market breadth as a filter: crowded longs (E002) and washed-out shorts (E024) both lose; untested as standalone features; mechanical pb and tst that lean on 'weak pullback / weak approach' lose on daily alts (fg §12.3)"
 sources: [ytc, fg]
 updated: 2026-12-09
 ---
@@ -137,6 +137,9 @@ Lookahead traps:
   analogue of his market internals; untested as a climax flag (our inference).
 - In our tests, market-level context (crowded breadth, coin volatility, trend side) moved results more than any
   single-coin shape (fg §6, §11.5). Strength features should be tried as filters inside that context, not alone.
+- Market-wide weakness works as a filter on both sides. Longs fail when more than 60% of coins are above their EMA
+  200 (the crowded gate, [E002](exp-002-crowded-gate.md)); shorts fail when fewer than 5% are
+  ([E024](exp-024-washed-out-shorts.md): −0.234 R a trade, both halves negative; promising, found on the same data).
 
 ## Pitfalls
 

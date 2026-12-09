@@ -1,13 +1,13 @@
 ---
 title: E024 No trend shorts in a washed-out market
 type: experiment
-summary: 'Registered 2026-12-09: When almost every coin is already below its EMA 200, the sellers are spent: late breakdown shorts are the trapped side and get squeezed'
+summary: Dropping trend shorts in a washed-out market (breadth200 < 0.05) removed 192 losing trades (−0.137 / −0.370 R) and lifted trend@1.1.0 from +0.166 to +0.211 R in both halves; found on the same data, so promising, not proven.
 chapter: ''
 pages: n/a
 tags:
 - experiment
 codability: codable
-evidence: pending
+evidence: 'promising: net R 0.21086523413043076, halves 0.2238580300489547 / 0.19859617485458317'
 sources:
 - exp
 updated: '2026-12-09'
@@ -19,13 +19,30 @@ idea_from:
 - trapped-traders
 - strength-and-weakness
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: promising
 family: trend@1.2.0
 trials: 1
 registered: '2026-12-09'
-metrics: {}
-run: ''
+metrics:
+  n: 733
+  net_r: 0.21086523413043076
+  gross_r: 0.21763994109133764
+  placebo_gross_r: 0.11125350729784844
+  edge_vs_placebo: 0.1063864337934892
+  cost_r: 0.006774706960906899
+  ci_lo: 0.08813884278034768
+  ci_hi: 0.3402817068921533
+  t: 3.8043298933488012
+  first_half: 0.2238580300489547
+  second_half: 0.19859617485458317
+  split: '2024-01-21'
+  period: 2021-03-07 to 2026-12-04
+  advance: true
+  base_net_r: 0.16618545501678791
+  dropped_n: 192
+  dropped_net_r: -0.2337647452246805
+run: data/evaluation/edge-research/E024.json
 ---
 
 # E024 No trend shorts in a washed-out market
@@ -66,20 +83,38 @@ Frozen on 2026-12-09, before any result was seen. A changed number is a new expe
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-03-07 to 2026-12-04, result file `data/evaluation/edge-research/E024.json`.
+
+- Filter check. Without the filter: net +0.166 (halves +0.163 / +0.170). Dropped signals traded alone: n 192, net -0.234 (t -4.83; halves -0.137 / -0.370). The lines below are the kept signals.
+- Signals 733; gross R +0.218 vs placebo +0.111: edge before costs +0.106 R.
+- Costs 0.007 R; net R +0.211 (t 3.80); 95% CI +0.088 to +0.340.
+- Halves (split 2024-01-21): net +0.224 / +0.199; edge vs placebo +0.169 / +0.056.
+- Advance to a family backtest: **yes** (pre-registered: dropped shorts net < 0 in both halves and kept net > base net in both halves).
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**promising.** Dropping trend shorts in a washed-out market (breadth200 < 0.05) removed 192 losing trades (−0.137 / −0.370 R) and lifted trend@1.1.0 from +0.166 to +0.211 R in both halves; found on the same data, so promising, not proven.
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **Crowding works on both sides.** The crowded gate (E002) stops late longs when more than 60% of the market is
+  above its EMA 200. This is the mirror: late shorts when under 5% is above it lose −0.234 R a trade, worse in the
+  second half. Market-wide extension, not the coin's own chart, decides whether a breakout still has fuel.
+- **Attribution found it in one command.** `edge.py attribute` on trend@1.1.0 ranked this bucket first among losing
+  buckets with the same sign in both halves. The loop should start there every time.
+- Pages updated: [trapped-traders](trapped-traders.md) and [strength-and-weakness](strength-and-weakness.md) (Crypto
+  notes, evidence), [crypto-backtest-evidence](crypto-backtest-evidence.md) (§6).
 
 ## Next
 
-Run the research check (stage research), then decide whether trend@1.2.0 is worth a family backtest.
+1. Build trend@1.2.0 (trend@1.1.0 plus this short gate, one more trial on the trend line) and run the family
+   backtest on a market.db snapshot (`edge-research` step 5). Pass: the runner's own numbers repeat this check and
+   the gate's DSR at the trend line's trial count does not get worse.
+2. If it holds, it is the owner's call whether trend@1.2.0 replaces trend@1.1.0 on paper. Forward evidence is the
+   only proof: the cut was chosen on this data.
+3. Untested sibling: the same breadth cut for the retail_ls longs (do they fail when the market is washed out, or is
+   that where they work best?).
 
 ## Related
 

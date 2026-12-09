@@ -1917,6 +1917,10 @@ worked in a separate evaluation session. Each line gives the question and what i
    of real chart uploads; one synthetic smoke call says nothing about accuracy. Cost estimate and owner approval
    first.
 
+11. **trend@1.2.0: no trend shorts in a washed-out market** ([E024](../knowledge/price-action/wiki/exp-024-washed-out-shorts.md)).
+    Research check passed (dropped shorts −0.234 R in both halves; trend +0.166 → +0.211 R), found on the same data.
+    Needs: the family version, a runner backtest on a market.db snapshot, then the owner's call on paper.
+
 ## Open items and known issues
 
 Work to pick up, roughly in order of importance.

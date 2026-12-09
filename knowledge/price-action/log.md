@@ -65,3 +65,18 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - `edgecheck.py` reproduces fg §14.4's retail stream (1,769 trades, +0.076 R, t 3.9 against 1,777, +0.071, t 3.7).
 - Registered E024 (no trend shorts in a washed-out market) from `edge.py attribute` on trend@1.1.0: shorts with
   breadth200 below 0.033 lost −0.266 R a trade (n 91, t −3.8, negative in both halves).
+
+## [2026-12-09] experiment | E024 results recorded
+
+- Source: `data/evaluation/edge-research/E024.json`.
+- net R 0.21086523413043076, halves 0.2238580300489547 / 0.19859617485458317, gate —, edge vs placebo 0.1063864337934892.
+
+## [2026-12-09] experiment | E024 verdict: promising
+
+- Dropping trend shorts in a washed-out market (breadth200 < 0.05) removed 192 losing trades (−0.137 / −0.370 R) and lifted trend@1.1.0 from +0.166 to +0.211 R in both halves; found on the same data, so promising, not proven.
+- Update the Crypto notes / evidence of: `crypto-backtest-evidence`, `trapped-traders`, `strength-and-weakness`, then rebuild.
+
+## [2026-12-09] experiment | E024 results recorded
+
+- Source: `data/evaluation/edge-research/E024.json`.
+- net R 0.21086523413043076, halves 0.2238580300489547 / 0.19859617485458317, gate —, edge vs placebo 0.1063864337934892.

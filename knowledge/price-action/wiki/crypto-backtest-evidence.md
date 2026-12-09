@@ -115,6 +115,9 @@ trapped traders, not breakouts (see [wholesale vs retail entries](wholesale-vs-r
 
 - **Crowded markets:** when more than 60% of perp_core closes above its EMA 200, every family's longs lost, in 5-6
   of 6 years (fg §6). Blocking new longs then is the trend@1.1.0 gate (fg §5).
+- **Washed-out markets:** the mirror of the crowded gate. When fewer than 5% of perp_core coins are above their EMA
+  200, trend shorts lost −0.234 R a trade in both halves; dropping them lifted trend@1.1.0 from +0.166 to +0.211 R
+  ([E024](exp-024-washed-out-shorts.md), promising: found on the same data).
 - **Heat cap:** the first breakouts of a market-wide move carry the edge. Longs entered with 0-3 trend positions
   already open made +0.24 R a trade; later ones about 0 (fg §1).
 - **Positioning without price:** the retail long/short account ratio at a 90-day z-score of −1 or lower (retail
