@@ -120,3 +120,14 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E026, but no new SHORT when fewer than 5% of perp_core members close above their EMA 200 (breadth200 < 0.05, E024's rule)
 - Family `oi_trap`, stage research, trials 1.
 - Page: `wiki/exp-027-oi-trap-no-washed-shorts.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E027 results recorded
+
+- Source: `data/evaluation/edge-research/E027.json`.
+- net R 0.057949960413522204, halves 0.08372171558851445 / 0.03412324336494448, gate —, edge vs placebo 0.06289766177015882.
+
+## [2026-12-09] experiment | E028 registered: OI-build trap, no longs on young coins
+
+- Rule: E027, but no new LONG on a coin listed on Binance USD-M perps less than 730 days before the signal
+- Family `oi_trap`, stage research, trials 1.
+- Page: `wiki/exp-028-oi-trap-no-young-longs.md`. Commit it before running anything.
