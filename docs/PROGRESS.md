@@ -2114,3 +2114,6 @@ also needs a Binance testnet key and spikes S1 to S3.
 - `apps/web`: Vite + React desk; `src/chart/` holds the swappable chart adapters.
 - `apps/analysis-worker`: Python uv project; `tools/ta-fixtures`: fixture recording, cross-check, S15/S16 scripts.
 - `tools/backfill`: the backfill CLI and `unlocks-import` (`src/unlocks-cli.ts`). `tools/contract-tests`: port contract suites and lint-boundary tests.
+- `knowledge/price-action`: LLM-maintained price action wiki (Karpathy's LLM-wiki pattern) from Beggs, *The YTC Price
+  Action Trader*, and the family-gate backtests: 44 pages, each with a rule sketch for signal builders and the crypto
+  evidence. Schema and workflows in its `CLAUDE.md`; `tools/build.py` lints and renders the HTML site (9 Dec 2026).

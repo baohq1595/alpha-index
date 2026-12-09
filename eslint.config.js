@@ -17,7 +17,7 @@ const testingPattern = { group: ['@alpha/*/testing'], message: 'Test helpers (@a
 const drawnAtRule = { selector: 'Literal[value=/drawn_at/]', message: 'Decisions read structure_events by final_at, never drawn_at (D15). Only chart code may use drawn_at.' };
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/**', 'apps/web/**', 'data/**', '**/.venv/**', '**/dist/**', '**/fixtures/**'] },
+  { ignores: ['**/node_modules/**', 'apps/web/**', 'data/**', '**/.venv/**', '**/dist/**', '**/fixtures/**', 'knowledge/*/site/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

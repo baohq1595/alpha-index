@@ -1,0 +1,138 @@
+---
+title: Crypto backtest evidence
+type: synthesis
+summary: What our backtests on Binance perps measured for each price-action idea (candles, the five setups, routing, limit entries, crowding, positioning), with the numbers and where they live.
+chapter: ""
+pages: "n/a"
+tags: [evidence, backtest, crypto, setups, candles]
+codability: n/a
+evidence: "fg §5, §6, §11-15 (7 Dec 2026)"
+sources: [fg]
+updated: 2026-12-09
+---
+
+# Crypto backtest evidence
+
+**On 4h and daily altcoin perps, the book's lower layers (candles, mechanical setups, wholesale limit entries)
+measured at or below zero. The context layers it ranks highest (market-wide crowding, how many correlated trades are
+already open) were where the money was.**
+
+All numbers are from the [family-gate evaluation](source-alpha-index-family-gate-2026-12.md), 7 Dec 2026. R = the
+trade's initial risk. Net R includes about 0.24% round-trip costs and funding.
+
+## 1. Candles carry almost no information
+
+**A candle at a level** (the old pattern_4h family: wick through a level, body back; 72,255 signals on 4h; fg §11.3):
+
+| Cut | Excess move 1 day later | 95% CI | Round-trip cost |
+|---|---|---|---|
+| All signals | +0.002 ATR | −0.026 to +0.030 | 0.072 ATR |
+| Book-like subset: big wick, close in top quarter, with trend, at a 1d/1w level (longs) | +0.047 ATR | −0.085 to +0.171 | about 0.07 ATR |
+
+- A nicer-looking candle did not help. Trend side mattered more than the candle: longs against the EMA50/200 trend
+  lost −0.227 ATR after 3 days, longs with it made +0.139 (fg §11.3).
+
+**Textbook patterns, textbook execution** (stop 0.1 ATR beyond the bar, 2 R target or time exit; fg §11.4):
+
+| TF | Pattern | Entry | Net R | Net 95% CI |
+|---|---|---|---|---|
+| 1d | engulfing | stop order ("confirm") | +0.065 | −0.011 to +0.144 |
+| 1d | engulfing | market | +0.045 | −0.026 to +0.120 |
+| 4h | engulfing | confirm | −0.032 | −0.062 to −0.002 |
+| 4h | pin bar | confirm | −0.059 | −0.095 to −0.024 |
+| 1d | pin bar | market | −0.103 | −0.176 to −0.022 |
+
+- Pin bars lost on both timeframes, worse than a random entry on 1d: a long wick at a 20-bar low more often starts a
+  breakdown than a rejection.
+- Daily engulfing is the one faint lead, and part of it is trend drift the trend family already earns.
+- Stop-order confirmation helped by about +0.02 R; about 30% of those orders never filled.
+
+This matches the book: a candle is the last, least important layer (see [candle classification](candle-classification.md)
+and [lower-timeframe triggers](lower-timeframe-triggers.md)).
+
+## 2. Costs decide the timeframe
+
+Cost of one round trip for a stop of 1 ATR of the trading timeframe, top-30 coins, 2024-26 (fg §12.1):
+
+| Trading TF | ATR, % of price | Taker cost | All-maker cost |
+|---|---|---|---|
+| 15m | 0.72% | 0.33 R | 0.06 R |
+| 1h | 1.16% | 0.21 R | 0.03 R |
+| 4h | 2.39% | 0.10 R | 0.02 R |
+| 1d | 6.28% | 0.04 R | 0.01 R |
+
+Every candle edge measured was 0 to 0.06 R gross, so only 1d leaves room. The book makes the same argument about
+swing size versus costs (see [other markets and timeframes](other-markets-and-timeframes.md)).
+
+## 3. The five setups, coded on daily alts
+
+Each setup traded only in the situation the book assigns it. Trading TF 1d, fills on 1h, rules fixed from the book
+before any run, two halves, T1 from structure, skip when reward to T1 is under 1 R (fg §12.2-12.3).
+
+| Setup | Situation | Net R 2021-23 (n) | Net R 2024-26 (n) | Gross R 2024-26 |
+|---|---|---|---|---|
+| [pb](setup-pb.md) | with trend | −0.174 (1,028) | −0.105 (1,988) | −0.080 |
+| [tst](setup-tst.md) | range | −0.117 (795) | −0.080 (1,445) | −0.046 |
+| [bof](setup-bof.md) | with trend | −0.191 (192) | −0.016 (395) | +0.007 |
+| [bof](setup-bof.md) | range | +0.020 (436) | +0.020 (828) | +0.053 |
+| [bpb](setup-bpb.md) | with trend | +0.018 (371) | +0.058 (366) | +0.085 |
+| [bpb](setup-bpb.md) | range | +0.045 (301) | −0.252 (289) | −0.230 |
+| [cpb](setup-cpb.md) | — | not tested | not tested | — |
+
+- **pb and tst lose before costs.** 58% of pb trades hit the full stop; stops just under a daily alt pullback are
+  too tight (fg §12.3).
+- **Only bof in a range and bpb with the trend are positive in both periods**, and neither has t above 1.
+- **Picking cells from 2021-23 did not carry forward:** of six positive cells, three turned negative in 2024-26.
+
+## 4. Routing setups by situation made the portfolio worse
+
+One position per coin, heat cap K = 4 open positions (fg §12.4):
+
+| Portfolio | Cap | R/trade 2021-23 | R/trade 2024-26 | Annual Sharpe |
+|---|---|---|---|---|
+| trend + crowded gate | K 4 | +0.176 | +0.335 | 0.86 |
+| trend@1.0.0 | K 4 | +0.120 | +0.218 | 0.63 |
+| book routing + trend, crowded gate | K 4 | −0.055 | +0.036 | −0.07 |
+| book routing, all setups | none | −0.118 | −0.055 | −0.41 |
+
+The setups lose on their own and take the slot a trend trade would have used. See
+[setup environment map](setup-environment-map.md).
+
+## 5. Wholesale limit entries pick the losers on breakouts
+
+Same trend signals, entries as resting limits below the signal close (fg §13.1):
+
+| Variant | Fill rate | Filled signals, R if entered at market | Missed signals, R if entered at market |
+|---|---|---|---|
+| limit at close − 0.25 ATR, 1 day | 71% | −0.073 | +0.197 |
+| limit at close − 0.5 ATR, 1 day | 49% | −0.145 | +0.154 |
+| limit at the broken level, 3 days | 67% | −0.180 | +0.382 |
+
+A limit fills when the breakout comes back, and those are the failures. The book's wholesale entry suits fading
+trapped traders, not breakouts (see [wholesale vs retail entries](wholesale-vs-retail-entries.md)).
+
+## 6. Context is where the edge was
+
+- **Crowded markets:** when more than 60% of perp_core closes above its EMA 200, every family's longs lost, in 5-6
+  of 6 years (fg §6). Blocking new longs then is the trend@1.1.0 gate (fg §5).
+- **Heat cap:** the first breakouts of a market-wide move carry the edge. Longs entered with 0-3 trend positions
+  already open made +0.24 R a trade; later ones about 0 (fg §1).
+- **Positioning without price:** the retail long/short account ratio at a 90-day z-score of −1 or lower (retail
+  unusually short), long for 7 days: +0.045 R a trade over 1,219 trades, t 2.1, gate fail (fg §15). It is the
+  book's "fade the trapped crowd" idea measured from positioning data instead of inferred from candles.
+- **Exits are not the lever:** twelve stop, trail, target, breakeven and time-stop variants moved trend's Sharpe by
+  at most +0.05 (fg §1).
+
+## What this means for a signal builder
+
+- Do not build another candle-shape family. The information is not there on 4h/1d.
+- Spend parameters on context the strategy does not already have: breadth, open positions, positioning, funding.
+- If you test the book again, test its top layers (ranked zones, swing trend, strength into the zone, the R:R skip
+  rule) as one pre-registered family; see [signal builder guide](signal-builder-guide.md).
+
+## Related
+
+- [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
+- [Signal builder guide](signal-builder-guide.md): what to build next and how.
+- [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.
+- [Crypto adaptation](crypto-adaptation.md): the assumptions that change on crypto perps.
