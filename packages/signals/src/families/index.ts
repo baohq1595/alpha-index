@@ -11,9 +11,11 @@ import { retailLs } from './retail_ls.ts';
 import { retailLsV11 } from './retail_ls_1_1.ts';
 import { trend } from './trend.ts';
 import { trendV11 } from './trend_1_1.ts';
+import { trendV12 } from './trend_1_2.ts';
 
 export { trend, type TrendParams } from './trend.ts';
 export { trendV11, type TrendV11Params } from './trend_1_1.ts';
+export { trendV12, type TrendV12Params } from './trend_1_2.ts';
 export { dow, type DowParams } from './dow.ts';
 export { htfCandle, type HtfCandleParams } from './htf_candle.ts';
 export { pattern4h, type Pattern4hParams } from './pattern_4h.ts';
@@ -26,6 +28,7 @@ export { dowReading, levelRejection, weekFromDays, weeklyShape, type AggCandle, 
 export const ALL_FAMILIES: readonly SignalFamily<unknown>[] = [
   trend as SignalFamily<unknown>,
   trendV11 as SignalFamily<unknown>,
+  trendV12 as SignalFamily<unknown>,
   // after trend: one position per instrument across families, so trend keeps a coin both want
   retailLs as SignalFamily<unknown>,
   retailLsV11 as SignalFamily<unknown>,
