@@ -8,7 +8,7 @@ import type { LevelLine } from '../chart/types';
 import { formatPrice, levelName, tfName } from '../chart/names';
 import { age } from './format';
 import {
-  emptyForm, errorWords, fieldPrice, fieldText, geometry, REJECT_WORDS, roundLike, sideLevels, stopAtPct, targetAtR, ticketBody,
+  emptyForm, errorWords, TICKET_SETUPS, fieldPrice, fieldText, geometry, REJECT_WORDS, roundLike, sideLevels, stopAtPct, targetAtR, ticketBody,
   type PriceField, type TicketForm,
 } from './ticket';
 
@@ -264,6 +264,24 @@ export function TradeTicket({ instrument, levels, price, deskVenue, mode, instru
         )}
         {form.fromSignal && <span className="ml-auto text-zinc-500">from signal · <button onClick={() => setForm((s) => { const { fromSignal: _, ...rest } = s; return rest; })} className="hover:text-zinc-300">clear</button></span>}
         {form.origin && !form.fromSignal && <span className="ml-auto text-amber-400" title={`Tagged ${form.origin} for the journal. Watch-row tickets are capped at 0.25% risk.`}>from radar · 0.25% risk cap</span>}
+      </div>
+
+      <div className="space-y-1 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="w-14 shrink-0 text-zinc-400">Setup</span>
+          <select value={form.setup ?? ''} onChange={(e) => setForm((s) => { const { setup: _, ...rest } = s; return e.target.value ? { ...rest, setup: e.target.value as NonNullable<typeof s.setup> } : rest; })}
+            className="flex-1 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200" title={TICKET_SETUPS.find((x) => x.id === (form.setup ?? 'event'))!.checks}>
+            <option value="">Auto (event run)</option>
+            {TICKET_SETUPS.map((x) => <option key={x.id} value={x.id} title={x.checks}>{x.label}</option>)}
+          </select>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="w-14 shrink-0 text-zinc-400">Why</span>
+          <input value={form.because ?? ''} maxLength={300} placeholder="What this trade bets on (optional)"
+            onChange={(e) => setForm((s) => ({ ...s, because: e.target.value }))}
+            className="flex-1 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200 placeholder:text-zinc-600" />
+        </div>
+        <div className="pl-16 text-zinc-500">{TICKET_SETUPS.find((x) => x.id === (form.setup ?? 'event'))!.checks}</div>
       </div>
 
       {geo.problems.length > 0 && !(geo.problems.length === 2 && geo.problems[0] === 'set a stop' && !fieldText(form.targets[0]!, levels)) && (

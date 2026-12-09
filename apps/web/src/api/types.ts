@@ -194,7 +194,12 @@ export interface TicketBody {
   targets: TicketPrice[];
   fromSignal?: string;
   origin?: string;
+  /** the hypothesis: which template the guardian checks, and why in the owner's words */
+  setup?: TicketSetup;
+  because?: string;
 }
+
+export type TicketSetup = 'event' | 'breakout' | 'pullback' | 'reversal';
 
 export interface TicketQuote {
   verdict: 'ok' | 'rejected' | 'invalid';
@@ -237,16 +242,37 @@ export interface OpenTrade {
   pnlNow: number | null;
   openedAt: number | null;
   source: string;
-  /** the guardian's fade check: is the trade losing its move before the target? */
-  fade?: TradeFade | null;
+  /** the trade's hypothesis (guardian thesis.ts): what it bets on, when it is working, which candle proves it wrong */
+  thesis?: TradeThesis | null;
 }
 
-export interface TradeFade {
-  status: 'ok' | 'weakening' | 'fading';
-  score: number;
-  reasons: string[];
-  bestR: number | null;
+export interface ThesisCheck {
+  id: 'origin_lost' | 'not_working' | 'swing_broken' | 'gave_back' | 'trend_turned' | 'radar_late';
+  severity: 'hard' | 'soft';
+  /** shadow: recorded and shown, never sets the status (its replay did not beat holding) */
+  mode: 'alert' | 'shadow';
+  rule: string;
+  fired: boolean;
+  firstAt: number | null;
+  text: string | null;
+}
+
+export interface TradeThesis {
   version: string;
+  template: string;
+  setup: 'event' | 'breakout' | 'pullback' | 'reversal' | 'trend' | 'squeeze';
+  tf: '1h' | '4h' | '1d';
+  because: string;
+  working: { minMfeR: number; byBars: number; byTime: number; reachedAt: number | null };
+  origin: number | null;
+  status: 'open' | 'working' | 'at_risk' | 'invalidated';
+  action: 'hold' | 'tighten' | 'close';
+  tightenTo: number | null;
+  reasons: string[];
+  checks: ThesisCheck[];
+  bestR: number | null;
+  nowR: number | null;
+  barsHeld: number;
 }
 
 export interface DeskSummary {

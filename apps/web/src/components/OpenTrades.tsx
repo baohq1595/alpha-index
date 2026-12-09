@@ -1,9 +1,10 @@
-// Open trades on the desk: size, entry, result now, the working stop and targets, and Close (at market, by the owner).
+// Open trades on the desk: size, entry, result now, the working stop and targets, the trade's hypothesis (why, when it
+// counts as working, which candle proves it wrong, what fired) and Close (at market, by the owner).
 import { useState } from 'react';
 import { api } from '../api/client';
 import type { DeskSummary } from '../api/types';
 import { formatPrice } from '../chart/names';
-import { fadeBadge } from './fadeFormat';
+import { thesisChip, thesisLines } from './thesisFormat';
 
 const usd = (x: number | null) => (x === null ? '—' : `${x >= 0 ? '+' : '−'}$${Math.abs(x).toLocaleString('en-US', { maximumFractionDigits: 2 })}`);
 
@@ -38,9 +39,11 @@ export function OpenTrades({ summary, onSelect, onChanged }: { summary: DeskSumm
       {summary.trades.length === 0 && <div className="text-zinc-500">None.</div>}
       <ul className="space-y-1.5">
         {summary.trades.map((t) => {
-          const badge = fadeBadge(t.fade);
+          const chip = thesisChip(t.thesis);
+          const lines = t.thesis ? thesisLines(t.thesis) : null;
+          const broken = t.thesis?.status === 'invalidated';
           return (
-          <li key={t.id} className={`rounded border p-2 ${t.fade?.status === 'fading' ? 'border-red-800' : 'border-zinc-800'}`}>
+          <li key={t.id} className={`rounded border p-2 ${broken ? 'border-red-800' : t.thesis?.status === 'at_risk' ? 'border-amber-800' : 'border-zinc-800'}`}>
             <div className="flex items-center gap-2">
               <button onClick={() => onSelect(t.instrument)} className="font-semibold text-zinc-200 hover:text-sky-300" title="Show on the chart">{t.instrument.split(':')[1]}</button>
               <span className={t.side === 'long' ? 'text-emerald-300' : 'text-red-300'}>{t.side.toUpperCase()}</span>
@@ -59,13 +62,24 @@ export function OpenTrades({ summary, onSelect, onChanged }: { summary: DeskSumm
                   <button disabled={busy} onClick={() => setClosing(null)} className="rounded border border-zinc-700 px-2 py-0.5 text-zinc-300">Keep</button>
                 </span>
               ) : (
-                <button onClick={() => setClosing(t.id)} className={`ml-auto rounded border px-2 py-0.5 hover:bg-zinc-800 ${t.fade?.status === 'fading' ? 'border-red-700 text-red-200' : 'border-zinc-700 text-zinc-300'}`}>Close</button>
+                <button onClick={() => setClosing(t.id)} className={`ml-auto rounded border px-2 py-0.5 hover:bg-zinc-800 ${broken ? 'border-red-700 text-red-200' : 'border-zinc-700 text-zinc-300'}`}>Close</button>
               )}
             </div>
-            {badge && (
-              <div className="mt-1 flex items-start gap-2" title={badge.title}>
-                <span className={`shrink-0 rounded px-1.5 py-0.5 ${badge.className}`}>{badge.label}</span>
-                <span className="text-zinc-400">{t.fade!.reasons.join(' · ')}</span>
+            {chip && lines && (
+              <div className="mt-1.5 space-y-0.5 border-t border-zinc-800/70 pt-1.5" title={`${t.thesis!.template} · ${t.thesis!.version}`}>
+                <div className="flex items-center gap-2">
+                  <span className={`shrink-0 rounded px-1.5 py-0.5 ${chip.className}`}>{chip.label}</span>
+                  <span className="text-zinc-500">{lines.setup}</span>
+                </div>
+                <div className="text-zinc-300">{lines.because}</div>
+                <div className="text-zinc-400">{lines.working}</div>
+                {lines.fired.map((x, i) => <div key={`f${i}`} className={broken ? 'text-red-300' : 'text-amber-300'}>● {x}</div>)}
+                {lines.wrong.map((x, i) => <div key={`w${i}`} className="text-zinc-500">Wrong if: {x}</div>)}
+                {lines.recorded.length > 0 && (
+                  <div className="text-zinc-600" title="Shown, not acted on: on this setup's history, leaving on these did not beat holding to the plan">
+                    Recorded only: {lines.recorded.join(' · ')}
+                  </div>
+                )}
               </div>
             )}
           </li>

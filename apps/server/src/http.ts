@@ -140,7 +140,8 @@ function ticketPrice(v: unknown, what: string): TicketPrice {
 
 const RADAR_ORIGIN = /^radar:(att_[0-9a-f]{12}|[^:\s]+:[^:\s]+)$/;
 
-/** the ticket body: { instrument, side, stop, targets: [1 or 2], fromSignal?, origin? } */
+const TICKET_SETUPS: readonly string[] = ['event', 'breakout', 'pullback', 'reversal'];
+/** the ticket body: { instrument, side, stop, targets: [1 or 2], fromSignal?, origin?, setup?, because? } */
 function ticketBody(body: unknown): Ticket {
   const b = (body ?? {}) as Record<string, unknown>;
   const instrument = typeof b.instrument === 'string' && /^[^:\s]+:[^:\s]+$/.test(b.instrument) ? (b.instrument as InstrumentId) : null;
@@ -150,7 +151,12 @@ function ticketBody(body: unknown): Ticket {
   const fromSignal = typeof b.fromSignal === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(b.fromSignal) ? b.fromSignal : undefined;
   if (b.origin !== undefined && (typeof b.origin !== 'string' || !RADAR_ORIGIN.test(b.origin))) throw new HttpError(400, 'BAD_BODY', 'origin must be radar:<event id> or radar:<venue:SYMBOL>');
   const origin = b.origin as string | undefined;
-  return { instrument, side: b.side, stop: ticketPrice(b.stop, 'stop'), targets: b.targets.map((t, i) => ticketPrice(t, `target ${i + 1}`)), ...(fromSignal ? { fromSignal } : {}), ...(origin ? { origin } : {}) };
+  // the hypothesis: the setup picks the template the guardian checks; the words are the owner's, shown on the trade
+  if (b.setup !== undefined && !TICKET_SETUPS.includes(b.setup as string)) throw new HttpError(400, 'BAD_BODY', `setup must be one of ${TICKET_SETUPS.join(', ')}`);
+  if (b.because !== undefined && (typeof b.because !== 'string' || b.because.length > 300)) throw new HttpError(400, 'BAD_BODY', 'because must be text up to 300 characters');
+  const setup = b.setup as Ticket['setup'];
+  const because = typeof b.because === 'string' && b.because.trim() ? b.because.trim() : undefined;
+  return { instrument, side: b.side, stop: ticketPrice(b.stop, 'stop'), targets: b.targets.map((t, i) => ticketPrice(t, `target ${i + 1}`)), ...(fromSignal ? { fromSignal } : {}), ...(origin ? { origin } : {}), ...(setup ? { setup } : {}), ...(because ? { because } : {}) };
 }
 
 export function createApp(d: ServerDeps): express.Express {

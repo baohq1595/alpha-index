@@ -10,7 +10,8 @@ import type { SignalFamily } from '@alpha/signals';
 import { eventFacts } from '@alpha/snapshot';
 import { tradeInstrument } from '@alpha/plan';
 import { escapeHtml } from '@alpha/notify';
-import { fadeCheck, type Fade, type FadeStatus } from './fade.ts';
+import { evalThesis, lookbackHours, px, toBar, type Thesis } from './thesis.ts';
+import { cardBecause, thesisTemplate } from './thesis-templates.ts';
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -55,7 +56,9 @@ export interface GuardianOptions {
   clock: Clock;
   mark: (i: InstrumentId) => { price: Decimal; ts: number } | undefined;
   staleFeeds: (i: InstrumentId) => string[];
-  /** the radar's long-potential tier for a coin on its list (the fade check counts late and avoid against a long) */
+  /** a plan card's detail (the trade's hypothesis: the owner's setup and words, or the chat model's thesis) */
+  card?: (cardId: string) => { detail: Record<string, unknown> } | undefined;
+  /** the radar's long-potential tier for a coin on its list (the thesis counts late and avoid against a long) */
   radarTier?: (i: InstrumentId) => { tier: string; reason: string | null } | null;
   /** the venue holds the stop (live); on the paper venue the desk checks it on fresh prices. Default true. */
   stopsOnVenue?: boolean;
@@ -85,29 +88,36 @@ export class Guardian {
     this.cfg = { ...DEFAULT_GUARDIAN_CONFIG, ...o.config };
   }
 
-  private readonly fadeCache = new Map<string, { at: number; fade: Fade | null }>();
-  /** the last fade status per trade (in memory: after a restart a trade needs the full score to be fading again) */
-  private readonly fadePrev = new Map<string, FadeStatus>();
+  private readonly thesisCache = new Map<string, { at: number; thesis: Thesis | null }>();
 
   /**
-   * Is the trade losing its move before the target (fade.ts)? From the 1h bars since entry and the mark; null without
-   * an entry fill or bars. Kept a minute: the web reads it on every desk poll.
+   * The trade's hypothesis (thesis.ts): its template (family, or the owner's setup on the card), replayed on the 1h
+   * bars since entry. Null without an entry fill or bars. Kept a minute: the web reads it on every desk poll.
    */
-  fade(tr: TradeRow, now: number): Fade | null {
-    const hit = this.fadeCache.get(tr.id);
-    if (hit && now - hit.at < 60_000) return hit.fade;
+  thesis(tr: TradeRow, now: number): Thesis | null {
+    const hit = this.thesisCache.get(tr.id);
+    if (hit && now - hit.at < 60_000) return hit.thesis;
     const i = tradeInstrument(tr);
     const en = this.o.store.fills(tr.id).filter((f) => f.role === 'en');
     const qty = en.reduce((a, f) => a + f.qty.toNumber(), 0);
     const entry = entryPrice(this.o.store, tr)?.toNumber();
-    const bars1h = this.o.market.lastCandles(i, '1h', 120, now);
-    const fade = !tr.openedAt || !entry || qty <= 0 || !bars1h.length ? null : fadeCheck({
-      side: tr.side, entry, rUnit: tr.riskAmount.toNumber() / qty, openedAt: tr.openedAt, now,
-      price: this.o.mark(i)?.price.toNumber() ?? null, bars1h, radar: this.o.radarTier?.(i) ?? null, prev: this.fadePrev.get(tr.id) ?? null,
-    });
-    if (fade) this.fadePrev.set(tr.id, fade.status);
-    this.fadeCache.set(tr.id, { at: now, fade });
-    return fade;
+    const detail = tr.cardId ? this.o.card?.(tr.cardId)?.detail : undefined;
+    const template = thesisTemplate(tr.familyVersionId, detail);
+    let thesis: Thesis | null = null;
+    if (tr.openedAt && entry && qty > 0) {
+      const hours = Math.min(24 * 200, Math.ceil((now - tr.openedAt) / 3_600_000) + lookbackHours(template));
+      const bars1h = this.o.market.lastCandles(i, '1h', hours, now).map(toBar);
+      const sl = this.o.store.orders(tr.id).filter((x) => x.role === 'sl' && !TERMINAL_ORDER_STATES.includes(x.state)).at(-1);
+      if (bars1h.length) {
+        thesis = evalThesis({
+          template, side: tr.side, entry, rUnit: tr.riskAmount.toNumber() / qty, openedAt: tr.openedAt, now, bars1h,
+          price: this.o.mark(i)?.price.toNumber() ?? null, stop: sl?.triggerPrice?.toNumber() ?? null,
+          because: cardBecause(detail), radar: this.o.radarTier?.(i) ?? null,
+        });
+      }
+    }
+    this.thesisCache.set(tr.id, { at: now, thesis });
+    return thesis;
   }
 
   /** One pass over every open trade of the broker's venue (a desk per venue, R5). Protective actions first, then alerts. */
@@ -264,10 +274,17 @@ export class Guardian {
     if (sc && sc.ts > tr.openedAt!) out.push({ kind: 'risk_state', key: `state:${sc.id}`, detail: { from: sc.from, to: sc.to, reason: sc.reason },
       text: `Trading state ${sc.from} → ${sc.to} (${escapeHtml(sc.reason)}).` });
 
-    // fading: the trade is losing its move before the target (fade.ts); once per trade, the web shows it as it changes
-    const fade = this.fade(tr, now);
-    if (fade?.status === 'fading') out.push({ kind: 'fading', key: 'fading', detail: { score: fade.score, bestR: fade.bestR, nowR: fade.nowR, version: fade.version },
-      text: `<b>Fading before the target: consider closing.</b> ${fade.reasons.map((r) => escapeHtml(r.text)).join('; ')}.` });
+    // the hypothesis (thesis.ts): a check in alert mode that fired, once per check per trade. Hard: the thesis is wrong,
+    // close (kind invalidation_hit, like a structure break). Soft: at risk, tighten (kind fading).
+    const th = this.thesis(tr, now);
+    for (const c of th?.checks ?? []) {
+      if (!c.fired || c.mode !== 'alert') continue;
+      const detail = { check: c.id, rule: c.rule, firstAt: c.firstAt, template: th!.template, version: th!.version, bestR: th!.bestR, nowR: th!.nowR };
+      if (c.severity === 'hard') out.push({ kind: 'invalidation_hit', key: `thesis:${c.id}`, detail,
+        text: `<b>Hypothesis broken: consider closing.</b> ${escapeHtml(c.text ?? c.rule)}. Rule: ${escapeHtml(c.rule)}.` });
+      else out.push({ kind: 'fading', key: `thesis:${c.id}`, detail: { ...detail, tightenTo: th!.tightenTo },
+        text: `<b>Hypothesis at risk${th!.tightenTo !== null ? `: tighten the stop to ${px(th!.tightenTo)}` : ''}.</b> ${escapeHtml(c.text ?? c.rule)}.` });
+    }
 
     // stale_feed: once per staleness episode (keyed by the last mark time)
     const stale = this.o.staleFeeds(i);

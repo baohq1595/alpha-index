@@ -1,6 +1,6 @@
 // The trade ticket's arithmetic and words, kept out of the component so it can be tested. The server is the source of
 // truth for the size and the verdict (the risk engine); this only gives instant R:R while the owner types.
-import type { Level, TicketBody, TicketPrice } from '../api/types';
+import type { Level, TicketBody, TicketPrice, TicketSetup } from '../api/types';
 
 /** one price field: typed by the owner, or picked from the levels (the field then shows the level's price) */
 export type PriceField = { mode: 'price'; text: string } | { mode: 'level'; levelId: string };
@@ -14,7 +14,18 @@ export interface TicketForm {
   fromSignal?: string;
   /** a ticket opened from a radar Watch row: `radar:<event id>` (journal tag; the server caps its risk at 0.25%) */
   origin?: string;
+  /** the hypothesis: the setup (unset: event for a 1h idea) and why, in the owner's words */
+  setup?: TicketSetup;
+  because?: string;
 }
+
+/** the setups the ticket offers, with what the guardian checks for each (guardian thesis-templates.ts) */
+export const TICKET_SETUPS: Array<{ id: TicketSetup; label: string; checks: string }> = [
+  { id: 'event', label: 'Event run (1h)', checks: 'Wrong if a 1h close goes under the low of the 6 hours before entry, it gives back most of a +1R gain, or the 4h trend turns. Should reach +1R within 24h.' },
+  { id: 'breakout', label: 'Breakout (4h)', checks: 'Wrong if a 4h close goes back under the bar before entry. Should reach +1R within 6 bars (24h).' },
+  { id: 'pullback', label: 'Pullback (4h)', checks: 'Wrong if a 4h close goes under the low of the 3 bars before entry. Should reach +1R within 6 bars.' },
+  { id: 'reversal', label: 'Level rejection (4h)', checks: 'Recorded only (wick bases cost R in the replay). Should reach +1R within 4 bars.' },
+];
 
 export const emptyForm = (side: 'long' | 'short' = 'long'): TicketForm => ({ side, stop: { mode: 'price', text: '' }, targets: [{ mode: 'price', text: '' }] });
 
@@ -45,7 +56,8 @@ export function ticketBody(instrument: string, f: TicketForm): TicketBody | null
   const stop = toTicketPrice(f.stop);
   const targets = f.targets.map(toTicketPrice);
   if (!stop || !targets.length || targets.some((t) => !t)) return null;
-  return { instrument, side: f.side, stop, targets: targets as TicketPrice[], ...(f.fromSignal ? { fromSignal: f.fromSignal } : {}), ...(f.origin ? { origin: f.origin } : {}) };
+  return { instrument, side: f.side, stop, targets: targets as TicketPrice[], ...(f.fromSignal ? { fromSignal: f.fromSignal } : {}), ...(f.origin ? { origin: f.origin } : {}),
+    ...(f.setup ? { setup: f.setup } : {}), ...(f.because?.trim() ? { because: f.because.trim().slice(0, 300) } : {}) };
 }
 
 export interface Geometry {

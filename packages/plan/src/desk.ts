@@ -90,6 +90,9 @@ export interface Ticket {
    * Watch risk (0.25%, owner decision 7 Dec) unless it starts from a family signal.
    */
   origin?: string;
+  /** the hypothesis: the owner's setup (the guardian checks its template) and why, in their words */
+  setup?: 'event' | 'breakout' | 'pullback' | 'reversal';
+  because?: string;
 }
 
 /** risk cap for a manual ticket from a radar Watch row (owner decision 7 Dec 2026; raising it is the owner's call) */
@@ -379,6 +382,7 @@ export class PlanDesk {
       detail: {
         rejections, multipliers: c.multipliers ?? [], heatPct: c.heatPct ?? null, stopDistPct: c.stopDistPct ?? null, notional: c.notional?.toFixed() ?? null,
         mid: k.entry.toFixed(), tf: k.tf ?? '1h', source: 'web_ticket', ...(t.fromSignal ? { fromSignal: t.fromSignal } : {}), ...(t.origin ? { origin: t.origin } : {}),
+        ...(t.setup ? { setup: t.setup } : {}), ...(t.because ? { because: t.because } : {}),
         events: eventFacts(this.o.sources.market, inst, now),
       },
     };

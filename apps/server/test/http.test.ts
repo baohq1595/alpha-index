@@ -316,6 +316,12 @@ describe('trade ticket API', () => {
     expect(freshened.at(-1)).toBe('v1:BTCUSDT');
   });
 
+  it('the hypothesis on a ticket: a known setup and up to 300 characters of why', async () => {
+    const r = await post('/api/ticket/preview', { ...ok, setup: 'event', because: '  ACT news run  ' });
+    expect(((await r.json()) as Json).echo).toEqual({ ...ok, setup: 'event', because: 'ACT news run' });
+    for (const bad of [{ setup: 'moon' }, { setup: 3 }, { because: 'x'.repeat(301) }, { because: 7 }]) expect((await post('/api/ticket/preview', { ...ok, ...bad })).status).toBe(400);
+  });
+
   it('serves the radar list and one coin', async () => {
     const get = (p: string) => fetch(base + p, { headers: { authorization: `Bearer ${TOKEN}` } });
     expect(await (await get('/api/radar')).json()).toEqual({ enabled: true, venues: [] });

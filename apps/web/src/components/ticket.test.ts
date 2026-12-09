@@ -23,6 +23,8 @@ describe('ticket arithmetic', () => {
 
   it('builds the body only when complete; commas are allowed', () => {
     expect(ticketBody('v:X', emptyForm())).toBeNull();
+    expect(ticketBody('v:X', { ...emptyForm(), stop: { mode: 'price', text: '1' }, targets: [{ mode: 'price', text: '2' }], setup: 'breakout', because: '  range break  ' }))
+      .toEqual({ instrument: 'v:X', side: 'long', stop: { price: '1' }, targets: [{ price: '2' }], setup: 'breakout', because: 'range break' });
     const f: TicketForm = { side: 'long', stop: { mode: 'price', text: '43,600.5' }, targets: [{ mode: 'level', levelId: 'L0000000003' }], fromSignal: 's1' };
     expect(ticketBody('v:X', f)).toEqual({ instrument: 'v:X', side: 'long', stop: { price: '43600.5' }, targets: [{ levelId: 'L0000000003' }], fromSignal: 's1' });
     expect(ticketBody('v:X', { ...f, stop: { mode: 'price', text: '1e5' } })).toBeNull();

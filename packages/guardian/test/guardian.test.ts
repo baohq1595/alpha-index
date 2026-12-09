@@ -178,8 +178,8 @@ describe('Guardian: each event kind fires on a fixture, once', () => {
   });
 });
 
-describe('Guardian: fading', () => {
-  it('a trade that gave back its gain with the trend turned fires one fading alert, past the cooldown; the web reads the same check', async () => {
+describe('Guardian: the trade hypothesis', () => {
+  it('an owner trade (event setup) that gave back its gain: one hypothesis-broken alert past the cooldown; the web reads the same thesis', async () => {
     const s = await setup();
     const tr = s.store.trade(s.tradeId)!;
     // 1h bars: flat at 100 before the entry, up to 108 (1 R = risk 2.5 / qty 0.5 = 5 per unit, so best +1.6 R), then a slide to 100.6
@@ -191,13 +191,18 @@ describe('Guardian: fading', () => {
     }) as never), 0);
     s.clock.set(first + closes.length * H + 60_000);
     s.setMark('100.6');
-    // another alert just went out for the symbol: fading still goes (always-alert)
+    // another alert just went out for the symbol: the hypothesis alert still goes (always-alert)
     s.trading.setTradingState('REDUCING', 'test', 'risk', s.clock.now() - 1);
     const r = await s.g.tick();
-    expect(kinds(r)).toEqual(['fading', 'risk_state']);
-    const f = r.fired.find((x) => x.kind === 'fading')!;
-    expect(f.text).toMatch(/^<b>Fading before the target: consider closing\.<\/b> Gave back most of the gain: best \+1\.\dR, now \+0\.\dR; /);
-    expect(s.g.fade(tr, s.clock.now())!.status).toBe('fading');
+    const hit = r.fired.find((x) => x.key === 'thesis:gave_back')!;
+    expect(hit.kind).toBe('invalidation_hit');
+    expect(hit.text).toMatch(/^<b>Hypothesis broken: consider closing\.<\/b> best \+1\.\dR, closed at \+0\.\dR\. Rule: gives back 60% of a \+1R gain/);
+    expect(r.fired.some((x) => x.kind === 'risk_state')).toBe(true);
+    const th = s.g.thesis(tr, s.clock.now())!;
+    expect(th.template).toBe('setup:event');
+    expect(th.status).toBe('invalidated');
+    expect(th.action).toBe('close');
+    expect(th.working.reachedAt).not.toBeNull();
     s.later(60 * 60_000);
     expect((await s.g.tick()).fired).toEqual([]);
   });

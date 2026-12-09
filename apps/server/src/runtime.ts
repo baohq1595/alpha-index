@@ -612,11 +612,10 @@ export function createRuntime(cfg: Config, deps: {
       summary: () => {
         const n = accountNumbers(d.sources, clock.now());
         const now = clock.now();
-        // each trade with its fade check (the guardian of its venue): is it losing its move before the target?
+        // each trade with its hypothesis (the guardian of its venue): working, at risk, or broken?
         const trades = openTradesView(d.sources, d.store, cardRepo).map((t) => {
           const tr = d.store.trade(t.id);
-          const f = tr ? (desks.get(tr.venue) ?? d).guardian.fade(tr, now) : null;
-          return { ...t, fade: f && { status: f.status, score: f.score, reasons: f.reasons.map((r) => r.text), bestR: f.bestR, version: f.version } };
+          return { ...t, thesis: tr ? (desks.get(tr.venue) ?? d).guardian.thesis(tr, now) : null };
         });
         return { venue: d.venue, venues: [...desks.keys()], mode: cfg.MODE, equity: n.equity, heatPct: n.heatPct, lossTodayR: n.lossTodayR, trades };
       },
@@ -714,7 +713,7 @@ export function createRuntime(cfg: Config, deps: {
     }
   }
 
-  // the radar's tier per coin for the fade check, from the list (rebuilt at most every 5 minutes)
+  // the radar's tier per coin for the trade hypothesis, from the list (rebuilt at most every 5 minutes)
   let radarTiers: { at: number; map: Map<string, { tier: string; reason: string | null }> } = { at: 0, map: new Map() };
   function radarTier(i: InstrumentId): { tier: string; reason: string | null } | null {
     const now = clock.now();
@@ -723,7 +722,7 @@ export function createRuntime(cfg: Config, deps: {
       try {
         for (const r of radarApi().list().venues.flatMap((v) => v.rows)) map.set(r.instrument, { tier: r.potential.tier, reason: r.potential.reasons[0]?.text ?? null });
       } catch (err) {
-        log.warn({ err: (err as Error).message }, 'fade: radar list failed');
+        log.warn({ err: (err as Error).message }, 'thesis: radar list failed');
       }
       radarTiers = { at: now, map };
     }
@@ -881,6 +880,7 @@ export function createRuntime(cfg: Config, deps: {
       notify: async (m) => { await alerts?.push(m); },
       stopsOnVenue: cfg.MODE !== 'paper',
       radarTier: (i) => radarTier(i),
+      card: (id) => cardRepo.get(id),
     });
     // guardian annotations (WP-24): after a tick, one LLM call for every trade with a new event, each from its triage
     // view with its position and invalidation lines; the verdict replies to the rule alert, which never waits for it

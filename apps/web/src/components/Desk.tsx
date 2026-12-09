@@ -16,7 +16,7 @@ import { TestnetView } from './TestnetView';
 import { InboxView } from './InboxView';
 import { JournalView } from './JournalView';
 import { OpenTrades } from './OpenTrades';
-import { tradeTabLabel } from './fadeFormat';
+import { brokenCount, tradeTabLabel } from './thesisFormat';
 import { TradeTicket } from './TradeTicket';
 import { RadarPanel } from './RadarPanel';
 import { RadarFacts } from './RadarFacts';
@@ -243,11 +243,11 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
   const overlay = snapState?.instrument === instrument ? snapState.overlay : null;
   const gap = useMemo(() => labelGap(bars), [bars]);
   const desk = deskSum && deskSum !== 'none' ? deskSum : null;
-  // the browser tab says when a trade is fading, so it shows from another tab too
-  const fadingCount = desk?.trades.filter((t) => t.fade?.status === 'fading').length ?? 0;
+  // the browser tab says when a trade's hypothesis broke, so it shows from another tab too
+  const toClose = brokenCount(desk?.trades);
   useEffect(() => {
-    document.title = fadingCount ? `(${fadingCount} fading) Alpha Index · Desk` : 'Alpha Index · Desk';
-  }, [fadingCount]);
+    document.title = toClose ? `(${toClose} to close) Alpha Index · Desk` : 'Alpha Index · Desk';
+  }, [toClose]);
   // the chart also draws the ticket being written and the open trade's stop and targets on this symbol
   const levels = useMemo(() => {
     const open = desk?.trades.filter((t) => t.instrument === instrument) ?? [];
@@ -360,7 +360,7 @@ export function Desk({ onLogout }: { onLogout: () => void }) {
             {(['trade', 'levels', 'radar'] as const).map((p) => (
               <button key={p} onClick={() => setSide(p)} className={`flex-1 py-1.5 ${p === side ? 'border-b-2 border-sky-500 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'}`}>
                 {p === 'trade' ? tradeTabLabel(desk?.trades) : p === 'levels' ? 'Key price levels' : 'Radar'}
-                {p === 'trade' && desk?.trades.some((t) => t.fade?.status === 'fading') && <span className="ml-1 inline-block h-2 w-2 rounded-full bg-red-500 align-middle" title="A trade is fading before its target" />}
+                {p === 'trade' && toClose > 0 && <span className="ml-1 inline-block h-2 w-2 rounded-full bg-red-500 align-middle" title="A trade's hypothesis broke: consider closing it" />}
               </button>
             ))}
           </div>
