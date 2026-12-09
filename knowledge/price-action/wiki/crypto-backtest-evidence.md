@@ -11,7 +11,7 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E037 (9 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E038 (9 Dec 2026)
 sources:
 - fg
 updated: '2026-12-09'
@@ -206,6 +206,18 @@ far extreme; fade for 7 days (3 ATR stop). 160 perp_core coins, 1d, 2021-04 to 2
 
 - Fails: the taker condition adds nothing over the plain break. The washed-out-short filter helps both.
 
+## 11. The desk before and after the two new versions (E035, E038)
+
+Runner backtests under the risk engine with the paper desk's risk config, on one snapshot; desk view = daily
+marked-to-market R of trend plus retail (retail dropped when trend holds the coin), 2022-03 to 2026-12.
+
+| Desk | Sharpe (halves) | Total R |
+|---|---|---|
+| Today: trend@1.1.0 (+0.181 R/trade) + retail_ls@1.0.0 (+0.029) | 0.67 (0.59 / 0.76) | 107 |
+| Proposed: trend@1.2.0 (+0.226) + retail_ls@1.1.0 (+0.081) | 0.90 (0.70 / 1.10) | 140 |
+
+- Both new versions passed pre-registered replacement tests. Both rules were found in-sample: promising, not proven.
+
 ## What this means for a signal builder
 
 - Do not build another candle-shape family. The information is not there on 4h/1d.
@@ -216,7 +228,7 @@ far extreme; fade for 7 days (3 ATR stop). 160 perp_core coins, 1d, 2021-04 to 2
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E037).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E038).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

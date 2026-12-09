@@ -141,6 +141,8 @@ Our design, not the book's. Every number below is **our choice** unless a page i
 - **Washed-out shorts lose on almost any short entry:** trend (E024), OI trap (E027), funding trap (E031), taker trap
   (E037, −0.109 / −0.135 R, t −6.4) and a plain 3-day break (E037). The one exception so far is the retail trap
   (E033: +0.038 / −0.308, n 73).
+- **The washed-out-short gate held under the risk engine** ([E038](exp-038-trend-1-2-runner.md)): trend@1.2.0's shorts made
+  +0.136 / +0.259 R against +0.021 / +0.205 for trend@1.1.0's.
 
 ## Pitfalls
 

@@ -107,6 +107,9 @@ Market-wide breadth is the book's 'strength and weakness' read at the market lev
 
 ## Next
 
+- [E038](exp-038-trend-1-2-runner.md): under today's risk config trend@1.1.0 makes +0.181 R on 592 trades (Sharpe 0.57);
+  adding the washed-out-short gate (trend@1.2.0) makes +0.226 R, Sharpe 0.68.
+
 ## Related
 
 - [strength-and-weakness](strength-and-weakness.md): where the idea came from.

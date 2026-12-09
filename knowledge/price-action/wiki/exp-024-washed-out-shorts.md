@@ -124,6 +124,8 @@ Research check (`edgecheck`), 2021-03-07 to 2026-12-04, result file `data/evalua
   lost −0.109 / −0.135 R (t −6.4); the same filter lifted a plain 3-day break in both halves. The rule now looks
   market-level rather than signal-specific (exception: the retail trap, E033). A desk-wide "no new shorts when
   breadth200 < 0.05" would be a risk-engine change and the owner's call.
+- Built as trend@1.2.0 and run under the risk engine ([E038](exp-038-trend-1-2-runner.md)): +0.226 R a trade against
+  +0.181 R for trend@1.1.0 on the same setup, Sharpe 0.68 against 0.57, better in both halves; promising.
 
 ## Related
 

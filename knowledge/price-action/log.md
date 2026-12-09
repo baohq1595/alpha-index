@@ -359,3 +359,19 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: E024 as a family version (trend@1.2.0): trend@1.1.0 with no new short when breadth200 < 0.05; runner backtest with the paper desk's risk config
 - Family `trend`, stage backtest, trials 0.
 - Page: `wiki/exp-038-trend-1-2-runner.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E038 results recorded
+
+- Source: `data/research/backtests/trend_1.2.0_2021-03-01_2026-12-04_2026-12-09T135605`.
+- net R 0.2257, halves 0.2528 / 0.2001, gate fail, edge vs placebo —.
+
+## [2026-12-09] experiment | E038 verdict: promising
+
+- Under the risk engine trend@1.2.0 made +0.226 R a trade (CI +0.074 to +0.380), halves +0.253 / +0.200, Sharpe 0.68, and passed the pre-registered replacement test against trend@1.1.0 on the same setup (+0.181 R, Sharpe 0.57); with retail_ls@1.1.0 the desk view goes from Sharpe 0.67 and 107 R to 0.90 and 140 R; gate fails on DSR (0.38 at N 21). The gate was found in-sample.
+- Update the Crypto notes / evidence of: `exp-024-washed-out-shorts`, `exp-002-crowded-gate`, `trapped-traders`, then rebuild.
+
+## [2026-12-09] lint | E038 trend@1.2.0 under the risk engine
+
+- trend@1.2.0 built (research status), runner backtest on the research snapshot with a copy of the paper risk config.
+- Verdict: promising; replacement test against trend@1.1.0 passed; desk view today vs proposed in crypto-backtest-evidence §11.
+- Updated: E024 Next, E002 Next, trapped-traders.
