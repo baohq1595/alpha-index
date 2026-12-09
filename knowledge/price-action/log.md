@@ -47,3 +47,21 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 
 - `tools/build.py` wrote `index.md` and `site/` (one page per wiki page, index, log, search over titles, summaries,
   tags and text).
+
+## [2026-12-09] experiment | E024 registered: No trend shorts in a washed-out market
+
+- Rule: trend@1.1.0, but no new SHORT when fewer than 5% of perp_core members close above their EMA 200 (breadth200 < 0.05)
+- Family `trend@1.2.0`, stage research, trials 1.
+- Page: `wiki/exp-024-washed-out-shorts.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | Edge-research workflow and rulebook seeded
+
+- New: experiment pages (`wiki/exp-NNN-*.md`), the generated `wiki/rulebook.md` with a trial ledger,
+  `tools/edge.py` (new, record, verdict, status, attribute), `tools/edgecheck.py` (research check against a placebo)
+  and the `edge-research` skill at the repo root.
+- Seeded E001-E007 from the families' backtest run folders (numbers read by `edge.py record --run`) and E008-E023
+  from the family-gate report (retro-registered, numbers copied from fg §1, §5, §11-14).
+- Verdicts: 1 works (heat cap), 6 promising, 5 inconclusive, 11 fails, 1 pending (E024).
+- `edgecheck.py` reproduces fg §14.4's retail stream (1,769 trades, +0.076 R, t 3.9 against 1,777, +0.071, t 3.7).
+- Registered E024 (no trend shorts in a washed-out market) from `edge.py attribute` on trend@1.1.0: shorts with
+  breadth200 below 0.033 lost −0.266 R a trade (n 91, t −3.8, negative in both halves).

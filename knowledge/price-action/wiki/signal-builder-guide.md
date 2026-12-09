@@ -102,6 +102,13 @@ than the one before). It reuses a family with an edge, so the test is cheap. One
 switch must use information the strategies lack: breadth and open correlated risk worked; single-coin swing state did
 not (fg §12.5).
 
+## Testing an idea on the bot
+
+Use the `edge-research` skill (`.claude/skills/edge-research/SKILL.md` at the repo root). It finds where the bot loses
+money (`tools/edge.py attribute`), pre-registers the rule as an experiment page, runs a cheap research check against
+a placebo (`tools/edgecheck.py`), then a family backtest, and files the verdict into the [rulebook](rulebook.md) and
+back into the pages the idea came from. Check the rulebook first: a rule already tested is not a new idea.
+
 ## Where this plugs into alpha-index
 
 - Families live in `packages/signals/src/families/`; each is a frozen definition with an exit template and a version.
@@ -114,6 +121,7 @@ not (fg §12.5).
 
 - [Overview](overview.md): the method in one page.
 - [Crypto backtest evidence](crypto-backtest-evidence.md): the numbers behind every claim here.
+- [Rulebook](rulebook.md): every rule tested on the bot, by verdict.
 - [Codability map](codability-map.md): what can be a rule at all.
 - [Crypto adaptation](crypto-adaptation.md): the assumptions to re-derive.
 - [Effective vs ineffective strategies](effective-vs-ineffective-strategies.md): the author's case against naive systems.

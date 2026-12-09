@@ -16,4 +16,7 @@ Rules:
 - Indicators and price action come from the libraries in the analysis worker (TA-Lib, smartmoneyconcepts,
   marketprofile); never compute them in TypeScript or with the LLM.
 - Never log or print secrets; crashes go through the logger. `.env` stays mode 600 and git-ignored.
+- Signal and family work starts from the price action wiki (`knowledge/price-action/`, read its `CLAUDE.md`):
+  check `wiki/rulebook.md` for what was already tested, register every new rule as an experiment, and file the
+  result back into the wiki. The workflow is the `edge-research` skill (`.claude/skills/edge-research/SKILL.md`).
 - Commits: one per WP, short one-line messages, no Co-Authored-By trailer.

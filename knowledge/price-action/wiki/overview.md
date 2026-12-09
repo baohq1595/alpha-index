@@ -84,6 +84,7 @@ All five fade either weakness or trapped traders:
 - The author expects this: his edge is the read, not the pattern ([effective vs ineffective strategies](effective-vs-ineffective-strategies.md)).
 - For building signals from this wiki, start with the [signal builder guide](signal-builder-guide.md) and the
   [codability map](codability-map.md). For the changed assumptions, see [crypto adaptation](crypto-adaptation.md).
+- Every rule tested on the bot, with its verdict, is in the [rulebook](rulebook.md).
 
 ## Related
 

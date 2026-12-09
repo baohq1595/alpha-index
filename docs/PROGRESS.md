@@ -2117,3 +2117,6 @@ also needs a Binance testnet key and spikes S1 to S3.
 - `knowledge/price-action`: LLM-maintained price action wiki (Karpathy's LLM-wiki pattern) from Beggs, *The YTC Price
   Action Trader*, and the family-gate backtests: 44 pages, each with a rule sketch for signal builders and the crypto
   evidence. Schema and workflows in its `CLAUDE.md`; `tools/build.py` lints and renders the HTML site (9 Dec 2026).
+  Edge research on the bot: experiment pages `wiki/exp-NNN-*.md`, the generated `wiki/rulebook.md` (24 rules by
+  verdict, with the trial ledger), `tools/edge.py` (register, record, verdict, attribute), `tools/edgecheck.py`
+  (research check against a placebo) and the `edge-research` skill in `.claude/skills/`.

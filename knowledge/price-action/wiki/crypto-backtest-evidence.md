@@ -132,6 +132,7 @@ trapped traders, not breakouts (see [wholesale vs retail entries](wholesale-vs-r
 
 ## Related
 
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E023).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.
