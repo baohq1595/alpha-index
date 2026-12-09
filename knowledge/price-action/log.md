@@ -248,3 +248,20 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: Long when a coin's all-account long/short z was <= -1 at the previous close and it closes above the highest high of the prior 3 days; short on the mirror (z >= +1, close below the prior 3 days' lowest low); 3 ATR(20) stop, exit at the 7th daily close
 - Family `retail_ls`, stage research, trials 22.
 - Page: `wiki/exp-033-retail-crowd-break.md`. Commit it before running anything.
+
+## [2026-12-09] experiment | E033 results recorded
+
+- Source: `data/evaluation/edge-research/E033.json`.
+- net R 0.07730233852760673, halves 0.09785629147906767 / 0.060688109218796554, gate —, edge vs placebo 0.08003237124977382.
+
+## [2026-12-09] experiment | E033 context map
+
+- 20 buckets tested (each a trial); table `data/evaluation/edge-research/E033.context.csv`.
+- Wins in both halves: side=long (+0.155 / +0.073, n 721), side=short (+0.044 / +0.047, n 713), breadth200=middle (+0.088 / +0.070, n 1000), breadth200=crowded (+0.231 / +0.059, n 309), coin ATR percentile (180 d)=low (+0.116 / +0.058, n 839), coin ATR percentile (180 d)=high (+0.075 / +0.070, n 562), volatility regime (BB width percentile)=contraction (+0.060 / +0.069, n 765), volatility regime (BB width percentile)=expansion (+0.146 / +0.055, n 635), daily swing trend vs trade side=with (+0.045 / +0.112, n 412), daily swing trend vs trade side=against (+0.125 / +0.034, n 241), daily swing trend vs trade side=range (+0.122 / +0.046, n 781), funding paid by the trapped side=yes (+0.101 / +0.049, n 340), funding paid by the trapped side=no (+0.097 / +0.063, n 1060), OI build over 3 days (>= +5%)=no_build (+0.112 / +0.016, n 920), OI build over 3 days (>= +5%)=build (+0.077 / +0.152, n 514), size band (30 d quote volume rank)=top10 (+0.092 / +0.055, n 504), size band (30 d quote volume rank)=rest (+0.101 / +0.064, n 930), listing age=over_1y (+0.079 / +0.069, n 1375).
+- Loses in both halves: breadth200=washed_out (-0.022 / -0.260, n 125).
+
+## [2026-12-09] experiment | E034 registered: Retail crowd break, no shorts in high volatility
+
+- Rule: E033, but no short when the coin's worker atrPctile180 >= 50
+- Family `retail_ls`, stage research, trials 1.
+- Page: `wiki/exp-034-retail-crowd-quiet-shorts.md`. Commit it before running anything.
