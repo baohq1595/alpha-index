@@ -80,3 +80,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 
 - Source: `data/evaluation/edge-research/E024.json`.
 - net R 0.21086523413043076, halves 0.2238580300489547 / 0.19859617485458317, gate —, edge vs placebo 0.1063864337934892.
+
+## [2026-12-09] experiment | E025 registered: Trapped crowd after an open-interest build that fails
+
+- Rule: Long when a 3-day short build (close below the close 3 days earlier, open interest up >= 5%) is reclaimed by a daily close above that starting close within 3 days; short on the mirror (long build lost); 3 ATR(20) stop, exit at the 7th daily close
+- Family `oi_trap`, stage research, trials 22.
+- Page: `wiki/exp-025-oi-build-trap.md`. Commit it before running anything.
