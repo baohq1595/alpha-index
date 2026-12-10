@@ -351,6 +351,8 @@ Context map of the research check `data/evaluation/edge-research/E033.json`: eve
   0.03 R below this kind of research replica, so expect less. Then its correlation with trend@1.1.0, then forward data.
 - Done: [E035](exp-035-retail-ls-1-1-runner.md) built it as retail_ls@1.1.0 (research status) and ran it under the risk
   engine: +0.081 R a trade, Sharpe 1.13, CI above zero; it beat retail_ls@1.0.0 on the same snapshot.
+- Used as a gate on trend's breakouts ([E040](exp-040-trend-no-retail-crowd.md)): inconclusive, too few. Retail was
+  crowded with only 8% of trend@1.2.0's breakouts on the top-30 coins and against 46%.
 
 ## Related
 

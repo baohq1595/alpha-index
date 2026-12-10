@@ -11,10 +11,10 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E038 (9 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E038 (9 Dec 2026); E039-E040 (10 Dec 2026)
 sources:
 - fg
-updated: '2026-12-09'
+updated: '2026-12-10'
 ---
 
 # Crypto backtest evidence
@@ -218,6 +218,20 @@ marked-to-market R of trend plus retail (retail dropped when trend holds the coi
 
 - Both new versions passed pre-registered replacement tests. Both rules were found in-sample: promising, not proven.
 
+## 12. Two filters on trend's breakouts (E039-E040)
+
+Both re-trade trend@1.2.0's 1,769 stored signals (research runner, 1d, trend's exits), split 2024-01-20.
+
+| Filter | Dropped trades | Dropped net R (halves) | Kept vs base, both halves | Verdict |
+|---|---|---|---|---|
+| [E039](exp-039-trend-no-climax.md) no climax bars (close >= 2 ATR beyond EMA 20, volume >= 2x) | 318 | +0.248 / +0.236 | lower in both | fails |
+| [E040](exp-040-trend-no-retail-crowd.md) no breakouts retail is crowded into (z >= 1 on the trade's side) | 36 | −0.539 / +0.112 | mixed | inconclusive, too few |
+
+- Base: +0.224 / +0.199 R; with portfolio limits (capped replica) +0.346 R, Sharpe 1.11.
+- **Strong breakout bars are trend's best trades,** not exhaustion: climax longs made +0.44 R in both halves.
+- **Retail is usually on the wrong side of trend's breakouts already** (against 46%, with 8%), so a retail gate has
+  little to remove.
+
 ## What this means for a signal builder
 
 - Do not build another candle-shape family. The information is not there on 4h/1d.
@@ -228,7 +242,7 @@ marked-to-market R of trend plus retail (retail dropped when trend holds the coi
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E038).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E040).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

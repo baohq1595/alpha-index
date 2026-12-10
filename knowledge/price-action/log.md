@@ -402,3 +402,18 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: trend@1.2.0, but no new trade when retail is crowded on the trade's side: the all-account long/short z (90 d) at the previous close >= +1 for a long breakout, <= -1 for a short
 - Family `trend`, stage research, trials 1.
 - Page: `wiki/exp-040-trend-no-retail-crowd.md`. Commit it before running anything.
+
+## [2026-12-10] experiment | E040 results recorded
+
+- Source: `data/evaluation/edge-research/E040.json`.
+- net R 0.20606985585612647, halves 0.2259922306712652 / 0.1867988938414827, gate —, edge vs placebo 0.1244132774232806.
+
+## [2026-12-10] experiment | E040 verdict: inconclusive
+
+- Too few to judge: retail was crowded on the trade's side for only 36 trend trades (under the pre-registered 50), which lost in the first half and won in the second (-0.539 / +0.112), and the kept set did not beat the base in the second half (+0.187 against +0.199)
+- Update the Crypto notes / evidence of: `trapped-traders`, `exp-033-retail-crowd-break`, `exp-002-crowded-gate`, `signal-builder-guide`, then rebuild.
+
+## [2026-12-10] lint | E040 retail-crowd gate on trend filed into the wiki
+
+- Verdict: inconclusive, too few (36 crowded breakouts). Retail is against 46% of trend's breakouts, with 8%.
+- Updated: trapped-traders, E033 Next, E002 Next, signal-builder-guide candidate A, crypto-backtest-evidence §12 (new).

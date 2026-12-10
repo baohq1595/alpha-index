@@ -1,7 +1,7 @@
 ---
 title: E040 Trend without retail-crowded breakouts
 type: experiment
-summary: 'Registered 2026-12-10: When retail is already unusually long into an upside breakout (short into a downside one), the breakout''s buyers are the crowd, not the squeezed side; nobody is left to be forced in, and when it stalls the crowd is trapped and exits through the trail'
+summary: 'Too few to judge: retail was crowded on the trade''s side for only 36 trend trades (under the pre-registered 50), which lost in the first half and won in the second (-0.539 / +0.112), and the kept set did not beat the base in the second half (+0.187 against +0.199)'
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - positioning
 - crowding
 codability: codable
-evidence: pending
+evidence: 'inconclusive: net R 0.20606985585612647, halves 0.2259922306712652 / 0.1867988938414827'
 sources:
 - exp
 updated: '2026-12-10'
@@ -24,13 +24,33 @@ idea_from:
 - exp-002-crowded-gate
 - signal-builder-guide
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: inconclusive
 family: trend
 trials: 1
 registered: '2026-12-10'
-metrics: {}
-run: ''
+metrics:
+  n: 722
+  net_r: 0.20606985585612647
+  gross_r: 0.21243837442361063
+  placebo_gross_r: 0.08802509700033004
+  edge_vs_placebo: 0.1244132774232806
+  cost_r: 0.006368518567484184
+  ci_lo: 0.0806129785390545
+  ci_hi: 0.3396533101927298
+  t: 3.6947528710501083
+  first_half: 0.2259922306712652
+  second_half: 0.1867988938414827
+  split: '2024-01-20'
+  period: 2021-03-07 to 2026-12-04
+  advance: false
+  base_net_r: 0.21086523413043076
+  dropped_n: 36
+  dropped_net_r: 0.03993958185773034
+  capped_n: 262
+  capped_net_r: 0.3593
+  capped_dsr: 0.82
+run: data/evaluation/edge-research/E040.json
 ---
 
 # E040 Trend without retail-crowded breakouts
@@ -76,18 +96,38 @@ family can read this today (`positioning.globalLsZ90dPrev`, as retail_ls@1.1.0 d
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-03-07 to 2026-12-04, result file `data/evaluation/edge-research/E040.json`.
+
+- Filter check. Without the filter: net +0.211 (halves +0.224 / +0.199). Dropped signals traded alone: n 36, net +0.040 (t 0.21; halves -0.539 / +0.112). The lines below are the kept signals.
+- Signals 722; gross R +0.212 vs placebo +0.088: edge before costs +0.124 R.
+- Costs 0.006 R; net R +0.206 (t 3.69); 95% CI +0.081 to +0.340.
+- Halves (split 2024-01-20): net +0.226 / +0.187; edge vs placebo +0.197 / +0.064.
+- Advance to a family backtest: **no** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves; under 50 dropped = too few).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 262, net +0.359 (halves +0.331 / +0.380), annual Sharpe 1.13, DSR 0.820 at N 23. Without limits: annual Sharpe 0.67, DSR 0.360.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**inconclusive.** Too few to judge: retail was crowded on the trade's side for only 36 trend trades (under the pre-registered 50), which lost in the first half and won in the second (-0.539 / +0.112), and the kept set did not beat the base in the second half (+0.187 against +0.199)
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **Retail is almost never crowded into trend's breakouts; it usually fades them.** Of the 726 trend@1.2.0 signals
+  with a known retail z, 59 (8%) had retail crowded on the trade's side and 335 (46%) had it crowded against. The
+  gate had too little to remove: 36 trades, −0.539 / +0.112 R.
+- **Description only, not a test:** breakouts with retail crowded against them made +0.250 R (+0.313 / +0.209,
+  n 166), against +0.211 R for all signals. That fits [E039](exp-039-trend-no-climax.md): at a breakout the trapped
+  side is whoever sold the range, and on the top-30 coins that is usually retail.
+- With portfolio limits the gate changed little: +0.359 R (Sharpe 1.13) against +0.346 R (Sharpe 1.11) for all
+  signals.
+- Pages updated: [trapped traders](trapped-traders.md), [E033](exp-033-retail-crowd-break.md),
+  [E002](exp-002-crowded-gate.md), [signal builder guide](signal-builder-guide.md).
 
 ## Next
+
+- Closed: too few crowded breakouts to ever pass a drop test on this universe; no further rounds.
+- Not proposed: a "retail against" priority for trend. It was seen in this sample, so it would be a new trial, and
+  the paper desk's 10-trade limit rarely forces a choice.
 
 ## Related
 

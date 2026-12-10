@@ -109,6 +109,8 @@ Market-wide breadth is the book's 'strength and weakness' read at the market lev
 
 - [E038](exp-038-trend-1-2-runner.md): under today's risk config trend@1.1.0 makes +0.181 R on 592 trades (Sharpe 0.57);
   adding the washed-out-short gate (trend@1.2.0) makes +0.226 R, Sharpe 0.68.
+- A coin-level crowding gate on trend from retail's long/short ratio ([E040](exp-040-trend-no-retail-crowd.md)) had too
+  little to remove: retail was crowded with only 8% of breakouts. Market breadth stays the crowding gate that works.
 
 ## Related
 

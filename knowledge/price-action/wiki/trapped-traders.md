@@ -147,6 +147,10 @@ Our design, not the book's. Every number below is **our choice** unless a page i
   least 2 ATR beyond EMA 20 on twice the usual volume) removed trend's best trades, +0.242 R in both halves
   ([E039](exp-039-trend-no-climax.md)). At a breakout with urgency the trapped side is whoever sold the range.
 
+- **Retail is usually the trapped side at trend's breakouts already.** On the top-30 coins retail was crowded
+  against 46% of trend@1.2.0's breakouts and with only 8%, so a gate against retail-crowded breakouts had almost
+  nothing to remove ([E040](exp-040-trend-no-retail-crowd.md), too few).
+
 ## Pitfalls
 
 - **Seeing traps at a level that is not real.** His own failed trade (p.222-223):

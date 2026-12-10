@@ -110,6 +110,8 @@ funding extremes. One trial each.
   retail_ls@1.0.0 on the same setup; gate fails on DSR only. Paper is the owner's call.
   Done for aggressive taker volume (E036-E037): fails; it adds nothing over a plain 3-day break. Positioning measures
   (who holds the trade) work, volume measures (who traded urgently) do not.
+  As a gate on trend ([E040](exp-040-trend-no-retail-crowd.md)): too few to judge. Retail is crowded with only 8% of trend's breakouts on the top-30
+  coins; it is against 46% of them.
 
 **B. One fair test of the book's top layers (`ytc_lite`).** From fg §11.6, all numbers fixed before any run:
 structure on 1d, trade on 4h; 2-bar swings used 2 bars late; top 3-5 daily zones ranked by departure speed; swing
