@@ -375,3 +375,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - trend@1.2.0 built (research status), runner backtest on the research snapshot with a copy of the paper risk config.
 - Verdict: promising; replacement test against trend@1.1.0 passed; desk view today vs proposed in crypto-backtest-evidence §11.
 - Updated: E024 Next, E002 Next, trapped-traders.
+
+## [2026-12-10] experiment | E039 registered: Trend without climax breakouts
+
+- Rule: trend@1.2.0, but no new trade when the signal bar is a climax: close at least 2 ATR(14) beyond EMA 20 in the trade's direction (worker ema20DistAtr) and volume at least 2x its 20-day average (worker volXAvg)
+- Family `trend`, stage research, trials 1.
+- Page: `wiki/exp-039-trend-no-climax.md`. Commit it before running anything.
