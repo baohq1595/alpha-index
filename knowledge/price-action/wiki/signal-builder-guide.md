@@ -132,6 +132,12 @@ than the one before). It reuses a family with an edge, so the test is cheap. One
 switch must use information the strategies lack: breadth and open correlated risk worked; single-coin swing state did
 not (fg §12.5).
 
+**Lower timeframes (15m, 1h).** Tested at the owner's request ([E042](exp-042-liquidation-flush-1h.md),
+[E043](exp-043-pdh-pdl-failed-break-1h.md), [crypto backtest evidence](crypto-backtest-evidence.md) §13): both 1h ideas
+failed after 0.09-0.11 R of costs, and neither passed with limit orders. A 1h idea needs a gross edge over random entries
+well above its cost in both halves (our rule of thumb: 0.15 R at a 2 ATR stop) before it is worth a family; none
+found so far.
+
 ## Testing an idea on the bot
 
 Use the `edge-research` skill (`.claude/skills/edge-research/SKILL.md` at the repo root). It finds where the bot loses

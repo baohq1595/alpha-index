@@ -451,3 +451,42 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: 1h, 28 top-30 coins: short at the next open when the day's first 1h bar to trade above the prior UTC day's high closes back below it; long on the mirror at the prior day's low; 2 ATR(14) stop, exit at the 24th close
 - Family `intraday`, stage research, trials 6.
 - Page: `wiki/exp-043-pdh-pdl-failed-break-1h.md`. Commit it before running anything.
+
+## [2026-12-10] experiment | E042 results recorded
+
+- Source: `data/evaluation/edge-research/E042.json`.
+- net R -0.03799895175102676, halves 0.0383553882026076 / -0.12587847509388891, gate —, edge vs placebo 0.05446447075454097.
+
+## [2026-12-10] experiment | E042 context map
+
+- 5 buckets tested (each a trial); table `data/evaluation/edge-research/E042.context.csv`.
+- Wins in both halves: none.
+- Loses in both halves: none.
+
+## [2026-12-10] experiment | E043 results recorded
+
+- Source: `data/evaluation/edge-research/E043.json`.
+- net R -0.1349469484748038, halves -0.1043084099270543 / -0.1585096120692624, gate —, edge vs placebo -0.03315889832190962.
+
+## [2026-12-10] experiment | E043 context map
+
+- 5 buckets tested (each a trial); table `data/evaluation/edge-research/E043.context.csv`.
+- Wins in both halves: none.
+- Loses in both halves: side=long (-0.136 / -0.159, n 9396), side=short (-0.072 / -0.158, n 8988), breadth200 (previous day)=washed_out (-0.170 / -0.142, n 1152), breadth200 (previous day)=middle (-0.098 / -0.179, n 12189), breadth200 (previous day)=crowded (-0.124 / -0.101, n 4031).
+
+## [2026-12-10] experiment | E042 verdict: fails
+
+- Forced-flow fades had an edge over random entries only in the first half (+0.143 R, then -0.041); after 0.09 R of costs net R was +0.038 / -0.126, the limit-order bound also lost in the second half (-0.044), and no side or breadth context held in both halves
+- Update the Crypto notes / evidence of: `trapped-traders`, `strength-and-weakness`, `order-flow-and-urgency`, `other-markets-and-timeframes`, then rebuild.
+
+## [2026-12-10] experiment | E043 verdict: fails
+
+- Fading the first failed hourly break of the prior day's high or low lost everywhere: -0.135 R a trade (t -13.6), gross R below random entries, both sides and every breadth regime negative in both halves, and -0.042 R even with limit orders in and out
+- Update the Crypto notes / evidence of: `setup-bof`, `trapped-traders`, `multiple-timeframe-analysis`, `lower-timeframe-triggers`, `other-markets-and-timeframes`, then rebuild.
+
+## [2026-12-10] lint | E042-E043 intraday (1h) filed into the wiki
+
+- Owner asked for 15m / 1h research. Cost table refreshed (`intraday_costs.json`); two 1h ideas tested, both fail.
+- Updated: other-markets-and-timeframes, setup-bof, lower-timeframe-triggers, multiple-timeframe-analysis,
+  order-flow-and-urgency, trapped-traders, strength-and-weakness, signal-builder-guide, crypto-backtest-evidence §13.
+- Report: `docs/evaluation/intraday-2026-12/report.md`. 15m not tested: needs about 250 MB of public 15m klines.

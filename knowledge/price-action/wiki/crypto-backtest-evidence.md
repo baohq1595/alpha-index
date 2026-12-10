@@ -11,7 +11,7 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E038 (9 Dec 2026); E039-E041 (10 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E038 (9 Dec 2026); E039-E043 (10 Dec 2026)
 sources:
 - fg
 updated: '2026-12-10'
@@ -235,6 +235,21 @@ Both re-trade trend@1.2.0's 1,769 stored signals (research runner, 1d, trend's e
 - **Weakness before a breakout lowers its edge but it still earns** (E041), so skipping it costs net R. Trend's
   simple breakout rule beat all three filters, with and without portfolio limits.
 
+## 13. Two 1h ideas (E042-E043)
+
+The owner asked whether 15m or 1h trading could work. 1h was tested first: 28 top-30 coins (BTC and ETH lack 1h
+history in the snapshot), 2021-03 to 2026-12, 2 ATR(14) stop, exit after 24 hours, taker costs.
+
+| Idea | Trades | Gross vs random entries (halves) | Net R (halves) | Limit orders in and out | Verdict |
+|---|---|---|---|---|---|
+| [E042](exp-042-liquidation-flush-1h.md) fade a 2 ATR hour with OI falling 3 SD | 1,368 | +0.143 / −0.041 | +0.038 / −0.126 | +0.107 / −0.044 | fails |
+| [E043](exp-043-pdh-pdl-failed-break-1h.md) fade a failed hourly break of yesterday's high or low | 18,384 | −0.002 / −0.057 | −0.104 / −0.159 | −0.016 / −0.062 | fails |
+
+- Costs were 0.09-0.11 R a trade at a 2 ATR stop. Cost per trade at a 1 ATR stop, 2025-26: 15m 0.31 R, 1h 0.20 R,
+  4h 0.10 R, 1d 0.04 R (taker); 0.05 / 0.03 / 0.02 / 0.01 R with limit orders in and out.
+- 15m was not tested: the snapshot holds 10 days of 15m candles. Public monthly 15m files for the 28 coins are about
+  200-250 MB.
+
 ## What this means for a signal builder
 
 - Do not build another candle-shape family. The information is not there on 4h/1d.
@@ -245,7 +260,7 @@ Both re-trade trend@1.2.0's 1,769 stored signals (research runner, 1d, trend's e
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E041).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E043).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

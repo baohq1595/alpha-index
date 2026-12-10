@@ -6,9 +6,9 @@ chapter: "4"
 pages: "p.283-298"
 tags: [entry, trigger, lower-timeframe, patterns]
 codability: proxy
-evidence: "Not tested on a lower TF; candle shapes alone on 4h/1d ~0 R gross over placebo (fg §11.4)"
+evidence: "Not tested on a lower TF; candle shapes alone on 4h/1d ~0 R gross over placebo (fg §11.4); a one-bar 1h rejection at the prior day's extreme lost before costs (E043)"
 sources: [ytc, fg]
-updated: 2026-12-09
+updated: '2026-12-10'
 ---
 
 # Lower-timeframe triggers
@@ -113,6 +113,8 @@ Lookahead traps:
   candles anywhere or at a 20-bar extreme.
 - Wicks from liquidations make springs and upthrusts common on alts; most are not at a real level. The area gate does
   most of the work.
+- **Tested on 1h at daily levels** ([E043](exp-043-pdh-pdl-failed-break-1h.md)): a one-bar rejection of the prior
+  day's high or low was a negative signal before costs (−0.024 R gross against +0.010 R for random entries).
 
 ## Pitfalls
 

@@ -11,11 +11,11 @@ tags:
 - supply-demand
 - sentiment
 codability: proxy
-evidence: 'Positioning: retail long/short ratio informative (fg §14.3), and strongest with price proof (E033, E035 under the risk engine); OI build plus a close beyond the build''s extreme +0.058 R (E027); funding alone (E020) and with price proof (E029) no price edge; taker ratio mixed alone (fg §14.3) and nothing with price proof (E036)'
+evidence: 'Positioning: retail long/short ratio informative (fg §14.3), and strongest with price proof (E033, E035 under the risk engine); OI build plus a close beyond the build''s extreme +0.058 R (E027); funding alone (E020) and with price proof (E029) no price edge; taker ratio mixed alone (fg §14.3) and nothing with price proof (E036); 1h forced-flow rebound faded after 2024 (E042)'
 sources:
 - ytc
 - fg
-updated: '2026-12-09'
+updated: '2026-12-10'
 ---
 
 # Order flow and urgency
@@ -118,6 +118,8 @@ Our inferences; the book gives no formula.
 - **Aggressor volume with price proof added nothing** ([E036](exp-036-taker-crowd-break.md)): fading 3 days of unusual
   taker buying (selling) after a close beyond the far side of those days did no better than the same close on any day.
   Urgency measured this way is not a crowd; positioning is.
+- **Forced flow on 1h** ([E042](exp-042-liquidation-flush-1h.md)): a 2 ATR hour with open interest falling sharply
+  (liquidations) rebounded by +0.14 R over random entries in 2021-24, not after, and never by more than the 0.09 R cost.
 
 ## Pitfalls
 

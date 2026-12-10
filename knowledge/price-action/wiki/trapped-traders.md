@@ -152,6 +152,9 @@ Our design, not the book's. Every number below is **our choice** unless a page i
 - **Retail is usually the trapped side at trend's breakouts already.** On the top-30 coins retail was crowded
   against 46% of trend@1.2.0's breakouts and with only 8%, so a gate against retail-crowded breakouts had almost
   nothing to remove ([E040](exp-040-trend-no-retail-crowd.md), too few).
+- **Two intraday traps failed** ([E042](exp-042-liquidation-flush-1h.md), [E043](exp-043-pdh-pdl-failed-break-1h.md)):
+  liquidated traders' rebound faded after 2024; breakout buyers above yesterday's high were not trapped when the hour
+  closed back below. Measured crowds on daily bars remain the only traps that paid.
 
 ## Pitfalls
 

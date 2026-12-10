@@ -12,11 +12,11 @@ tags:
 - breakout
 - trapped-traders
 codability: proxy
-evidence: 'Daily alts: +0.020 R in ranges in both periods, t<1; -0.191 R then -0.016 R with trend (fg §12.3)'
+evidence: 'Daily alts: +0.020 R in ranges in both periods, t<1; -0.191 R then -0.016 R with trend (fg §12.3); 1h BOF at the prior day''s extreme: -0.135 R, below random entries (E043)'
 sources:
 - ytc
 - fg
-updated: '2026-12-09'
+updated: '2026-12-10'
 ---
 
 # Breakout failure (BOF)
@@ -147,6 +147,9 @@ confirmed swing point), trend state, a strength measure.
   breakout traders. A level ranking (higher-TF zones) may separate them. Untested.
 - **Trend routing matters for measured traps too.** On the funding-crowd trap, signals against the daily swing trend
   lost in both halves (−0.047 / −0.034 R, [E030](exp-030-funding-crowd-with-trend.md)), as the book's routing predicts.
+- **At yesterday's high or low on 1h it loses** ([E043](exp-043-pdh-pdl-failed-break-1h.md)): fading the day's first
+  hourly break that closes back inside made −0.135 R a trade over 2021-2026, with gross R below random entries in
+  every context. The first rejection at a watched crypto level is more often a pause than a failure.
 
 ## Pitfalls
 

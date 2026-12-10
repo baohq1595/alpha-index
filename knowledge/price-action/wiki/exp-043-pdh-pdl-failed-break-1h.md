@@ -1,7 +1,7 @@
 ---
 title: E043 Prior-day high or low failed break on 1h
 type: experiment
-summary: 'Registered 2026-12-10: Breakout traders buy the first trade above yesterday''s high and shorts'' stops sit there; when the hour closes back below, the breakout buyers are trapped above the level and their exits push price back into the range (the book''s BOF at a higher-timeframe level, triggered on the lower timeframe)'
+summary: 'Fading the first failed hourly break of the prior day''s high or low lost everywhere: -0.135 R a trade (t -13.6), gross R below random entries, both sides and every breadth regime negative in both halves, and -0.042 R even with limit orders in and out'
 chapter: ''
 pages: n/a
 tags:
@@ -11,7 +11,7 @@ tags:
 - bof
 - prior-day-levels
 codability: codable
-evidence: pending
+evidence: 'fails: net R -0.1349469484748038, halves -0.1043084099270543 / -0.1585096120692624'
 sources:
 - exp
 updated: '2026-12-10'
@@ -25,13 +25,30 @@ idea_from:
 - lower-timeframe-triggers
 - other-markets-and-timeframes
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: fails
 family: intraday
 trials: 6
 registered: '2026-12-10'
-metrics: {}
-run: ''
+metrics:
+  n: 18384
+  net_r: -0.1349469484748038
+  gross_r: -0.023656216274182577
+  placebo_gross_r: 0.009502682047727046
+  edge_vs_placebo: -0.03315889832190962
+  cost_r: 0.11129073220062122
+  ci_lo: -0.16578655580265053
+  ci_hi: -0.10431684459356148
+  t: -13.6285477569384
+  first_half: -0.1043084099270543
+  second_half: -0.1585096120692624
+  split: '2024-01-19'
+  period: 2021-03-01 to 2026-12-09
+  advance: false
+  capped_n: 10665
+  capped_net_r: -0.1396
+  capped_dsr: 0.0
+run: data/evaluation/edge-research/E043.json
 contexts:
 - name: side
   col: side
@@ -47,6 +64,32 @@ contexts:
   - washed_out
   - middle
   - crowded
+context_map:
+  side=long:
+    n: 9396
+    h1: -0.1362
+    h2: -0.1592
+    status: loses in both halves
+  side=short:
+    n: 8988
+    h1: -0.0719
+    h2: -0.1578
+    status: loses in both halves
+  breadth200 (previous day)=washed_out:
+    n: 1152
+    h1: -0.1703
+    h2: -0.1422
+    status: loses in both halves
+  breadth200 (previous day)=middle:
+    n: 12189
+    h1: -0.0983
+    h2: -0.1792
+    status: loses in both halves
+  breadth200 (previous day)=crowded:
+    n: 4031
+    h1: -0.1244
+    h2: -0.1015
+    status: loses in both halves
 ---
 
 # E043 Prior-day high or low failed break on 1h
@@ -102,18 +145,51 @@ crypto, and on the daily chart our BOF tests were small (fg §12.3); 1h is where
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-03-01 to 2026-12-09, result file `data/evaluation/edge-research/E043.json`.
+
+- Signals 18384; gross R -0.024 vs placebo +0.010: edge before costs -0.033 R.
+- Costs 0.111 R; net R -0.135 (t -13.63); 95% CI -0.166 to -0.104.
+- Halves (split 2024-01-19): net -0.104 / -0.159; edge vs placebo -0.002 / -0.057.
+- Advance to a family backtest: **no** (n >= 100, net R > 0 in both halves, edge vs placebo > 0 in both halves).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 10665, net -0.140 (halves -0.124 / -0.152), annual Sharpe -3.63, DSR 0.000 at N 12. Without limits: annual Sharpe -3.48, DSR 0.000.
 <!-- results:end -->
+
+## Context map
+
+<!-- context:start -->
+Context map of the research check `data/evaluation/edge-research/E043.json`: every signal traded (no portfolio caps), 18384 trades, halves split 2024-01-19. Buckets were fixed at registration; a bucket counts only with n >= 50 and the same sign in both halves. 5 buckets tested, each a trial.
+
+| Context | Bucket | n (h1 / h2) | Net R | Net R h1 / h2 | Gross R | t | Status |
+|---|---|---|---|---|---|---|---|
+| side | long | 9396 (4025 / 5371) | -0.149 | -0.136 / -0.159 | -0.037 | -10.56 | loses in both halves |
+| side | short | 8988 (3967 / 5021) | -0.120 | -0.072 / -0.158 | -0.010 | -8.66 | loses in both halves |
+| breadth200 (previous day) | washed_out | 1152 (901 / 251) | -0.164 | -0.170 / -0.142 | -0.073 | -4.72 | loses in both halves |
+| breadth200 (previous day) | middle | 12189 (4598 / 7591) | -0.149 | -0.098 / -0.179 | -0.028 | -12.30 | loses in both halves |
+| breadth200 (previous day) | crowded | 4031 (1493 / 2538) | -0.110 | -0.124 / -0.101 | -0.010 | -4.99 | loses in both halves |
+| breadth200 (previous day) | missing | 1012 (1000 / 12) | -0.035 | -0.042 / +0.535 | +0.023 | -0.82 | not tested (missing data) |
+<!-- context:end -->
 
 ## Verdict
 
-Pending.
+**fails.** Fading the first failed hourly break of the prior day's high or low lost everywhere: -0.135 R a trade (t -13.6), gross R below random entries, both sides and every breadth regime negative in both halves, and -0.042 R even with limit orders in and out
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **A failed hourly break of yesterday's high or low is not a trap on crypto perps.** Fading it lost −0.135 R a trade
+  (t −13.6, n 18,384), with gross R below random entries (−0.024 against +0.010). Both sides and every breadth regime
+  lost in both halves.
+- **Costs make it worse, but they are not the cause:** the gross edge itself was negative; with limit orders in and
+  out it still lost −0.042 R.
+- **The book's higher-timeframe level plus lower-timeframe trigger did not transfer** to the most watched daily
+  levels at 1h. On perps the first rejection at yesterday's extreme is more often a pause before the break than a
+  failure; the trapped side is the fader.
+- Pages updated: [setup BOF](setup-bof.md), [lower-timeframe triggers](lower-timeframe-triggers.md),
+  [multiple-timeframe analysis](multiple-timeframe-analysis.md), [other markets and timeframes](other-markets-and-timeframes.md),
+  [trapped traders](trapped-traders.md).
 
 ## Next
+
+- Closed. The mirror (buy the break after the failed hour) has gross ≈ +0.02 R, below the 0.11 R cost; not proposed.
 
 ## Related
 

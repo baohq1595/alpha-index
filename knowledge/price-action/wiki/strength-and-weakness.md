@@ -165,6 +165,8 @@ Lookahead traps:
   push projected less than 0.8x the one before (2-bar swings) had +0.038 R of edge over random entries against
   +0.126 R for the rest, and still made +0.115 / +0.160 R; skipping them cut net R in both halves
   ([E041](exp-041-trend-no-falling-projection.md), fails). Weakness is a ranking, not a veto, at a 50-day breakout.
+- A climax with money leaving (a 2 ATR hour while open interest falls) rebounded on 1h in 2021-24 but not later, and
+  never by more than costs ([E042](exp-042-liquidation-flush-1h.md)).
 
 ## Pitfalls
 

@@ -6,9 +6,9 @@ chapter: "3, 6"
 pages: "p.79-85, p.456-461"
 tags: [timeframes, structure, trend, entry]
 codability: codable
-evidence: "Not tested as such; costs pushed our trading timeframe from 4h to 1d with 1h fills (fg §12.1)"
+evidence: "Not tested as such; costs pushed our trading timeframe from 4h to 1d with 1h fills (fg §12.1); daily level + 1h BOF trigger lost (E043)"
 sources: [ytc, fg]
-updated: 2026-12-09
+updated: '2026-12-10'
 ---
 
 # Multiple timeframe analysis
@@ -111,6 +111,8 @@ LTF:  trigger = ltf_trigger(LTF bars inside the setup area)      # optional
 - **Lower timeframes need limit orders.** Limits in and out cut 1h costs to 0.03 R, but need a fill model for missed fills and adverse selection. Untested (fg §12.1).
 - **Trend side mattered in our data, which looks like the alignment the book rejects.** Longs against the EMA50/200 trend lost −0.081 ATR one day after a 4h level signal, −0.227 after three days (fg §11.3). Most of that is the momentum the trend family already earns (fg §11.3). Treat it as a separate effect, not as proof that alignment filters are the method.
 - **No sessions.** His HTF often marks session ranges (p.95). On 24/7 crypto, use the daily open and the prior day and week extremes instead (our inference). See [crypto adaptation](crypto-adaptation.md).
+- **Daily level, 1h trigger, tested once** ([E043](exp-043-pdh-pdl-failed-break-1h.md)): fading a failed hourly
+  break of the prior day's extreme lost in every context. The book's timeframe stack moved down to 1h did not help.
 
 ## Pitfalls
 

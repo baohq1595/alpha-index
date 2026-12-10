@@ -6,9 +6,9 @@ chapter: "5, 6"
 pages: "p.361, p.424, p.451, p.452-476"
 tags: [timeframes, markets, costs, liquidity, forex, futures, stocks, sessions, news, gaps]
 codability: codable
-evidence: "Cost per trade with a 1-ATR stop on top-30 perps: 15m 0.33 R, 1h 0.21 R, 4h 0.10 R, 1d 0.04 R (fg §12.1)"
+evidence: "Cost per trade with a 1-ATR stop on top-30 perps: 15m 0.33 R, 1h 0.21 R, 4h 0.10 R, 1d 0.04 R (fg §12.1); 1h forced-flow fade and prior-day BOF both failed after costs (E042, E043)"
 sources: [ytc, fg]
-updated: 2026-12-09
+updated: '2026-12-10'
 ---
 
 # Other markets and timeframes
@@ -164,6 +164,14 @@ Our inference unless it cites `fg`. Costs on top-30 coin perps, 2024-26, one rou
   Keep delisted coins in the history to avoid survivorship bias.
 - **Many instruments, one risk.** A 1d timeframe lets us follow dozens of coins (p.462), but alts move with BTC. A cap of
   four open positions plus a market-level crowded gate was the one routing rule that helped (fg §12.4).
+- **Two 1h ideas tested on 28 top coins, 2021-2026, both failed** ([E042](exp-042-liquidation-flush-1h.md),
+  [E043](exp-043-pdh-pdl-failed-break-1h.md)). Costs at a 2 ATR stop were 0.09-0.11 R a trade. A forced-flow fade had
+  +0.14 R of edge over random entries in 2021-24 and none after; a failed break of yesterday's high or low had a
+  negative edge before costs. Neither passed even with limit orders in and out. Refreshed cost table, 2025-26: 15m
+  0.31 R, 1h 0.20 R, 4h 0.10 R, 1d 0.04 R at a 1 ATR stop with taker fills (`intraday_costs.json`).
+- **1 min and 1 s, like the book's own trading, are out of reach** (our arithmetic): a 1-minute ATR on these coins is
+  roughly 0.2% (scaling the 15m ATR by the square root of time), so a taker round trip of 0.24% costs more than 1 R.
+  Sub-minute trading on crypto is market making: maker rebates, co-location and order-book data, a different business.
 
 ## Pitfalls
 
