@@ -248,7 +248,7 @@ history in the snapshot), 2021-03 to 2026-12, 2 ATR(14) stop, exit after 24 hour
 - Costs were 0.09-0.11 R a trade at a 2 ATR stop. Cost per trade at a 1 ATR stop, 2025-26: 15m 0.31 R, 1h 0.20 R,
   4h 0.10 R, 1d 0.04 R (taker); 0.05 / 0.03 / 0.02 / 0.01 R with limit orders in and out.
 - 15m was not tested: the snapshot holds 10 days of 15m candles. Public monthly 15m files for the 28 coins are about
-  200-250 MB.
+  200-250 MB. The owner chose to skip 15m (10 Dec 2026); the desk stays on daily bars.
 
 ## What this means for a signal builder
 

@@ -58,5 +58,7 @@ Keep the desk on daily bars. The one lever that could open lower timeframes is l
 second half shows it would not have been enough there; E017 showed limits on breakouts fill mostly the losers. A 15m
 test is cheap in data but has a low prior after these results.
 
+**Owner's decision, 10 Dec 2026:** skip 15m; the desk stays on daily bars.
+
 Wiki: `knowledge/price-action/wiki/exp-042-liquidation-flush-1h.md`, `exp-043-pdh-pdl-failed-break-1h.md`,
 `crypto-backtest-evidence.md` §13, `other-markets-and-timeframes.md`.
