@@ -1,7 +1,7 @@
 ---
 title: E039 Trend without climax breakouts
 type: experiment
-summary: 'Registered 2026-12-10: A breakout that closes as a climax is the last emotional chase: the late entrants who bought (sold) it are trapped once no one is left to follow, and their exits pull price back through the trail'
+summary: 'Climax breakouts are trend''s best trades, not traps: the dropped signals made +0.248 / +0.236 R (climax longs +0.44 R, n 177), so the filter lowered net R in both halves (kept +0.188 / +0.138 against base +0.224 / +0.199)'
 chapter: ''
 pages: n/a
 tags:
@@ -10,7 +10,7 @@ tags:
 - climax
 - strength-and-weakness
 codability: codable
-evidence: pending
+evidence: 'fails: net R 0.16178135861337878, halves 0.1879155542807537 / 0.1377213054592876'
 sources:
 - exp
 updated: '2026-12-10'
@@ -22,13 +22,33 @@ idea_from:
 - trapped-traders
 - signal-builder-guide
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: fails
 family: trend
 trials: 1
 registered: '2026-12-10'
-metrics: {}
-run: ''
+metrics:
+  n: 605
+  net_r: 0.16178135861337878
+  gross_r: 0.17400391151991468
+  placebo_gross_r: 0.09529438665851155
+  edge_vs_placebo: 0.07870952486140313
+  cost_r: 0.012222552906535842
+  ci_lo: 0.04233785706081747
+  ci_hi: 0.2880796912795419
+  t: 3.1005020506131435
+  first_half: 0.1879155542807537
+  second_half: 0.1377213054592876
+  split: '2024-01-20'
+  period: 2021-03-07 to 2026-12-04
+  advance: false
+  base_net_r: 0.21086523413043076
+  dropped_n: 318
+  dropped_net_r: 0.24242401342198347
+  capped_n: 236
+  capped_net_r: 0.2792
+  capped_dsr: 0.643
+run: data/evaluation/edge-research/E039.json
 ---
 
 # E039 Trend without climax breakouts
@@ -77,18 +97,41 @@ buys from the last chasers.
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-03-07 to 2026-12-04, result file `data/evaluation/edge-research/E039.json`.
+
+- Filter check. Without the filter: net +0.211 (halves +0.224 / +0.199). Dropped signals traded alone: n 318, net +0.242 (t 2.50; halves +0.248 / +0.236). The lines below are the kept signals.
+- Signals 605; gross R +0.174 vs placebo +0.095: edge before costs +0.079 R.
+- Costs 0.012 R; net R +0.162 (t 3.10); 95% CI +0.042 to +0.288.
+- Halves (split 2024-01-20): net +0.188 / +0.138; edge vs placebo +0.159 / +0.018.
+- Advance to a family backtest: **no** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves; under 50 dropped = too few).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 236, net +0.279 (halves +0.280 / +0.268), annual Sharpe 0.96, DSR 0.643 at N 22. Without limits: annual Sharpe 0.55, DSR 0.265.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**fails.** Climax breakouts are trend's best trades, not traps: the dropped signals made +0.248 / +0.236 R (climax longs +0.44 R, n 177), so the filter lowered net R in both halves (kept +0.188 / +0.138 against base +0.224 / +0.199)
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **On daily crypto breakouts the book's climax signs mark strength, not exhaustion.** A 50-day breakout that closed
+  at least 2 ATR above (below) EMA 20 on at least twice the usual volume made +0.242 R (+0.248 / +0.236, n 318), more
+  than the other breakouts (+0.188 / +0.138). Climax longs made +0.44 R (+0.48 / +0.39, n 177); climax shorts were
+  mixed (−0.154 / +0.099, n 141).
+- **With portfolio limits the filter also hurts:** trend@1.2.0's signals made +0.346 R (Sharpe 1.11) in the capped
+  replica, the filtered set +0.279 R (Sharpe 0.96).
+- **This agrees with the book's main rule and not with our reading of its exception.** Acceleration usually means
+  strength and continuation (p.131-132); a climax is the exception, and the book says the background decides which
+  reading applies (p.133). One bar's distance from EMA 20 and its volume cannot tell them apart: at a 50-day breakout
+  the urgent buyers are the strong side, and the trapped crowd is whoever sold the range.
+- Pages updated: [strength and weakness](strength-and-weakness.md), [trapped traders](trapped-traders.md),
+  [signal builder guide](signal-builder-guide.md) (candidate C).
 
 ## Next
+
+- This form is closed: the round made no progress in either half, so no further rounds (the research brief's stop rule).
+- The mirror (prefer climax longs when the desk is short of slots) was found in this sample, so it would be a new
+  experiment and a new trial. It matters little while the paper desk allows 10 open trades; not proposed now.
+- Candidate C's other forms (projection and depth against the last swing) are still untested.
 
 ## Related
 

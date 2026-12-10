@@ -381,3 +381,18 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: trend@1.2.0, but no new trade when the signal bar is a climax: close at least 2 ATR(14) beyond EMA 20 in the trade's direction (worker ema20DistAtr) and volume at least 2x its 20-day average (worker volXAvg)
 - Family `trend`, stage research, trials 1.
 - Page: `wiki/exp-039-trend-no-climax.md`. Commit it before running anything.
+
+## [2026-12-10] experiment | E039 results recorded
+
+- Source: `data/evaluation/edge-research/E039.json`.
+- net R 0.16178135861337878, halves 0.1879155542807537 / 0.1377213054592876, gate —, edge vs placebo 0.07870952486140313.
+
+## [2026-12-10] experiment | E039 verdict: fails
+
+- Climax breakouts are trend's best trades, not traps: the dropped signals made +0.248 / +0.236 R (climax longs +0.44 R, n 177), so the filter lowered net R in both halves (kept +0.188 / +0.138 against base +0.224 / +0.199)
+- Update the Crypto notes / evidence of: `strength-and-weakness`, `trapped-traders`, `signal-builder-guide`, then rebuild.
+
+## [2026-12-10] lint | E039 climax filter on trend filed into the wiki
+
+- Verdict: fails. Climax breakouts (close >= 2 ATR beyond EMA 20, volume >= 2x) were trend's best trades.
+- Updated: strength-and-weakness (Crypto notes, Pitfalls, evidence), trapped-traders, signal-builder-guide candidate C.

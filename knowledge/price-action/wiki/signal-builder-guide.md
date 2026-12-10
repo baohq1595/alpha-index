@@ -15,7 +15,7 @@ evidence: Built on fg §1, §5-6, §11-15
 sources:
 - ytc
 - fg
-updated: '2026-12-09'
+updated: '2026-12-10'
 ---
 
 # Signal builder guide
@@ -120,6 +120,9 @@ at ranked zones over a placebo; if it is under 0.08 R gross on 4h, do not build 
 **C. Strength and weakness as filters on trend.** Projection and depth ratios versus the previous swing, as a
 filter on the existing trend family's entries (for example, skip breakouts whose last extension projected less
 than the one before). It reuses a family with an edge, so the test is cheap. One trial per filter.
+  Done for the climax form ([E039](exp-039-trend-no-climax.md)): fails. Breakouts that close far beyond EMA 20 on
+  heavy volume were trend's best trades (+0.242 R, both halves), so skipping them cost net R. Projection and depth
+  forms are untested.
 
 **D. Market-level situation switching.** The idea "different setups for different situations" was right, but the
 switch must use information the strategies lack: breadth and open correlated risk worked; single-coin swing state did

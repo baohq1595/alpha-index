@@ -13,11 +13,11 @@ tags:
 - climax
 - analysis
 codability: proxy
-evidence: 'Market breadth as a filter: crowded longs (E002) and washed-out shorts (E024, E027) lose; a full failure to continue after an OI build beats a partial one (E025 vs E026); mechanical pb and tst lose on daily alts (fg §12.3)'
+evidence: 'Market breadth as a filter: crowded longs (E002) and washed-out shorts (E024, E027) lose; a full failure to continue after an OI build beats a partial one (E025 vs E026); mechanical pb and tst lose on daily alts (fg §12.3); one-bar climax signs at a 50-day breakout mark strength, not exhaustion (E039)'
 sources:
 - ytc
 - fg
-updated: '2026-12-09'
+updated: '2026-12-10'
 ---
 
 # Strength and weakness
@@ -157,11 +157,17 @@ Lookahead traps:
   better than the same break on any day ([E029](exp-029-funding-crowd-break.md)).
 - With the retail crowd against it, the same 3-day close beyond the extreme was worth +0.08 R a trade over a plain 3-day
   break on the same coins ([E033](exp-033-retail-crowd-break.md)). Strength against a crowd, not strength alone.
+- **One-bar climax signs mark strength at a daily breakout, not exhaustion.** trend@1.2.0's 50-day breakouts that
+  closed at least 2 ATR beyond EMA 20 on at least twice the usual volume made +0.242 R (+0.248 / +0.236, n 318),
+  better than the rest; climax longs +0.44 R in both halves. Dropping them cut net R in both halves
+  ([E039](exp-039-trend-no-climax.md), fails). Calling a climax needs background (p.133), not one bar's size.
 
 ## Pitfalls
 
 - Treating momentum as an indicator value. It is a comparison between swings (p.123, p.126).
 - Reading every acceleration as strength. Extreme acceleration is exhaustion (p.133, p.139).
+- The opposite mistake, from our data: calling a breakout bar a climax from its distance and volume alone. At a daily
+  50-day breakout those bars were the best trades ([E039](exp-039-trend-no-climax.md)).
 - Using Fibonacci-style fixed depth levels (p.148).
 - Expecting a reversal from weakness alone. Weakness first means correction (p.131); see
   [six principles](six-principles-of-future-direction.md).

@@ -16,7 +16,7 @@ evidence: Retail-crowd trap +0.081 R under the risk engine, CI above zero (E035;
 sources:
 - ytc
 - fg
-updated: '2026-12-09'
+updated: '2026-12-10'
 ---
 
 # Trapped traders
@@ -143,6 +143,9 @@ Our design, not the book's. Every number below is **our choice** unless a page i
   (E033: +0.038 / −0.308, n 73).
 - **The washed-out-short gate held under the risk engine** ([E038](exp-038-trend-1-2-runner.md)): trend@1.2.0's shorts made
   +0.136 / +0.259 R against +0.021 / +0.205 for trend@1.1.0's.
+- **The late chasers of a daily breakout are not trapped.** Skipping 50-day breakouts that closed as a climax (at
+  least 2 ATR beyond EMA 20 on twice the usual volume) removed trend's best trades, +0.242 R in both halves
+  ([E039](exp-039-trend-no-climax.md)). At a breakout with urgency the trapped side is whoever sold the range.
 
 ## Pitfalls
 
