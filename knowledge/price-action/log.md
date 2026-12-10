@@ -439,3 +439,15 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Verdict: fails. Breakouts after a falling projection had less edge but still earned; skipping them cut net R.
 - Candidate C closed for trend (E039, E041). Updated: strength-and-weakness, swing-points, trapped-traders,
   signal-builder-guide, crypto-backtest-evidence §12.
+
+## [2026-12-10] experiment | E042 registered: Liquidation flush fade on 1h
+
+- Rule: 1h, 28 top-30 coins: long at the next open when a 1h close is at least 2 ATR(14) below the previous close and the hour's open-interest change is at least 3 SD below its last 720 hours; short on the mirror (2 ATR up, OI down); 2 ATR stop, exit at the 24th close
+- Family `intraday`, stage research, trials 6.
+- Page: `wiki/exp-042-liquidation-flush-1h.md`. Commit it before running anything.
+
+## [2026-12-10] experiment | E043 registered: Prior-day high or low failed break on 1h
+
+- Rule: 1h, 28 top-30 coins: short at the next open when the day's first 1h bar to trade above the prior UTC day's high closes back below it; long on the mirror at the prior day's low; 2 ATR(14) stop, exit at the 24th close
+- Family `intraday`, stage research, trials 6.
+- Page: `wiki/exp-043-pdh-pdl-failed-break-1h.md`. Commit it before running anything.
