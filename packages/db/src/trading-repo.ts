@@ -40,6 +40,8 @@ export const DEFAULT_RISK_CONFIG = {
   reconMismatchHaltMs: 300_000, majors: ['BTC', 'ETH'],
   // WP-46 (R5): the largest loss a stop filled at the venue's worst may take, % of equity (Hyperliquid: trigger + 10%)
   maxWorstLossPct: 2,
+  // the most positions open on the desk at once; null: no limit (the heat cap and loss limits bound the book)
+  maxOpenTrades: null as number | null,
 };
 export type RiskConfig = typeof DEFAULT_RISK_CONFIG;
 
@@ -94,10 +96,10 @@ export class TradingRepo {
     return r && { version: r.version as number, changedBy: r.changed_by as string, changedAt: r.changed_at as number };
   }
 
-  putRiskConfig(config: RiskConfig, by: string, now: number): number {
+  putRiskConfig(config: RiskConfig, by: string, now: number, detail: Record<string, unknown> = {}): number {
     const v = this.riskConfig().version + 1;
     this.db.prepare('INSERT INTO risk_config (version, config_json, changed_by, changed_at) VALUES (?,?,?,?)').run(v, JSON.stringify(config), by, now);
-    this.audit(by, 'risk_config.put', { version: v }, now);
+    this.audit(by, 'risk_config.put', { version: v, ...detail }, now);
     return v;
   }
 

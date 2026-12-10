@@ -120,7 +120,9 @@ describe('risk engine properties', () => {
       // radar rules: the generator draws no radar facts; packages/risk/test/attention.test.ts covers them
       'ATTN_CHASE', 'ATTN_UNSHORTABLE', 'ATTN_DEPTH_CAP', 'ATTN_SQUEEZE', 'ATTN_SHORT_STOP',
       // spot rules: the generator draws perps only; check.test.ts covers them
-      'SPOT_LONG_ONLY', 'SPOT_CASH']);
+      'SPOT_LONG_ONLY', 'SPOT_CASH',
+      // the default config has no open-trade limit; check.test.ts covers it
+      'MAX_OPEN_TRADES']);
     for (const code of REJECT_CODES.filter((x) => !fixed.has(x))) {
       expect(seen.get(code) ?? 0, code).toBeGreaterThan(10);
     }

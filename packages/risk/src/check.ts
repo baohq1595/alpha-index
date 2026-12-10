@@ -75,6 +75,7 @@ export function checkDraft(i: RiskInput): RiskResult {
   if (m.staleFeeds.length) fail('STALE_FEED', `stale: ${m.staleFeeds.join(', ')}`);
   // one position per instrument (the backtest's rule; adding to a position is not a planned entry)
   if (a.open.some((p) => p.instrument === inst.id)) fail('POSITION_OPEN', `a position on ${inst.venueSymbol} is already open`);
+  if (c.maxOpenTrades !== null && a.open.length >= c.maxOpenTrades) fail('MAX_OPEN_TRADES', `${a.open.length} positions open, limit ${c.maxOpenTrades}`);
 
   // 5. stop sanity
   const dist = d.entry.minus(d.stop).abs();

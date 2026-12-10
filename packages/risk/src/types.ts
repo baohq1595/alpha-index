@@ -14,6 +14,7 @@ export const REJECT_CODES = [
   'EVENT_UNLOCK', // long with a team/investor unlock > 1% of supply within 30 days
   'STALE_FEED', // a block the card depends on is stale
   'POSITION_OPEN', // a position on this instrument is already open (one per symbol, as in the backtest)
+  'MAX_OPEN_TRADES', // the desk already holds config.maxOpenTrades positions
   'STOP_WRONG_SIDE', // stop not on the loss side of the entry
   'STOP_TOO_CLOSE', // stop distance < 3 ticks or < 0.3%
   'TOO_MANY_TARGETS', // more targets than the broker places (tp1, tp2)

@@ -128,6 +128,7 @@ export const REJECT_WORDS: Record<string, string> = {
   LIQ_NO_BOOK: 'No order book depth for this symbol.',
   LIQ_BOOK_SHARE: 'The order is too big for the order book.',
   RISK_HEAT_CAP: 'Too much open risk in the same direction already.',
+  MAX_OPEN_TRADES: 'The desk already holds the most open trades allowed.',
   LEV_NO_BRACKET: 'No leverage bracket covers this size.',
   LEV_CAP: 'This needs more leverage than allowed.',
   LEV_LIQ_TOO_CLOSE: 'Liquidation would sit too close to the stop.',

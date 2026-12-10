@@ -56,6 +56,8 @@ describe('checkDraft', () => {
     ['EVENT_UNLOCK', { market: { unlockPct30d: 2.5 } }],
     ['STALE_FEED', { market: { staleFeeds: ['book'] } }],
     ['POSITION_OPEN', { account: { open: [{ instrument: 'binance-usdm:BTCUSDT', side: 'short', riskAmount: D(10), beta60d: 1 }] } }],
+    // the limit counts every open position, either side, on any instrument
+    ['MAX_OPEN_TRADES', { config: { maxOpenTrades: 1 }, account: { open: [{ instrument: 'binance-usdm:ETHUSDT', side: 'short', riskAmount: D(10), beta60d: 1 }] } }],
     ['STOP_WRONG_SIDE', { draft: { stop: D(101_000) } }],
     ['STOP_TOO_CLOSE', { draft: { stop: D(99_800) } }],
     ['TOO_MANY_TARGETS', { draft: { targets: [D(103_000), D(106_000), D(109_000)] } }],
@@ -207,5 +209,16 @@ describe('risk_config', () => {
     expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, maxRiskPct: 2, baseRiskPct: 2 })).toThrow(/hard cap/);
     expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, venueMult: 1.5 })).toThrow(/venueMult/);
     expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, typo: 1 })).toThrow();
+    // maxOpenTrades: null (the default) is no limit; a limit is a whole number of at least 1
+    expect(validateRiskConfig({ ...DEFAULT_RISK_CONFIG, maxOpenTrades: 10 }).maxOpenTrades).toBe(10);
+    expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, maxOpenTrades: 0 })).toThrow(/maxOpenTrades/);
+    expect(() => validateRiskConfig({ ...DEFAULT_RISK_CONFIG, maxOpenTrades: 2.5 })).toThrow(/maxOpenTrades/);
+  });
+
+  it('maxOpenTrades: below the limit passes, at the limit refuses', () => {
+    const open = (n: number) => Array.from({ length: n }, (_, i) => ({ instrument: `binance-usdm:C${i}USDT`, side: 'short' as const, riskAmount: D(1), beta60d: 1 }));
+    expect(checkDraft(input({ config: { maxOpenTrades: 3 }, account: { open: open(2) } })).verdict).toBe('ok');
+    expect(codes(checkDraft(input({ config: { maxOpenTrades: 3 }, account: { open: open(3) } })))).toEqual(['MAX_OPEN_TRADES']);
+    expect(checkDraft(input({ account: { open: open(30) } })).verdict).toBe('ok'); // default: no limit
   });
 });

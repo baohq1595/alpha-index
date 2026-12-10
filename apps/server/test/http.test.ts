@@ -195,6 +195,22 @@ describe('internal API', () => {
   });
 });
 
+describe('risk config API', () => {
+  const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  it('GET shows the version in force; POST stores a validated new version with the reason; a bad change is 400 and stores nothing', async () => {
+    const before = await (await get('/api/risk/config')).json();
+    expect(before).toMatchObject({ version: 1, config: { heatCapPct: 3, maxOpenTrades: null }, meta: { changedBy: 'seed' } });
+    const r = await post('/api/risk/config', { change: { heatCapPct: 100, maxOpenTrades: 10 }, reason: 'paper test' });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ ok: true, version: 2, config: { heatCapPct: 100, maxOpenTrades: 10, baseRiskPct: 0.5 } });
+    expect((await post('/api/risk/config', { change: { maxRiskPct: 2 }, reason: 'x' })).status).toBe(400); // the 1% hard cap
+    expect((await post('/api/risk/config', { change: { typo: 1 }, reason: 'x' })).status).toBe(400);
+    expect((await post('/api/risk/config', { change: { heatCapPct: 50 } })).status).toBe(400); // no reason
+    expect((await post('/api/risk/config', { change: {}, reason: 'x' })).status).toBe(400);
+    expect(await (await get('/api/risk/config')).json()).toMatchObject({ version: 2, config: { heatCapPct: 100, maxOpenTrades: 10 }, meta: { changedBy: 'owner' } });
+  });
+});
+
 describe('ledger API (WP-18)', () => {
   const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   it('GET /api/ledger/families lists versions with status, trials and stats', async () => {

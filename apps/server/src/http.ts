@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { AppError, isTf, lastClosedBarClose, TF_MS, toCanonical, type Candle, type Clock, type InstrumentId, type Logger, type Tf } from '@alpha/core';
-import type { MarketRepo, TradingRepo } from '@alpha/db';
+import type { MarketRepo, RiskConfig, TradingRepo } from '@alpha/db';
+import { validateRiskConfig } from '@alpha/risk';
 import { canonicalJson, overlay, refMap, render, renderBrief, snapshot, type SnapshotSources, type View } from '@alpha/snapshot';
 import type { Ticket, TicketPrice } from '@alpha/plan';
 import { IMAGE_MIMES, MAX_IMAGE_BYTES, sniffImage, type ImageMime } from '@alpha/llm';
@@ -267,6 +268,30 @@ export function createApp(d: ServerDeps): express.Express {
       throw err;
     }
     res.json({ ok: true });
+  });
+
+  // risk config (owner): the version in force, and a new version from a partial change. The whole merged config is
+  // validated (hard caps included) before it is stored; every version is audited with the owner's reason
+  app.get('/api/risk/config', guard, (_req, res) => {
+    const { version, config } = d.trading.riskConfig();
+    res.json({ version, config, meta: d.trading.riskConfigMeta() ?? null });
+  });
+
+  app.post('/api/risk/config', guard, (req, res) => {
+    const body = (req.body ?? {}) as { change?: unknown; reason?: unknown };
+    const change = body.change;
+    if (!change || typeof change !== 'object' || Array.isArray(change) || !Object.keys(change).length || typeof body.reason !== 'string' || !body.reason.trim()) {
+      throw new HttpError(400, 'BAD_BODY', 'body must be { change: { field: value, ... }, reason }');
+    }
+    let next: RiskConfig;
+    try {
+      next = validateRiskConfig({ ...d.trading.riskConfig().config, ...change });
+    } catch (err) {
+      throw new HttpError(400, 'BAD_CONFIG', (err as Error).message);
+    }
+    const version = d.trading.putRiskConfig(next, 'owner', d.clock.now(), { reason: body.reason.trim(), change });
+    d.log.info({ version, change, reason: body.reason.trim() }, 'risk config: new version');
+    res.json({ ok: true, version, config: next });
   });
 
   // panic (WP-31): same as the owner's /panic; 200 when flat, 500 when a trade is still open
