@@ -423,3 +423,19 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 - Rule: trend@1.2.0, but no new trade when the last completed extension in the trade's direction projected less than 0.8x the one before it (confirmed 2-bar swings): projection = (new extreme - previous extreme) / the extension's length
 - Family `trend`, stage research, trials 1.
 - Page: `wiki/exp-041-trend-no-falling-projection.md`. Commit it before running anything.
+
+## [2026-12-10] experiment | E041 results recorded
+
+- Source: `data/evaluation/edge-research/E041.json`.
+- net R 0.18933328766276178, halves 0.20095753471028407 / 0.17797025965001523, gate —, edge vs placebo 0.126012722055303.
+
+## [2026-12-10] experiment | E041 verdict: fails
+
+- Breakouts after a falling projection were weaker but still profitable (+0.115 / +0.160 R, edge over random entries +0.038 against +0.126 for the rest), so skipping them cut net R in both halves (kept +0.201 / +0.178 against base +0.224 / +0.199) and with portfolio limits (+0.262 R, Sharpe 0.84, against +0.346 R, Sharpe 1.11)
+- Update the Crypto notes / evidence of: `strength-and-weakness`, `trapped-traders`, `signal-builder-guide`, `swing-points`, then rebuild.
+
+## [2026-12-10] lint | E041 projection filter on trend filed into the wiki
+
+- Verdict: fails. Breakouts after a falling projection had less edge but still earned; skipping them cut net R.
+- Candidate C closed for trend (E039, E041). Updated: strength-and-weakness, swing-points, trapped-traders,
+  signal-builder-guide, crypto-backtest-evidence §12.

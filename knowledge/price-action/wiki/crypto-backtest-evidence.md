@@ -11,7 +11,7 @@ tags:
 - setups
 - candles
 codability: n/a
-evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E038 (9 Dec 2026); E039-E040 (10 Dec 2026)
+evidence: fg §5, §6, §11-15 (7 Dec 2026); E024-E038 (9 Dec 2026); E039-E041 (10 Dec 2026)
 sources:
 - fg
 updated: '2026-12-10'
@@ -218,7 +218,7 @@ marked-to-market R of trend plus retail (retail dropped when trend holds the coi
 
 - Both new versions passed pre-registered replacement tests. Both rules were found in-sample: promising, not proven.
 
-## 12. Two filters on trend's breakouts (E039-E040)
+## 12. Three filters on trend's breakouts (E039-E041)
 
 Both re-trade trend@1.2.0's 1,769 stored signals (research runner, 1d, trend's exits), split 2024-01-20.
 
@@ -226,11 +226,14 @@ Both re-trade trend@1.2.0's 1,769 stored signals (research runner, 1d, trend's e
 |---|---|---|---|---|
 | [E039](exp-039-trend-no-climax.md) no climax bars (close >= 2 ATR beyond EMA 20, volume >= 2x) | 318 | +0.248 / +0.236 | lower in both | fails |
 | [E040](exp-040-trend-no-retail-crowd.md) no breakouts retail is crowded into (z >= 1 on the trade's side) | 36 | −0.539 / +0.112 | mixed | inconclusive, too few |
+| [E041](exp-041-trend-no-falling-projection.md) no breakouts after a falling projection (last push < 0.8x the one before) | 360 | +0.115 / +0.160 | lower in both | fails |
 
 - Base: +0.224 / +0.199 R; with portfolio limits (capped replica) +0.346 R, Sharpe 1.11.
 - **Strong breakout bars are trend's best trades,** not exhaustion: climax longs made +0.44 R in both halves.
 - **Retail is usually on the wrong side of trend's breakouts already** (against 46%, with 8%), so a retail gate has
   little to remove.
+- **Weakness before a breakout lowers its edge but it still earns** (E041), so skipping it costs net R. Trend's
+  simple breakout rule beat all three filters, with and without portfolio limits.
 
 ## What this means for a signal builder
 
@@ -242,7 +245,7 @@ Both re-trade trend@1.2.0's 1,769 stored signals (research runner, 1d, trend's e
 
 ## Related
 
-- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E040).
+- [Rulebook](rulebook.md): each of these results as an experiment page with its verdict (E001-E041).
 - [Source: family-gate evaluation](source-alpha-index-family-gate-2026-12.md): data, costs, gate checks.
 - [Signal builder guide](signal-builder-guide.md): what to build next and how.
 - [Codability map](codability-map.md): which parts of the method a rule can reproduce at all.

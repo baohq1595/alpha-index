@@ -1,7 +1,7 @@
 ---
 title: E041 Trend without breakouts after a falling projection
 type: experiment
-summary: 'Registered 2026-12-10: When each push in the trade''s direction gets less far past the last extreme, that side is losing urgency; a breakout from a weakening trend draws late entrants who are trapped when the next pullback goes deep, and their exits hit the trail'
+summary: Breakouts after a falling projection were weaker but still profitable (+0.115 / +0.160 R, edge over random entries +0.038 against +0.126 for the rest), so skipping them cut net R in both halves (kept +0.201 / +0.178 against base +0.224 / +0.199) and with portfolio limits (+0.262 R, Sharpe 0.84, against +0.346 R, Sharpe 1.11)
 chapter: ''
 pages: n/a
 tags:
@@ -10,7 +10,7 @@ tags:
 - projection
 - strength-and-weakness
 codability: codable
-evidence: pending
+evidence: 'fails: net R 0.18933328766276178, halves 0.20095753471028407 / 0.17797025965001523'
 sources:
 - exp
 updated: '2026-12-10'
@@ -23,13 +23,33 @@ idea_from:
 - signal-builder-guide
 - swing-points
 stage: research
-status: planned
-verdict: pending
+status: done
+verdict: fails
 family: trend
 trials: 1
 registered: '2026-12-10'
-metrics: {}
-run: ''
+metrics:
+  n: 528
+  net_r: 0.18933328766276178
+  gross_r: 0.206659768025392
+  placebo_gross_r: 0.080647045970089
+  edge_vs_placebo: 0.126012722055303
+  cost_r: 0.017326480362630188
+  ci_lo: 0.06572076592729953
+  ci_hi: 0.32079092709473894
+  t: 3.298028114484233
+  first_half: 0.20095753471028407
+  second_half: 0.17797025965001523
+  split: '2024-01-20'
+  period: 2021-03-08 to 2026-12-04
+  advance: false
+  base_net_r: 0.21086523413043076
+  dropped_n: 360
+  dropped_net_r: 0.1391018769221719
+  capped_n: 230
+  capped_net_r: 0.2619
+  capped_dsr: 0.518
+run: data/evaluation/edge-research/E041.json
 ---
 
 # E041 Trend without breakouts after a falling projection
@@ -77,18 +97,42 @@ itself is good; this tests the other half, weakness in the swings before it.
 ## Results
 
 <!-- results:start -->
-Not run yet.
+Research check (`edgecheck`), 2021-03-08 to 2026-12-04, result file `data/evaluation/edge-research/E041.json`.
+
+- Filter check. Without the filter: net +0.211 (halves +0.224 / +0.199). Dropped signals traded alone: n 360, net +0.139 (t 1.68; halves +0.115 / +0.160). The lines below are the kept signals.
+- Signals 528; gross R +0.207 vs placebo +0.081: edge before costs +0.126 R.
+- Costs 0.017 R; net R +0.189 (t 3.30); 95% CI +0.066 to +0.321.
+- Halves (split 2024-01-20): net +0.201 / +0.178; edge vs placebo +0.181 / +0.081.
+- Advance to a family backtest: **no** (pre-registered: dropped net < 0 in both halves and kept net > base net in both halves; under 50 dropped = too few).
+- With portfolio limits (at most 4 open per side, 6 entries a day; median of 20 tie-break orders): n 230, net +0.262 (halves +0.209 / +0.305), annual Sharpe 0.84, DSR 0.518 at N 24. Without limits: annual Sharpe 0.60, DSR 0.288.
 <!-- results:end -->
 
 ## Verdict
 
-Pending.
+**fails.** Breakouts after a falling projection were weaker but still profitable (+0.115 / +0.160 R, edge over random entries +0.038 against +0.126 for the rest), so skipping them cut net R in both halves (kept +0.201 / +0.178 against base +0.224 / +0.199) and with portfolio limits (+0.262 R, Sharpe 0.84, against +0.346 R, Sharpe 1.11)
 
 ## What it teaches
 
-To fill after the verdict: which wiki pages were updated, and what changed in them.
+- **Falling projection is weakness, as the book says, but not enough weakness to skip a breakout.** Breakouts whose
+  last push went less far past its previous extreme (662 of 1,769 signals, 360 trades) had a smaller edge over random
+  entries than the rest (+0.038 R against +0.126 R) and still made +0.115 / +0.160 R. Skipping them cut net R in
+  both halves.
+- **With portfolio limits the filter hurt more:** +0.262 R (Sharpe 0.84) against +0.346 R (Sharpe 1.11). Freed
+  slots did not find better trades.
+- **42% of trend's breakouts come after a push that made no new extreme** (p1 ≤ 0: breakouts out of a range or a
+  down-swing), so a projection rule on 50-day breakouts reads the range more often than a trend.
+- **Three strength filters on trend, none adopted** (E039, E040, E041): trend's 50-day breakout already selects
+  strength, and the weaker breakouts still earn. Filters that remove winners lose to trend's simple rule.
+- Pages updated: [strength and weakness](strength-and-weakness.md), [swing points](swing-points.md),
+  [trapped traders](trapped-traders.md), [signal builder guide](signal-builder-guide.md) (candidate C).
 
 ## Next
+
+- Closed: the round made no progress in either half, so no further rounds.
+- Candidate C is done for trend: climax (E039) and projection (E041) both remove winners. Depth is untested, but
+  it reads the same swings and the same lesson applies; not proposed.
+- If the desk's slot limit ever binds again (it is 10 on paper now), ranking breakouts by edge (projection rising
+  first) would be a separate trial, judged under the risk engine.
 
 ## Related
 

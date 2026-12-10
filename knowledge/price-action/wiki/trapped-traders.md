@@ -146,6 +146,8 @@ Our design, not the book's. Every number below is **our choice** unless a page i
 - **The late chasers of a daily breakout are not trapped.** Skipping 50-day breakouts that closed as a climax (at
   least 2 ATR beyond EMA 20 on twice the usual volume) removed trend's best trades, +0.242 R in both halves
   ([E039](exp-039-trend-no-climax.md)). At a breakout with urgency the trapped side is whoever sold the range.
+  Breakouts out of a weakening trend (falling projection) are weaker but still earn, so their late entrants are not
+  trapped often enough to fade or skip them ([E041](exp-041-trend-no-falling-projection.md)).
 
 - **Retail is usually the trapped side at trend's breakouts already.** On the top-30 coins retail was crowded
   against 46% of trend@1.2.0's breakouts and with only 8%, so a gate against retail-crowded breakouts had almost

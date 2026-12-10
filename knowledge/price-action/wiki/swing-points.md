@@ -6,9 +6,9 @@ chapter: "3"
 pages: "p.71-74, p.88-90, p.97-98, p.115"
 tags: [structure, swings, pivots, lookahead, trend]
 codability: codable
-evidence: "Used as 2-bar pivots, usable 2 bars later, in our setup tests; swing-based situation gave no edge (fg §12.2, §12.5)"
+evidence: "Used as 2-bar pivots, usable 2 bars later, in our setup tests; swing-based situation gave no edge (fg §12.2, §12.5); projection filter on trend removed winners (E041)"
 sources: [ytc, fg]
-updated: 2026-12-09
+updated: '2026-12-10'
 ---
 
 # Swing points
@@ -95,6 +95,9 @@ swing_low: mirror with lows and ">"
 - Our live analysis engine uses a different swing length (3, or 5 on 1d; see `docs/design/design.md`). That is not the book's swing; say so wherever it feeds a book-based rule.
 - Single-coin swing structure, used to choose which setup to trade, did not add an edge (fg §12.5).
 - **Wicks.** Crypto liquidation wicks create sharp, one-bar swing points that are visible to everyone. They often are the fast-departure levels the book prizes, but they also overshoot. A swing price at the wick and a zone at the body is a sensible split (our inference).
+- Used for projection on trend's daily breakouts ([E041](exp-041-trend-no-falling-projection.md)): 2-bar pivots,
+  known 2 bars late, cleaned to alternate highs and lows. 42% of 50-day breakouts came after a push that made no new
+  extreme, so swing comparisons at a breakout often describe a range, not a trend.
 
 ## Pitfalls
 

@@ -13,7 +13,7 @@ tags:
 - climax
 - analysis
 codability: proxy
-evidence: 'Market breadth as a filter: crowded longs (E002) and washed-out shorts (E024, E027) lose; a full failure to continue after an OI build beats a partial one (E025 vs E026); mechanical pb and tst lose on daily alts (fg §12.3); one-bar climax signs at a 50-day breakout mark strength, not exhaustion (E039)'
+evidence: 'Market breadth as a filter: crowded longs (E002) and washed-out shorts (E024, E027) lose; a full failure to continue after an OI build beats a partial one (E025 vs E026); mechanical pb and tst lose on daily alts (fg §12.3); one-bar climax signs at a 50-day breakout mark strength, not exhaustion (E039); falling projection lowers a breakout''s edge but it still earns (E041)'
 sources:
 - ytc
 - fg
@@ -161,6 +161,10 @@ Lookahead traps:
   closed at least 2 ATR beyond EMA 20 on at least twice the usual volume made +0.242 R (+0.248 / +0.236, n 318),
   better than the rest; climax longs +0.44 R in both halves. Dropping them cut net R in both halves
   ([E039](exp-039-trend-no-climax.md), fails). Calling a climax needs background (p.133), not one bar's size.
+- **Falling projection lowers a breakout's edge but does not make it a loser.** trend@1.2.0's breakouts whose last
+  push projected less than 0.8x the one before (2-bar swings) had +0.038 R of edge over random entries against
+  +0.126 R for the rest, and still made +0.115 / +0.160 R; skipping them cut net R in both halves
+  ([E041](exp-041-trend-no-falling-projection.md), fails). Weakness is a ranking, not a veto, at a 50-day breakout.
 
 ## Pitfalls
 
