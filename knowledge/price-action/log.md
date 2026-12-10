@@ -396,3 +396,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 
 - Verdict: fails. Climax breakouts (close >= 2 ATR beyond EMA 20, volume >= 2x) were trend's best trades.
 - Updated: strength-and-weakness (Crypto notes, Pitfalls, evidence), trapped-traders, signal-builder-guide candidate C.
+
+## [2026-12-10] experiment | E040 registered: Trend without retail-crowded breakouts
+
+- Rule: trend@1.2.0, but no new trade when retail is crowded on the trade's side: the all-account long/short z (90 d) at the previous close >= +1 for a long breakout, <= -1 for a short
+- Family `trend`, stage research, trials 1.
+- Page: `wiki/exp-040-trend-no-retail-crowd.md`. Commit it before running anything.
