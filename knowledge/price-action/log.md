@@ -417,3 +417,9 @@ Append-only. Each entry starts with `## [YYYY-MM-DD] <ingest|query|lint|build> |
 
 - Verdict: inconclusive, too few (36 crowded breakouts). Retail is against 46% of trend's breakouts, with 8%.
 - Updated: trapped-traders, E033 Next, E002 Next, signal-builder-guide candidate A, crypto-backtest-evidence §12 (new).
+
+## [2026-12-10] experiment | E041 registered: Trend without breakouts after a falling projection
+
+- Rule: trend@1.2.0, but no new trade when the last completed extension in the trade's direction projected less than 0.8x the one before it (confirmed 2-bar swings): projection = (new extreme - previous extreme) / the extension's length
+- Family `trend`, stage research, trials 1.
+- Page: `wiki/exp-041-trend-no-falling-projection.md`. Commit it before running anything.
