@@ -1,4 +1,4 @@
-# Paper swap: trend@1.2.0 and retail_ls@1.1.0 (plan, not done)
+# Paper swap: trend@1.2.0 and retail_ls@1.1.0 (done 10 Dec 2026)
 
 Written 9 Dec 2026. Nothing here has run yet. The restart, the file copy into `data/backtests` and the status moves are
 the owner's call; each step below waits for a go.
@@ -161,3 +161,19 @@ restart is needed. The new versions' open trades are managed to their exits.
 - No push.
 - The desk-wide washed-out-short rule (no new shorts from any family below 5% breadth) is a separate risk-engine
   change for the owner to decide.
+
+## Done, 10 Dec 2026
+
+- **The close came first.** The 00:00 UTC daily scan, the 00:05 brief and the 00:10 ledger job all ran on the old
+  versions. retail_ls@1.0.0 opened 5 longs: AVAX, BNB, DOGE, ETH and FIL.
+- **Step 3:** both run folders were copied into `data/backtests`; `diff` shows them identical to the research copies.
+- **Step 4:** at 02:44 UTC the old server (PID 94829) stopped about 5 s after SIGTERM, and the new one started (PID
+  17646). The new versions registered at `research`, with n_trials 21 for trend and 27 for retail_ls.
+- **Step 5:** all four moves returned ok.
+  - On paper: trend@1.2.0 and retail_ls@1.1.0.
+  - Paused: trend@1.1.0, retail_ls@1.0.0 and trend@1.0.0.
+- **After the swap:** health is ok and both feeds are connected. The 5 retail_ls@1.0.0 longs are still open on their
+  own stops and 7-day exits (heat 2.48%). They block the new versions on those 5 coins until they close.
+- **Still open:** step 0. The Mac was still on battery with sleep on at the swap, so until
+  `sudo pmset -a disablesleep 1` runs on AC power, closing the lid can spoil the paper sample.
+- **Step 6** runs at the 11 Dec 00:00 UTC close.
