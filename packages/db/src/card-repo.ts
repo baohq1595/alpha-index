@@ -75,6 +75,25 @@ export class CardRepo {
     return Number(r.changes) === 1;
   }
 
+  /**
+   * Draft a rule card again in place: only a card still `rejected` with STALE_FEED among its codes (a decision that was
+   * never made, because a feed was stale). The id, signal and drafter stay; everything the draft decided is replaced.
+   * Returns false if the card is not such a card any more.
+   */
+  redraftStale(id: string, c: Omit<CardRow, 'tradeId' | 'id' | 'signalId' | 'familyVersionId' | 'instrument' | 'venue' | 'side' | 'draftedBy'>): boolean {
+    const cur = this.get(id);
+    if (!cur || cur.status !== 'rejected' || !cur.rejectCodes.includes('STALE_FEED')) return false;
+    const r = this.db.prepare(`UPDATE plan_cards SET entry_ref=?, stop_ref=?, target_refs_json=?, entry_price=?, stop_price=?, target_prices_json=?,
+        qty=?, leverage=?, risk_pct=?, risk_amount=?, exp_cost_r=?, liq_dist_pct=?, verdict=?, reject_codes_json=?, snapshot_hash=?,
+        risk_config_version=?, created_at=?, expires_at=?, nonce=?, status=?, detail_json=?
+      WHERE id=? AND status='rejected'`).run(
+      c.entryRef, c.stopRef, JSON.stringify(c.targetRefs), c.entryPrice, c.stopPrice, JSON.stringify(c.targetPrices),
+      c.qty, c.leverage, c.riskPct, c.riskAmount, c.expCostR, c.liqDistPct, c.verdict, c.rejectCodes.length ? JSON.stringify(c.rejectCodes) : null,
+      c.snapshotHash, c.riskConfigVersion, c.createdAt, c.expiresAt, c.nonce, c.status, JSON.stringify(c.detail), id,
+    );
+    return Number(r.changes) === 1;
+  }
+
   get(id: string): CardRow | undefined {
     const r = this.db.prepare('SELECT * FROM plan_cards WHERE id=?').get(id) as Row | undefined;
     return r && toCard(r);

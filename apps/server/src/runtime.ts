@@ -494,6 +494,8 @@ export function createRuntime(cfg: Config, deps: {
         }
       }
       freshness.check(clock.now());
+      // a signal whose card was rejected for a stale feed (scanned right after a wake) trades once the feeds are fresh
+      for (const d of desks.values()) await d.plan.retryStale().catch((err) => log.warn({ err: (err as Error).message }, 'plan: stale-feed retry failed'));
       for (const d of desks.values()) d.plan.expire();
     } finally {
       busy = false;

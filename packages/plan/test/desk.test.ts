@@ -163,6 +163,83 @@ describe('PlanDesk', () => {
     expect(traded.skipped).toBeUndefined();
     expect(traded.card?.verdict).toBe('ok');
   }, 60_000);
+
+  describe('stale-feed retry (15 Dec: three signals lost to a wake with the streams still reconnecting)', () => {
+    /** a desk whose BTC feeds are stale until `fresh()` is called, and the first long signal rejected for it 20 min after the close */
+    async function staleAtClose() {
+      const s = setup();
+      const { sig, next } = firstLong(s);
+      let stale = ['mark'];
+      s.sources.staleFeeds = () => stale;
+      await s.at(sig.barCloseTime + 20 * 60_000, next.open);
+      const first = await s.desk.onSignal(sig);
+      return { s, sig, next, first, fresh: () => void (stale = []) };
+    }
+
+    it('holds the signal, writes nothing while the feed stays stale, and trades on the same card once it is fresh', async () => {
+      const { s, sig, next, first, fresh } = await staleAtClose();
+      expect(first.card).toMatchObject({ verdict: 'rejected', status: 'rejected', rejectCodes: expect.arrayContaining(['STALE_FEED']) });
+      expect(s.desk.heldForStaleFeeds()).toEqual([sig.id]);
+      expect(s.store.activeTrades()).toHaveLength(0);
+      // still stale a minute later: the stored card is untouched
+      await s.at(sig.barCloseTime + 21 * 60_000, next.open);
+      const [still] = await s.desk.retryStale();
+      expect(still).toMatchObject({ skipped: expect.stringMatching(/still stale/) });
+      expect(s.cards.get(first.card!.id)).toEqual(first.card);
+      // the streams reconnect: the next loop drafts the card again and it trades
+      fresh();
+      await s.at(sig.barCloseTime + 22 * 60_000, next.open);
+      const [done] = await s.desk.retryStale();
+      expect(done!.tradeId).toBeDefined();
+      expect(done!.card).toMatchObject({ id: first.card!.id, signalId: sig.id, verdict: 'ok', status: 'executed', rejectCodes: [], createdAt: sig.barCloseTime + 22 * 60_000 });
+      expect(done!.card!.detail.staleRetry).toEqual({ firstDraftAt: first.card!.createdAt, firstCodes: first.card!.rejectCodes });
+      expect(s.store.trade(done!.tradeId!)!.cardId).toBe(first.card!.id);
+      expect(s.cards.approvals(first.card!.id)).toEqual([{ decision: 'auto_paper', channel: 'auto', decidedAt: done!.card!.createdAt, latencyMs: 0, refusedReason: null }]);
+      expect(s.desk.heldForStaleFeeds()).toEqual([]);
+      // the repo redrafts only a stale rejection: an executed card is never overwritten
+      expect(s.cards.redraftStale(first.card!.id, { ...first.card!, status: 'rejected' })).toBe(false);
+      expect(s.cards.get(first.card!.id)!.status).toBe('executed');
+      // a re-scan of the bar drafts nothing new, and nothing is left to retry
+      expect((await s.desk.onSignal(sig)).skipped).toMatch(/already/);
+      expect(await s.desk.retryStale()).toEqual([]);
+      expect(s.store.activeTrades()).toHaveLength(1);
+    }, 60_000);
+
+    it('feeds stale past the age limit: the stale rejection stays the record and nothing trades', async () => {
+      const { s, sig, next, first, fresh } = await staleAtClose();
+      fresh();
+      await s.at(sig.barCloseTime + 73 * 60_000, next.open);
+      const [late] = await s.desk.retryStale();
+      expect(late).toMatchObject({ card: { id: first.card!.id, status: 'rejected' }, skipped: expect.stringMatching(/^feeds stayed stale until the signal was too old: 73 min/) });
+      expect(s.cards.get(first.card!.id)!.rejectCodes).toContain('STALE_FEED');
+      expect(s.desk.heldForStaleFeeds()).toEqual([]);
+      expect(s.store.activeTrades()).toHaveLength(0);
+    }, 60_000);
+
+    it('fresh feeds but another rule refuses: the card takes that verdict and the retry ends', async () => {
+      const { s, sig, next, first, fresh } = await staleAtClose();
+      fresh();
+      s.trading.setTradingState('HALTED', 'panic', 'test', s.clock.now());
+      await s.at(sig.barCloseTime + 22 * 60_000, next.open);
+      const [r] = await s.desk.retryStale();
+      expect(r!.card).toMatchObject({ id: first.card!.id, status: 'rejected', rejectCodes: ['STATE_HALTED'] });
+      expect(r!.card!.detail.staleRetry).toMatchObject({ firstCodes: expect.arrayContaining(['STALE_FEED']) });
+      expect(s.desk.heldForStaleFeeds()).toEqual([]);
+      expect(await s.desk.retryStale()).toEqual([]);
+      expect(s.store.activeTrades()).toHaveLength(0);
+    }, 60_000);
+
+    it('a restart inside the age limit: the re-scan drafts the stale rejection again', async () => {
+      const { s, sig, next, first, fresh } = await staleAtClose();
+      fresh();
+      await s.at(sig.barCloseTime + 30 * 60_000, next.open);
+      // a new process: nothing held in memory, the card is in the DB
+      const restarted = new PlanDesk({ sources: s.sources, cards: s.cards, signals: s.signals, families: [trend], broker: s.broker, clock: s.clock });
+      const out = await restarted.onSignal(sig);
+      expect(out.card).toMatchObject({ id: first.card!.id, status: 'executed' });
+      expect(s.store.activeTrades()).toHaveLength(1);
+    }, 60_000);
+  });
 });
 
 describe('level exits through the desk', () => {

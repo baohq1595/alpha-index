@@ -49,6 +49,9 @@ export interface DeskOptions {
   log?: Logger;
 }
 
+/** a card the risk engine refused because a feed was stale: no decision was made, so it may be drafted again */
+const isStaleRejection = (c: CardRow): boolean => c.status === 'rejected' && c.rejectCodes.includes('STALE_FEED');
+
 /** the default oldest signal the desk trades, by timeframe */
 export const maxSignalAge = (tf: Tf): number => Math.max(15 * 60_000, TF_MS[tf] / 20);
 
@@ -197,6 +200,32 @@ export class PlanDesk {
 
   /** Build, check and store a card for a signal; returns the stored card (or why none was stored). */
   private draftCard(sig: SignalLike, draftedBy: 'rule' | 'owner'): { card: CardRow; result: ReturnType<typeof checkDraft> } | { skipped: string } {
+    const p = this.prepareCard(sig, draftedBy);
+    if ('skipped' in p) return p;
+    if (!this.o.cards.insert(p.row)) return { skipped: `a card for signal ${sig.id} already exists` };
+    return { card: this.o.cards.get(p.row.id)!, result: p.result };
+  }
+
+  /**
+   * Draft a rule card rejected for a stale feed again, in place. While the feeds are still stale nothing is written
+   * (`stillStale`); once they are fresh the card takes the new draft, ok or rejected for another reason, and its
+   * detail keeps when and why the first draft was rejected.
+   */
+  private redraftCard(prev: CardRow, sig: SignalLike): { card: CardRow; result: ReturnType<typeof checkDraft> } | { skipped: string } | { stillStale: true } {
+    // cheap look first: a feed of this coin still stale means the draft would be rejected again
+    if (this.o.sources.staleFeeds(sig.instrument, this.o.clock.now()).length) return { stillStale: true };
+    const p = this.prepareCard(sig, 'rule');
+    if ('skipped' in p) return p;
+    if (p.row.rejectCodes.includes('STALE_FEED')) return { stillStale: true };
+    const first = (prev.detail.staleRetry as { firstDraftAt?: number } | undefined)?.firstDraftAt ?? prev.createdAt;
+    const detail = { ...p.row.detail, staleRetry: { firstDraftAt: first, firstCodes: prev.rejectCodes } };
+    // the card keeps its id, signal and drafter; redraftStale writes only the draft's own fields
+    if (!this.o.cards.redraftStale(prev.id, { ...p.row, detail })) return { skipped: `card ${prev.id} is no longer a stale-feed rejection` };
+    return { card: this.o.cards.get(prev.id)!, result: p.result };
+  }
+
+  /** Build and check a card for a signal; nothing is stored. */
+  private prepareCard(sig: SignalLike, draftedBy: 'rule' | 'owner'): { row: Omit<CardRow, 'tradeId'>; result: ReturnType<typeof checkDraft> } | { skipped: string } {
     const b = this.build(sig, draftedBy);
     if ('skipped' in b) return b;
     const { built, fam, inst, now } = b;
@@ -221,8 +250,7 @@ export class PlanDesk {
         events: eventFacts(this.o.sources.market, inst, now),
       },
     };
-    if (!this.o.cards.insert(row)) return { skipped: `a card for signal ${sig.id} already exists` };
-    return { card: this.o.cards.get(row.id)!, result };
+    return { row, result };
   }
 
   /**
@@ -412,30 +440,58 @@ export class PlanDesk {
   }
 
   /** A new signal: on paper, paper families get a card that executes at once; live, live families get a card for Approve. */
+  /**
+   * A signal becomes a card (stored whatever the verdict); a paper card executes at once, a live one goes for Approve.
+   * A card rejected because a feed was stale (the Mac woke at the close and the streams were still reconnecting) was
+   * never a decision: the signal is held and drafted again by `retryStale` (and by a restart's re-scan) until the feeds
+   * are fresh or the signal is older than the age limit; until then its rejected card is the record.
+   */
   async onSignal(sig: SignalLike): Promise<DeskOutcome> {
     const existing = this.o.cards.bySignal(sig.id);
-    if (existing) return { card: existing, skipped: 'card already drafted for this signal' };
+    const retry = existing && isStaleRejection(existing) ? existing : undefined;
+    if (existing && !retry) {
+      this.staleHeld.delete(sig.id);
+      return { card: existing, skipped: 'card already drafted for this signal' };
+    }
     const ver = this.o.signals.version(sig.familyVersion);
     const live = this.o.mode === 'live';
     const wanted = live ? ver?.status === 'live' || ver?.status === 'live_half' : ver?.status === 'paper';
-    if (!wanted) return { card: null, skipped: `${sig.familyVersion} is ${ver?.status ?? 'unknown'}: not traded by the ${live ? 'live' : 'paper'} desk` };
-    if (!this.o.broker) return { card: null, skipped: `no ${this.brokerKind} broker in this process` };
+    if (!wanted || !this.o.broker) this.staleHeld.delete(sig.id);
+    if (!wanted) return { card: retry ?? null, skipped: `${sig.familyVersion} is ${ver?.status ?? 'unknown'}: not traded by the ${live ? 'live' : 'paper'} desk` };
+    if (!this.o.broker) return { card: retry ?? null, skipped: `no ${this.brokerKind} broker in this process` };
     const age = this.o.clock.now() - sig.barCloseTime;
     const maxAge = this.o.maxSignalAgeMs ?? maxSignalAge(sig.tf);
     if (age > maxAge) {
-      const skipped = `stale signal: ${Math.round(age / 60_000)} min after its bar close (max ${Math.round(maxAge / 60_000)})`;
+      const late = `${Math.round(age / 60_000)} min after its bar close (max ${Math.round(maxAge / 60_000)})`;
+      if (retry) {
+        const held = this.staleHeld.delete(sig.id);
+        const skipped = `feeds stayed stale until the signal was too old: ${late}`;
+        if (held) this.o.log?.info({ card: retry.id, signal: sig.id, reason: skipped }, 'plan: stale-feed retry ended');
+        return { card: retry, skipped };
+      }
+      const skipped = `stale signal: ${late}`;
       this.o.log?.info({ signal: sig.id, reason: skipped }, 'plan: no card');
       return { card: null, skipped };
     }
-    const d = this.draftCard(sig, 'rule');
+    const d = retry ? this.redraftCard(retry, sig) : this.draftCard(sig, 'rule');
+    if ('stillStale' in d) {
+      this.staleHeld.set(sig.id, sig);
+      return { card: retry!, skipped: 'a feed is still stale: drafted again on the next loop' };
+    }
     if ('skipped' in d) {
+      this.staleHeld.delete(sig.id);
       this.o.log?.info({ signal: sig.id, reason: d.skipped }, 'plan: no card');
-      return { card: null, skipped: d.skipped };
+      return { card: retry ?? null, skipped: d.skipped };
     }
     if (d.result.verdict !== 'ok') {
-      this.o.log?.info({ card: d.card.id, codes: d.card.rejectCodes }, 'plan: card rejected');
+      const stale = isStaleRejection(d.card);
+      if (stale) this.staleHeld.set(sig.id, sig);
+      else this.staleHeld.delete(sig.id);
+      this.o.log?.info({ card: d.card.id, codes: d.card.rejectCodes, ...(stale ? { retryUntil: new Date(sig.barCloseTime + maxAge).toISOString() } : {}), ...(retry ? { retried: true } : {}) }, 'plan: card rejected');
       return { card: d.card };
     }
+    this.staleHeld.delete(sig.id);
+    if (retry) this.o.log?.info({ card: d.card.id, signal: sig.id, minutesAfterClose: Math.round(age / 60_000) }, 'plan: card passed once the feeds were fresh');
     if (live) {
       // live: nothing executes without the owner (TTL cardTtlMs)
       await this.sendForApproval(d.card);
@@ -443,6 +499,24 @@ export class PlanDesk {
     }
     const tradeId = await this.execute(d.card, d.result.card, 'auto', 'auto_paper', d.card.createdAt);
     return { card: this.o.cards.get(d.card.id)!, tradeId };
+  }
+
+  /** signals whose card was rejected for a stale feed, by signal id; `retryStale` drafts them again */
+  private readonly staleHeld = new Map<string, SignalLike>();
+
+  /** signal ids held for a stale-feed retry (tests, health) */
+  heldForStaleFeeds(): string[] {
+    return [...this.staleHeld.keys()];
+  }
+
+  /**
+   * Draft every held signal again (the server calls this each loop): a card rejected for a stale feed trades once the
+   * feeds are fresh, inside the signal's age limit. Nothing is written while a feed is still stale.
+   */
+  async retryStale(): Promise<DeskOutcome[]> {
+    const out: DeskOutcome[] = [];
+    for (const sig of [...this.staleHeld.values()]) out.push(await this.onSignal(sig));
+    return out;
   }
 
   /** /plan SYM: a card from the latest signal on the symbol (any scanned family, within its last bar), sent for approval. */
